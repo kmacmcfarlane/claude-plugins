@@ -18,6 +18,7 @@ Standard library only. Run from the plugin dir:
 """
 import importlib.util
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,8 +28,20 @@ RUN_RECORD = RESEARCH / "references" / "run-record.md"
 STORAGE = RESEARCH / "references" / "storage-and-knowledge-base.md"
 SKILL = RESEARCH / "SKILL.md"
 SCRIPT = RESEARCH / "scripts" / "check-synthesis.py"
-ITEM_FORM = ("- <the learning, one or two sentences> (<grade>) — changes: <the decision or "
-             "practice it changes>")
+ITEM_FORM = ("- <the learning, one or two sentences> (<grade>) — changes: <the practice or "
+             "default it changes, beyond this question>")
+GOOD = "- a learning (established) — changes: x"
+# one fixture per rule the reference names, each a synthesis that should emit that rule
+FIXTURES = {
+    "missing-section": "## Answer\nx\n",
+    "duplicate-section": "## Answer\nx\n## Key learnings\n" + (GOOD + "\n") * 3
+                         + "## Key learnings\n" + GOOD + "\n",
+    "misplaced": "## Verification\nx\n## Key learnings\n" + (GOOD + "\n") * 3,
+    "count <n>": "## Answer\nx\n## Key learnings\n" + GOOD + "\n",
+    "ungraded": "## Answer\nx\n## Key learnings\n- a (likely) — changes: x\n"
+                + (GOOD + "\n") * 2,
+    "no-change": "## Answer\nx\n## Key learnings\n- a (contested)\n" + (GOOD + "\n") * 2,
+}
 
 
 def text(path):
@@ -56,8 +69,8 @@ def section(body, heading, level=2):
     return "".join(out) if out is not None else None
 
 
-def load_script():
-    spec = importlib.util.spec_from_file_location("check_synthesis", SCRIPT)
+def load_script(path=SCRIPT):
+    spec = importlib.util.spec_from_file_location("check_synthesis", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -143,7 +156,16 @@ def promote_problems(storage, skill):
     return out
 
 
-def check_problems(rr, skill, script_src):
+def emitted(script, body):
+    """The rule names check() emits on a fixture body (the part before any `<n>`)."""
+    with tempfile.TemporaryDirectory(prefix="7d02-") as d:
+        f = Path(d) / "01-synthesis.md"
+        f.write_text(body, encoding="utf-8")
+        defects, _ = script.check(str(f))
+    return {rule.split(" ")[0] for _, rule in defects}
+
+
+def check_problems(rr, skill, script):
     out = []
     sec = section(rr, "The synthesis check", 3)
     if sec is None:
@@ -155,8 +177,8 @@ def check_problems(rr, skill, script_src):
                  "ungraded", "no-change"):
         if f"`{rule}" not in f:
             out.append(f"rule {rule} not named in the reference")
-        if rule.split(" ")[0] not in script_src:
-            out.append(f"rule {rule} not in the script")
+        if rule.split(" ")[0] not in emitted(script, FIXTURES[rule]):
+            out.append(f"rule {rule} not emitted by the script")
     if "`CONCERNS`" not in f:
         out.append("a defect left is not routed to CONCERNS")
     fs = flat(skill)
@@ -190,7 +212,7 @@ class KeyLearnings(unittest.TestCase):
         # mutants: another count; a grade the script does not accept; the change clause gone
         for old, new in (("**3 to 7 things", "**3 to 8 things"),
                          ("`contested`", "`disputed`"),
-                         ("— changes: <the decision", "— <the decision")):
+                         ("— changes: <the practice", "— <the practice")):
             m = self.rr.replace(old, new)
             self.assertNotEqual(m, self.rr, old)
             self.assertTrue(definition_problems(m, self.script), old)
@@ -233,16 +255,23 @@ class KeyLearnings(unittest.TestCase):
             "each key learning considered for a note edit", "and so on")))
 
     def test_the_check_is_run_and_documented(self):
-        src = text(SCRIPT)
-        self.assertEqual(check_problems(self.rr, self.skill, src), [])
-        # mutants: Step 9 no longer runs it; a rule the script prints left out of the
-        # reference; the script without a rule the reference names
+        self.assertEqual(check_problems(self.rr, self.skill, self.script), [])
+        # mutants: Step 9 no longer runs it; a rule the script emits left out of the
+        # reference; a script that names a rule in its text but never emits it
         self.assertTrue(check_problems(self.rr, self.skill.replace(
-            "Run the synthesis check (`run-record.md` § The synthesis\ncheck)", "Then"), src))
+            "Run the synthesis check (`run-record.md` § The synthesis\ncheck)", "Then"),
+            self.script))
         self.assertTrue(check_problems(self.rr.replace("`no-change` (an item", "(an item"),
-                                       self.skill, src))
-        self.assertTrue(check_problems(self.rr, self.skill, src.replace("no-change", "nochg")))
-
+                                       self.skill, self.script))
+        src = text(SCRIPT)
+        old = 'defects.append((start + 1, "misplaced"))'
+        self.assertIn(old, src)
+        with tempfile.TemporaryDirectory(prefix="7d02-") as d:
+            m = Path(d) / "mutant.py"
+            m.write_text(src.replace(old, "pass"), encoding="utf-8")
+            mutant = load_script(m)
+            self.assertIn("misplaced", text(m))  # the word is still in its text
+            self.assertTrue(check_problems(self.rr, self.skill, mutant))
 
 if __name__ == "__main__":
     unittest.main()

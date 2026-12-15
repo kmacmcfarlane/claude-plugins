@@ -268,7 +268,11 @@ the entire reason the orchestrator stayed cheap:
 Open with the headline answer under `## Answer`, then `## Key learnings`: the 3–7 durable
 takeaways, each graded and saying what it changes, as the research plugin's `research`
 skill's `references/run-record.md` § Key learnings defines them. Run its synthesis check on
-`01_synthesis.md` (§ The synthesis check there) and fix what it names.
+`01_synthesis.md` (§ The synthesis check there) and fix what it names. An older installed
+research plugin may have no § Key learnings or no `scripts/check-synthesis.py`: then write
+the section from this paragraph (after the answer, 3–7 items, each one or two sentences with
+its grade, `established`, `well-supported`, `contested` or `uncertain`, and a `— changes:`
+clause), and name the skipped check in the run's report.
 
 Then run `investigate`'s review gate (Step 12) verbatim before anything else lands. In an
 unattended run, treat it as Save and report the recorded decisions per **Running

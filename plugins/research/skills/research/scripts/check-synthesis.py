@@ -6,9 +6,12 @@ run's report file before it is copied. The verifier has run by then and the orch
 is the synthesis's author, so the shape is checked by a script, not by a reader:
 
 - the file has exactly one `## Key learnings` section (outside code fences);
-- the `##` section right before it is the answer (`## Answer`, or a heading that starts
-  with "Answer", as the report form's `## Answer with confidence` does);
-- the section holds 3 to 7 top-level list items;
+- the `##` section right before it is the answer (`## Answer` or `## The answer`, or a
+  heading that starts with either, as the report form's `## Answer with confidence` does);
+- the section holds 3 to 7 top-level list items; a line straight after an item, with no
+  blank line, fence or thematic break between, continues it, as does an indented line;
+  fenced blocks are skipped, and a fence closes only on the same character, at least as
+  long, with nothing after it;
 - each item carries its grade in parentheses, one of `(established)`,
   `(well-supported)`, `(contested)` or `(uncertain)`, optionally with `, single-source`
   or `; single-source` before the closing parenthesis;
@@ -43,25 +46,39 @@ GRADE = re.compile(r"\((?:" + "|".join(GRADES) + r")(?:[,;] single-source)?\)")
 CHANGE = re.compile(r"(?i)\bchanges:")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+CLOSE = re.compile(r"^\s{0,3}(`{3,}|~{3,})\s*$")
+BREAK = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+ANSWER = re.compile(r"(?i)(?:the\s+)?answer\b")
+
+
+def fenced_lines(lines):
+    """One flag per line: True for a fence line or a line inside a fence. A fence closes
+    only on a line of the same character, at least as long, with nothing after it."""
+    flags, opener = [], None
+    for line in lines:
+        if opener is None:
+            m = FENCE.match(line)
+            if m:
+                opener = m.group(1)
+            flags.append(bool(m))
+        else:
+            m = CLOSE.match(line)
+            if m and m.group(1)[0] == opener[0] and len(m.group(1)) >= len(opener):
+                opener = None
+            flags.append(True)
+    return flags
 
 
 def check(path):
     """Return (defects, counts). defects: list of (line, rule). Raises OSError/ValueError."""
     with open(path, encoding="utf-8") as f:
         lines = f.read().splitlines()
+    fenced = fenced_lines(lines)
 
     headings = []  # (index, level, text), fences skipped
-    fenced = None
     for i, line in enumerate(lines):
-        m = FENCE.match(line)
-        if m:
-            if fenced is None:
-                fenced = m.group(1)
-            elif m.group(1) == fenced:
-                fenced = None
-            continue
-        if fenced:
+        if fenced[i]:
             continue
         h = HEADING.match(line)
         if h:
@@ -78,24 +95,26 @@ def check(path):
     k = hits[0]
     start = headings[k][0]
     prev = [t for (_, lvl, t) in headings[:k] if lvl == 2]
-    if not prev or not re.match(r"(?i)answer\b", prev[-1].strip()):
+    if not prev or not ANSWER.match(prev[-1].strip()):
         defects.append((start + 1, "misplaced"))
     end = next((i for (i, lvl, _) in headings[k + 1:] if lvl <= 2), len(lines))
 
     items = []  # [first line index, text]
-    fenced = None
+    open_item = False  # the last item runs on: no blank, fence or break since it
     for i in range(start + 1, end):
         line = lines[i]
-        m = FENCE.match(line)
-        if m:
-            fenced = None if fenced == m.group(1) else (fenced or m.group(1))
+        if fenced[i]:
+            open_item = False
             continue
-        if fenced:
+        if not line.strip() or BREAK.match(line):
+            open_item = False
             continue
         if ITEM.match(line):
             items.append([i, line])
-        elif items and line.strip() and line[:1] in (" ", "\t"):
+            open_item = True
+        elif items and (open_item or line[:1] in (" ", "\t")):
             items[-1][1] += " " + line.strip()
+            open_item = True
     if not MIN_ITEMS <= len(items) <= MAX_ITEMS:
         defects.append((start + 1, f"count {len(items)}"))
     graded = changed = 0

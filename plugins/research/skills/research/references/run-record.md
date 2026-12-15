@@ -209,8 +209,10 @@ writes into.
   Threads not pulled: <n>, listed above.
 - 2026-09-22 14:58Z — SCANNED: 6 files, 0 hold, 2 flag (w3-forums.md:41, :88).
 - 2026-09-22 15:05Z — VERIFIED: 12 sampled, 9/2/1/0/0, gate CONCERNS (axis 3 at 1, axis 9 at 0).
-- 2026-09-22 15:20Z — SYNTHESIS DONE: 01-synthesis.md. FIT CHECK: STRAINED (notes_per_dir 14/12
-  in notes/vendors) — proposal logged in KB.md. PROMOTED: 3 notes. RUN DONE_WITH_CONCERNS.
+- 2026-09-22 15:20Z — SYNTHESIS DONE: 01-synthesis.md; KEY LEARNINGS: 5 items, 5 graded, 5 with
+  a change; CHECK: 0 defects. FIT CHECK: STRAINED (notes_per_dir 14/12 in notes/vendors) —
+  proposal logged in KB.md. PROMOTED: 3 notes; key learnings 5, 4 promoted.
+  RUN DONE_WITH_CONCERNS.
 ```
 
 Entry kinds: `TOOL GAP`, `PLANNED`, `LAUNCHED`, `DONE`, `FAILED`, `PLAN CHANGE`, `GAP GATE`,
@@ -462,15 +464,15 @@ the same way.
   what it changes:
 
   ```markdown
-  - <the learning, one or two sentences> (<grade>) — changes: <the decision or practice it changes>
+  - <the learning, one or two sentences> (<grade>) — changes: <the practice or default it changes, beyond this question>
   ```
 
   The grade is the run's confidence vocabulary: `established`, `well-supported`,
   `contested` or `uncertain`, with `, single-source` added when the learning rests on one
   source (`research-criteria.md` axes 6 and 8), as in `(uncertain, single-source)`.
 - **Three to seven**, never padded: a negative result or a surprise counts, and so does a
-  confirmed default ("nothing here changes <practice>"), so a run that learned little says
-  that rather than stretching. More than seven is a list of findings; keep the seven that
+  confirmed default (`- <what was checked> (<grade>) — changes: nothing; keep <practice>`),
+  so a run that learned little says that rather than stretching. More than seven is a list of findings; keep the seven that
   change the most.
 - A learning comes from verified text only: the synthesis's own claims, the verifier's
   verdicts. A learning resting on a `CONTRADICTED` or unverified claim is graded

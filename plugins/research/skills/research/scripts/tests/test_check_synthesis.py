@@ -79,12 +79,38 @@ class CheckSynthesis(unittest.TestCase):
     def test_refine_and_report_forms_are_clean(self):
         self.assertEqual(self.check(synthesis(before="Supersedes"))[0], 0)
         self.assertEqual(self.check(synthesis(before="Answer with confidence"))[0], 0)
+        self.assertEqual(self.check(synthesis(before="The answer"))[0], 0)
+        m = self.mutant('(?:the\\s+)?answer', 'answer')
+        self.assertIn("misplaced", self.rules(self.check(synthesis(before="The answer"), m)[1]))
         seven = [item() for _ in range(7)]
         self.assertEqual(self.check(synthesis(items=seven))[0], 0)
         # a wrapped item's continuation line carries its grade and change
         wrapped = [f"- A learning {MARK} that wraps", f"  onto a second line (contested)"
                    f" — changes: x {MARK}", item(), item()]
         self.assertEqual(self.check(synthesis(items=wrapped))[0], 0)
+
+    def test_an_unindented_wrapped_line_continues_its_item(self):
+        wrapped = [f"- A learning {MARK} that wraps", f"onto an unindented line (contested)",
+                   f"and a third — changes: x {MARK}", item(), item()]
+        rc, out = self.check(synthesis(items=wrapped))
+        self.assertEqual(rc, 0, out)
+        # mutant: only an indented line continues
+        m = self.mutant("(open_item or line[:1] in", "(False or line[:1] in")
+        self.assertNotEqual(self.check(synthesis(items=wrapped), m)[0], 0)
+        # after a blank line, an unindented line is not the item's
+        apart = [f"- A learning {MARK} (contested)", "", f"changes: x {MARK}", item(), item()]
+        self.assertIn("no-change", self.rules(self.check(synthesis(items=apart))[1]))
+
+    def test_a_thematic_break_ends_an_item_and_is_no_item(self):
+        for brk in ("---", "* * *", "___", "- - -"):
+            items = [item(), item(change=False), brk, f"changes: x {MARK}", item()]
+            rc, out = self.check(synthesis(items=items))
+            self.assertIn("no-change", self.rules(out), brk)
+            self.assertIn("KEY LEARNINGS: 3 items", out, brk)
+        # mutant: no break rule, so "- - -" counts as an item and the next line joins it
+        m = self.mutant("if not line.strip() or BREAK.match(line):", "if not line.strip():")
+        out = self.check(synthesis(items=[item(), item(), "- - -", item()]), m)[1]
+        self.assertIn("KEY LEARNINGS: 4 items", out)
 
     def test_missing_section(self):
         rc, out = self.check(synthesis(heading="Key findings"))
@@ -93,8 +119,33 @@ class CheckSynthesis(unittest.TestCase):
         # a heading inside a code fence is not the section
         fenced = synthesis(heading="Notes", more="```\n## Key learnings\n```")
         self.assertIn("missing-section Key learnings", self.rules(self.check(fenced)[1]))
-        m = self.mutant('FENCE = re.compile(r"^\\s*(```|~~~)")', 'FENCE = re.compile(r"^NEVER")')
+        m = self.mutant('FENCE = re.compile(r"^\\s{0,3}(`{3,}|~{3,})")',
+                        'FENCE = re.compile(r"^NEVER")')
         self.assertNotIn("missing-section Key learnings", self.rules(self.check(fenced, m)[1]))
+
+    def test_a_longer_fence_holds_a_shorter_one(self):
+        # a 4-backtick fence around a 3-backtick block holding the heading: still no section
+        inner = "````\n```\n## Key learnings\n```\n````"
+        self.assertIn("missing-section Key learnings",
+                      self.rules(self.check(synthesis(heading="Notes", more=inner))[1]))
+        # mutant: any fence line closes, so the inner ``` closes the outer ````
+        m = self.mutant("len(m.group(1)) >= len(opener)", "True")
+        self.assertNotIn("missing-section Key learnings",
+                         self.rules(self.check(synthesis(heading="Notes", more=inner), m)[1]))
+        # a closing line with text after it does not close the fence
+        trailing = "```\n```python\n## Key learnings\n```"
+        self.assertIn("missing-section Key learnings",
+                      self.rules(self.check(synthesis(heading="Notes", more=trailing))[1]))
+
+    def test_a_fence_inside_the_section_is_skipped(self):
+        items = [item(), "```", "- a", "- b", "- c", "```", item(), item()]
+        rc, out = self.check(synthesis(items=items))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("KEY LEARNINGS: 3 items", out)
+        # mutant: the fenced-line skip without its continue counts the fenced lines
+        m = self.mutant("            open_item = False\n            continue\n        if not line",
+                        "            open_item = False\n        if not line")
+        self.assertNotEqual(self.check(synthesis(items=items), m)[0], 0)
 
     def test_duplicate_section(self):
         body = synthesis(after=False, more="## Key learnings\n" + item())
@@ -106,7 +157,7 @@ class CheckSynthesis(unittest.TestCase):
         for before in (None, "Verification"):
             body = synthesis(before=before)
             self.assertIn("misplaced", self.rules(self.check(body)[1]), before)
-        m = self.mutant('re.match(r"(?i)answer\\b", prev[-1].strip())', "True")
+        m = self.mutant("not ANSWER.match(prev[-1].strip())", "False")
         self.assertNotIn("misplaced", self.rules(self.check(synthesis(before="Verification"),
                                                             m)[1]))
 
