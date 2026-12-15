@@ -1,8 +1,9 @@
-# The run record: brief, ledger, lane prompt, report
+# The run record: brief, ledger, lane prompt, synthesis, report
 
 Loaded from `research` Step 5. This file owns the format of `00-brief.md` — the canonical
 state of a research run — plus the ledger, the lane-prompt skeleton the orchestrator sends
-to `research-lane`, and the report-back the run ends with. It also says what to do with the
+to `research-lane`, the synthesis's order and its Key learnings section, and the report-back
+the run ends with. It also says what to do with the
 tool preflight that recon runs, and how to run the scan floor and the toolkit gate. The
 findings-file shape and the evidence rules are **not**
 here; they live in the `research-lane` agent's body, which every lane loads by construction.
@@ -208,8 +209,10 @@ writes into.
   Threads not pulled: <n>, listed above.
 - 2026-09-22 14:58Z — SCANNED: 6 files, 0 hold, 2 flag (w3-forums.md:41, :88).
 - 2026-09-22 15:05Z — VERIFIED: 12 sampled, 9/2/1/0/0, gate CONCERNS (axis 3 at 1, axis 9 at 0).
-- 2026-09-22 15:20Z — SYNTHESIS DONE: 01-synthesis.md. FIT CHECK: STRAINED (notes_per_dir 14/12
-  in notes/vendors) — proposal logged in KB.md. PROMOTED: 3 notes. RUN DONE_WITH_CONCERNS.
+- 2026-09-22 15:20Z — SYNTHESIS DONE: 01-synthesis.md; KEY LEARNINGS: 5 items, 5 graded, 5 with
+  a change; CHECK: 0 defects. FIT CHECK: STRAINED (notes_per_dir 14/12 in notes/vendors) —
+  proposal logged in KB.md. PROMOTED: 3 notes; key learnings 5, 4 promoted.
+  RUN DONE_WITH_CONCERNS.
 ```
 
 Entry kinds: `TOOL GAP`, `PLANNED`, `LAUNCHED`, `DONE`, `FAILED`, `PLAN CHANGE`, `GAP GATE`,
@@ -425,6 +428,79 @@ Scanner flags: <path:line rule, …, from the --scripts scan> | none
 Write the review to <staging>/tools-review.md.
 ```
 
+## The synthesis
+
+`01-synthesis.md` carries the run's frontmatter (`storage-and-knowledge-base.md`
+§ Frontmatter) and its sections in this order:
+
+```markdown
+# 01 — Synthesis: <question>
+
+## Supersedes          (a refine run only: research-refine's block)
+## Answer              the answer, first, with its confidence
+## Key learnings       3–7 items, § Key learnings
+## Verification        the verifier's table, its counts the sheet check's TALLY
+## Cross-lane work     computations, converging principles, contradictions named
+## Negative results
+## Implications        ranked against the brief's decision, each with what would make it wrong
+## Open questions      each with where its answer would come from
+```
+
+A skill that adds sections (`research-deep`'s verification spikes and build order) adds
+them after these.
+
+### Key learnings
+
+Right after the answer, in every run's synthesis and in a quick run's reply or report
+file: the **3 to 7 things the run learned that should change what the reader does next**.
+It is what the operator carries into a knowledge base or a skill, so every run surfaces it
+the same way.
+
+- **Not the answer**, which replies to the question asked; **not the implications**, which
+  are ranked against the brief's decision. A key learning is a durable takeaway that holds
+  beyond this question: the finding that changes a practice, the surprise, the negative
+  result ("no one has shown X", "no tool does Y").
+- **Each item is one or two sentences**, carries its grade in parentheses, and ends with
+  what it changes:
+
+  ```markdown
+  - <the learning, one or two sentences> (<grade>) — changes: <the practice or default it changes, beyond this question>
+  ```
+
+  The grade is the run's confidence vocabulary: `established`, `well-supported`,
+  `contested` or `uncertain`, with `, single-source` added when the learning rests on one
+  source (`research-criteria.md` axes 6 and 8), as in `(uncertain, single-source)`.
+- **Three to seven**, never padded: a negative result or a surprise counts, and so does a
+  confirmed default (`- <what was checked> (<grade>) — changes: nothing; keep <practice>`),
+  so a run that learned little says that rather than stretching. More than seven is a list of findings; keep the seven that
+  change the most.
+- A learning comes from verified text only: the synthesis's own claims, the verifier's
+  verdicts. A learning resting on a `CONTRADICTED` or unverified claim is graded
+  `contested` or `uncertain`, never higher.
+
+### The synthesis check
+
+Once the synthesis is written, and before Step 10 copies anything, check its Key learnings
+section with the `research` skill's `scripts/check-synthesis.py`, run with `python3` from
+the project root. A quick run's report file is checked the same way before it is copied.
+
+```
+R="<research skill dir>"; case $R in /*) timeout 60 python3 "$R/scripts/check-synthesis.py" '<staging>/01-synthesis.md';; *) echo "research skill dir not absolute: $R" >&2; false;; esac
+```
+
+It prints one line per defect, `<file>:<line>: <rule>`, then `KEY LEARNINGS: <n> items,
+<n> graded, <n> with a change` and `CHECK: <n> defects`; exit 0 clean, 1 on any defect, 2
+when the file is missing or unreadable. Like the sheet check, it never prints the file's
+text. The defects: `missing-section Key learnings`, `duplicate-section Key learnings`,
+`misplaced` (the `##` section before it is not the answer), `count <n>` (outside 3–7),
+`ungraded` (an item with no grade in the form above), `no-change` (an item with no
+`changes:` clause).
+
+A defect is the orchestrator's to fix: it wrote the section. Fix it in staging and run the
+check again, once. A defect left after that, exit 2, a missing script (an older install), a
+timeout or output with no `CHECK` line does not hold the run; it is named in the report's
+`CONCERNS`, and the run's status is at best `DONE_WITH_CONCERNS`.
+
 ## The report the run ends with
 
 Printed to the operator (and returned to a calling skill) in this shape and no other:
@@ -433,7 +509,7 @@ Printed to the operator (and returned to a calling skill) in this shape and no o
 STATUS: DONE | DONE_WITH_CONCERNS | HELD | BLOCKED
 RUN: <destination> (<n> lanes, <n> rounds, <n> sources, verifier <supported>/<sampled>)
 ANSWER: <two or three sentences, with the overall confidence>
-KEY FINDINGS: <= 5 bullets
+KEY LEARNINGS: <the synthesis's § Key learnings, 3–7 items as written there, each with its grade and what it changes — or "none (<reason>)" when no synthesis was written>
 CONCERNS: <the failing axes, the security check, the unreachable sources — or "none">
 THREADS NOT PULLED: <= 5 bullets, each with its value in a clause — or "none"
 LANDED: <files created or updated; the INDEX rows; the fit-check verdict; item <id>, when the run filed or adopted one; the RESEARCH.md write, row or draft, and the CLAUDE.md pointer line to add, per storage-and-knowledge-base.md § RESEARCH.md>

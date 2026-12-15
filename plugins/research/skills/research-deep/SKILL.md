@@ -101,6 +101,11 @@ fresh. The fork's prompt is the brief path, the findings paths, `verification.md
 `research` Step 9's list; its `model:` is the session's own tier, named, and it is recorded
 as a `synthesis` dispatch, as in `research` Step 9. Its output is `01-synthesis.md`; you read that, not the findings.
 
+It keeps `research`'s section order, its Key learnings right after the answer (the
+`research` skill's `references/run-record.md` § The synthesis), and you run the synthesis
+check on it (§ The synthesis check there) before landing. At this scale the pull is to list
+fifteen lanes' findings; the section still holds the 3–7 that change what the reader does.
+
 The synthesis at this scale ends with two extra sections: **verification spikes** — the
 cheap measurements that would falsify the answer — and, when the question was "what should X
 be", a **build order** naming a week-one wedge. Anything the synthesis says to *build* leaves
@@ -142,4 +147,5 @@ toolkit lanes preceded mining lanes; every lane prompt carried a siblings line; 
 `exhaustive` an adversarial lane ran in round 2 on `research-lane-deep` (or its recorded
 step-down); no toolkit number was
 carried into the synthesis without a sampling validation or an explicit unsampled mark; the
-synthesis ends with verification spikes; build work left the run as specs; a retro exists.
+synthesis carries 3–7 key learnings and ends with verification spikes; build work left the
+run as specs; a retro exists.

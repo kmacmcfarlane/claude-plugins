@@ -21,7 +21,11 @@ rule the family's agents copy; and the family's chain-of-verification dispatches
   the model on research's § Profiles `research-lane` row;
 - **deep-investigation:** its SKILL.md points at § Putting an ask to the operator, its gate
   names § The sheet check and the TALLY counts, and research's § Profiles rows name it with
-  no interim routing row left.
+  no interim routing row left;
+- **key learnings:** deep-investigation's short form of the Key learnings section (its
+  fallback for an older research plugin) names the same count range, the same grade words
+  and the `— changes:` clause as research's `run-record.md` § Key learnings and
+  `check-synthesis.py`.
 
 The family is found by research_home(): this plugin's own skills/ when research/ is in it,
 else a sibling plugin named research. A copy of dev-flow alone has neither, and every check
@@ -31,6 +35,7 @@ Standard library only. Run from plugins/dev-flow:
 
     python3 -m unittest discover -s tests -q
 """
+import importlib.util
 import re
 import shutil
 import tempfile
@@ -68,6 +73,7 @@ DEEP = SKILLS / "deep-investigation"
 GATE = DEEP / "references" / "security-gate.md"
 PEER = DEEP / "references" / "research-peer.md"
 START = "Never send a signal"
+FALLBACK = "An older installed research plugin"  # matched with whitespace folded
 
 
 def text(path):
@@ -398,6 +404,42 @@ class TestPeerLookup(unittest.TestCase):
         self.assertEqual(row.split("|")[2].strip().split(" / ")[0], m.group(1))
 
 
+def key_learnings_problems(deep, home, script):
+    """deep-investigation's fallback copy of the Key learnings definition against its home
+    (run-record.md § Key learnings) and the check script's count and grades."""
+    out = []
+    para = next((p for p in deep.split("\n\n") if FALLBACK in flat(p)), None)
+    if para is None:
+        return ["deep-investigation has no key-learnings fallback paragraph"]
+    copy = flat(para)
+    ranges = [(int(a), int(b)) for a, b in re.findall(r"(\d+)–(\d+)", copy)]
+    want = (script.MIN_ITEMS, script.MAX_ITEMS)
+    if not ranges or any(r != want for r in ranges):
+        out.append(f"the copy's count is not {want[0]}–{want[1]} throughout")
+    sec = re.search(r"^### Key learnings\n(.*?)(?=^#{1,3} |\Z)", home, re.S | re.M)
+    if not sec or f"**{want[0]} to {want[1]} things" not in flat(sec.group(1)):
+        out.append("the home's count is not the script's")
+    g = re.search(r"its grade, ((?:`[^`]+`(?:, | or )?)+)", copy)
+    grades = tuple(re.findall(r"`([^`]+)`", g.group(1))) if g else ()
+    if grades != tuple(script.GRADES):
+        out.append(f"the copy's grades {grades} are not the script's {script.GRADES}")
+    if sec and not all(f"`{w}`" in sec.group(1) for w in script.GRADES):
+        out.append("the home does not name the script's grades")
+    if "`— changes:`" not in copy:
+        out.append("the copy has no `— changes:` clause")
+    if not sec or "— changes:" not in sec.group(1):
+        out.append("the home's item form has no `— changes:` clause")
+    return out
+
+
+def load_check_synthesis():
+    path = RESEARCH / "scripts" / "check-synthesis.py"
+    spec = importlib.util.spec_from_file_location("check_synthesis", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 @unittest.skipIf(RESEARCH_SKILLS is None, SKIP)
 class TestDeepInvestigation(unittest.TestCase):
     def test_skill_points_to_the_ask_section(self):
@@ -422,6 +464,20 @@ class TestDeepInvestigation(unittest.TestCase):
         self.assertNotIn("until", row)
         verifier = next(l for l in profiles.splitlines() if l.startswith("| `research-verifier` |"))
         self.assertIn("`deep-investigation`", verifier)
+
+    def test_key_learnings_fallback_equals_its_home(self):
+        deep = text(DEEP / "SKILL.md")
+        home = text(REFS / "run-record.md")
+        script = load_check_synthesis()
+        self.assertEqual(key_learnings_problems(deep, home, script), [])
+        # mutants: the copy's count changed; a grade dropped from the copy; its clause gone
+        for old, new in (("(after the answer, 3–7 items", "(after the answer, 3–5 items"),
+                         ("the 3–7 durable", "the 3–8 durable"),
+                         ("`contested` or `uncertain`, and", "or `contested`, and"),
+                         ("and a `— changes:`\nclause", "and a\nclause")):
+            m = deep.replace(old, new)
+            self.assertNotEqual(m, deep, old)
+            self.assertTrue(key_learnings_problems(m, home, script), old)
 
 
 if __name__ == "__main__":

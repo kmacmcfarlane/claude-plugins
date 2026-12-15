@@ -118,13 +118,15 @@ that has no charter.
 
 For `answer` and `quick`, Steps 5–9 collapse: plan in-context, search yourself within the
 preset's budget, apply the criteria to your own claims honestly, write the reply in the
-`question-research` form named in the reference, and stop. When a quick run writes to disk
+`question-research` form named in the reference, its Key learnings right after the answer
+(`references/run-record.md` § Key learnings), and stop. When a quick run writes to disk
 (`--to`, or shape `report`), draft the file in staging, decide the run's item
 (`intensity-and-routing.md` § The work item), run the scan floor on it
 (`references/run-record.md` § The scan floor), then the `research-verifier` — `model:` from
 § Profiles, its dispatch recorded per § Recording; criteria: the universal axes in
 `references/research-criteria.md` (there is no brief); sample size 4; its whole-file security
-scan is the point; its sheet checked per `references/run-record.md` § The sheet check — and
+scan is the point; its sheet checked per `references/run-record.md` § The sheet check — then
+the synthesis check on the file (`references/run-record.md` § The synthesis check), and
 copy it to the destination only when the scanner found no HOLD and the verifier says `PASS`.
 A HOLD or a security hit keeps it in staging and the reply says so. Then
 close a filed item per `intensity-and-routing.md` § Closing — `PASS`: done; a HOLD or a security hit: blocked as held —
@@ -288,9 +290,14 @@ could:
 6. **The answer**, first, with its confidence — established / well-supported / contested /
    uncertain — and the § Verification table copied from the verifier's sheet, its counts
    the sheet check's `TALLY`.
+7. **Key learnings**, right after the answer: the 3–7 durable takeaways that should change
+   what the reader does next, surprises and negative results included, each graded and
+   saying what it changes (`run-record.md` § Key learnings).
 
-Also write `sources.md` (one line per source across the run) with the run's frontmatter from
-the storage reference. Both are written in staging. Ledger `SYNTHESIS DONE`.
+The sections go in the order `run-record.md` § The synthesis gives. Also write `sources.md`
+(one line per source across the run) with the run's frontmatter from the storage reference.
+Both are written in staging. Run the synthesis check (`run-record.md` § The synthesis
+check) and fix what it names. Ledger `SYNTHESIS DONE` with its `KEY LEARNINGS` counts.
 
 ## Step 10 — Land
 
@@ -314,8 +321,8 @@ report's `STATUS` is `HELD`. Otherwise, per the shape (storage reference § Shap
   series, add its one line to the series `INDEX.md`.
 - `kb` — run the **fit check** (§ Landing a run into a KB), record its verdict in the ledger
   and `KB.md`, then **promote**: create or edit the notes the findings change, under the
-  charter's scheme; `## History` lines; `supersedes:`; `INDEX.md` rows. On `REBALANCE FIRST`,
-  propose, and ask (interactive; per `intensity-and-routing.md` § Putting an ask to the
+  charter's scheme, each key learning considered for a note edit (§ Promotion); `## History`
+  lines; `supersedes:`; `INDEX.md` rows. On `REBALANCE FIRST`, propose, and ask (interactive; per `intensity-and-routing.md` § Putting an ask to the
   operator) or land in `notes/_inbox/` (unattended). Revisit the charter
   only at the key junctures the reference names.
 - Promotion out of the sidecar into a tracked path happens only when asked, per the
@@ -332,7 +339,7 @@ words, never from the run's findings. Unattended, nothing is written and the dra
 ## Step 11 — Report
 
 Print the report block from `run-record.md` § The report — `STATUS`, `RUN`, `ANSWER`, `KEY
-FINDINGS`, `CONCERNS`, `THREADS NOT PULLED`, `LANDED`, `COST`, `TOOL REQUEST` — and nothing
+LEARNINGS`, `CONCERNS`, `THREADS NOT PULLED`, `LANDED`, `COST`, `TOOL REQUEST` — and nothing
 after it except an offer: go deeper on a thread, chase a source, or refine with a revised
 scope. The first writeup is a starting position, not a verdict.
 
@@ -418,7 +425,8 @@ Overnight and chained runs are normal. Gates change form rather than disappearin
 - The verifier ran, was not the author, sampled real claims, and its table is in the
   synthesis; a security hit blocked tracked landing.
 - The synthesis did cross-lane work, named contradictions, stated negative results, ranked
-  implications against the decision, and led with the answer and its confidence.
+  implications against the decision, and led with the answer and its confidence, then its
+  Key learnings, which passed the synthesis check (or are named in `CONCERNS`).
 - For `kb`: the fit check ran before promotion, its verdict is logged, notes were curated
   (not copied), `INDEX.md` was updated, and the charter was revisited only at a key
   juncture.
