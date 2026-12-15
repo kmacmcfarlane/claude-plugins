@@ -179,7 +179,7 @@ places. Its first tracked landing offers to write it.
 
 | Shape | What lands | When |
 |---|---|---|
-| `answer` | the reply only, in the `question-research` writeup form (Answer with confidence · Question recap · Findings per sub-question with confidence and sources · Conflicting or discarded material · Bottom line · Open questions); nothing on disk | `quick`, ephemeral, "just tell me" |
+| `answer` | the reply only, in the `question-research` writeup form (Answer with confidence · Key learnings, 3–7 graded items per `run-record.md` § Key learnings · Question recap · Findings per sub-question with confidence and sources · Conflicting or discarded material · Bottom line · Open questions); nothing on disk | `quick`, ephemeral, "just tell me" |
 | `report` | one file: the same form plus frontmatter and a Sources section | a single spike whose result someone will read once; the operator's most common historical shape |
 | `run` | a run record directory (below) | any fan-out preset outside a KB |
 | `kb` | a run record inside the KB's `runs/`, plus promotion into `notes/` and an `INDEX.md` update, after the fit check | a KB root resolved |
@@ -341,6 +341,11 @@ reports its result in one block in the run's ledger and in `KB.md`'s `last_fit_c
    — nothing is lost, and the tree is not made worse).
 
 ### Promotion
+
+Start from the synthesis's § Key learnings: **each key learning is considered for a note
+edit**, and is promoted (a note created or edited) unless the KB already knows it; the
+`PROMOTED` ledger line counts both (`PROMOTED: 3 notes; key learnings 5, 4 promoted`). Then
+the rest of the findings.
 
 For each finding that changes what the KB knows: create or edit the note it belongs to under
 the scheme; add the run to the note's `## History`; set `supersedes:` where an older note or

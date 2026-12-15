@@ -43,8 +43,8 @@ read, but the new run is never written beside it: Step 3 resolves its destinatio
 say so and hand off to `research`; do not invent a prior.
 
 Read, in this order and nothing more yet: the prior brief's frontmatter and § Question, its
-§ Threads not pulled, its ledger's last five lines, the synthesis's § Answer and § Open
-questions, and `verification.md`'s gate line. That is the whole prior in under a hundred
+§ Threads not pulled, its ledger's last five lines, the synthesis's § Answer, § Key
+learnings (when it has one) and § Open questions, and `verification.md`'s gate line. That is the whole prior in under a hundred
 lines.
 
 ### Step 2 — Name the refinement
@@ -98,7 +98,9 @@ verifier's sample is weighted to the refined claims. The prior run's record dire
 run file too: the verifier prompt's `Run files` line names it beside this run's staging,
 and the sheet check gets it as an `--own` directory. The synthesis opens with a
 `## Supersedes` block in the `investigate` series style — one line per claim of the prior
-that this run changes, with the prior's wording and the new — then the answer as usual. Where
+that this run changes, with the prior's wording and the new — then the answer and its Key
+learnings as usual (the `research` skill's `references/run-record.md` § Key learnings): this
+run's learnings, a learning that overturns or confirms one of the prior's saying so. Where
 the refinement changes nothing, the synthesis says so; "the prior stands" is a result.
 
 ### Step 10 — Land, without duplicating
@@ -107,7 +109,9 @@ the refinement changes nothing, the synthesis says so; "the prior stands" is a r
   finished run; nothing else in it changes).
 - `report`/`run`: as `research`.
 - `kb`: the fit check runs; then **edit the existing notes** the refinement changes —
-  update the answer and confidence, add a `## History` line naming the new run, set
+  update the answer and confidence, consider each key learning for a note edit (the
+  `research` skill's `references/storage-and-knowledge-base.md` § Promotion), add a
+  `## History` line naming the new run, set
   `supersedes:` on any note the new run makes wrong — rather than creating parallel notes.
   A new note is created only for a genuinely new sub-question. `INDEX.md` rows are updated
   in place, with the new date and run.
