@@ -35,8 +35,9 @@ PID-and-EXIT-line watcher below.
    start the job. A later tool call cannot `wait` on it (it is not a child of that
    shell), so poll it with `kill -0 "$PID"` or `[ -d /proc/$PID ]`; once it is gone,
    take the exit code from the job's EXIT line (rule 3). A dead PID with no EXIT line
-   means the job was killed, and is reported that way. A STILL RUNNING line (rule 6)
-   means the watcher's bound was reached with the job alive: watch it again; it was not
+   means the job was killed, and is reported that way. From rule 6's watcher, a STALLED
+   line means act on the stall (rule 6), and a STILL RUNNING line, with no STALLED, means
+   the bound was reached with the job alive and still writing: watch it again; it was not
    killed.
 2. When it ends, report the exit status and the tail of the log, whether the work
    succeeded or failed.
@@ -58,8 +59,9 @@ PID-and-EXIT-line watcher below.
    `run_in_background` (PID and LOG exported, the bound and the stall time yours to set):
    timeout 4h bash -c 'last=-1; idle=0; while kill -0 "$PID" 2>/dev/null; do
      s=$(stat -c %s "$LOG"); if [ "$s" = "$last" ]; then idle=$((idle+60));
-     else idle=0; last=$s; fi; [ "$idle" -ge 1800 ] && { echo STALLED; break; };
-     sleep 60; done'; kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound reached)"
+     else idle=0; last=$s; fi; [ "$idle" -ge 1800 ] && { echo STALLED; exit 3; };
+     sleep 60; done'; rc=$?
+   [ "$rc" -ne 3 ] && kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound reached)"
    tail -n 50 "$LOG"; grep '^EXIT' "$LOG" || echo "no EXIT line"
    Pass the Bash tool's `timeout` at least as long as the watcher's bound. In an
    unattended session (a `-p` run, an Agent SDK application, a CI job, a cloud session)

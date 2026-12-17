@@ -32,7 +32,9 @@ HOME_NAME = "long-running-work.md"
 
 # Each part of the rule, as the block words it (whitespace collapsed).
 SIGNAL_TRAPS = "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM"
-STILL_RUNNING = 'kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound reached)"'
+STALL_EXIT = "echo STALLED; exit 3; }; sleep 60; done'; rc=$?"
+STILL_RUNNING = ('[ "$rc" -ne 3 ] && kill -0 "$PID" 2>/dev/null '
+                 '&& echo "STILL RUNNING (bound reached)"')
 TIME_LIMIT = (
     "Pass the Bash tool's `timeout` at least as long as the watcher's bound. In an "
     "unattended session (a `-p` run, an Agent SDK application, a CI job, a cloud session) "
@@ -56,8 +58,9 @@ RULE_PARTS = [
     "poll it with `kill -0 \"$PID\"` or `[ -d /proc/$PID ]`",
     "take the exit code from the job's EXIT line",
     "A dead PID with no EXIT line means the job was killed, and is reported that way",
-    "A STILL RUNNING line (rule 6) means the watcher's bound was reached with the job alive: "
-    "watch it again; it was not killed",
+    "a STALLED line means act on the stall (rule 6), and a STILL RUNNING line, with no "
+    "STALLED, means the bound was reached with the job alive and still writing: watch it "
+    "again; it was not killed",
     # it reports either way
     "report the exit status and the tail of the log, whether the work succeeded or failed",
     # a detached chain, its traps
@@ -79,7 +82,7 @@ RULE_PARTS = [
     "One watcher that fires on exit, kill, stall or timeout",
     "timeout 4h bash -c",
     "while kill -0 \"$PID\" 2>/dev/null",
-    "echo STALLED; break;",
+    STALL_EXIT,
     STILL_RUNNING,
     TIME_LIMIT,
     "There, keep the bound and the stall window under that limit, and when the harness "
@@ -200,9 +203,14 @@ class Home(unittest.TestCase):
         # the signal traps dropped, or the TERM one alone
         self.assertTrue(rule_problems(text.replace(SIGNAL_TRAPS, "")))
         self.assertTrue(rule_problems(text.replace("; trap 'exit 143' TERM", "")))
-        # the bound-reached check dropped from the watcher
+        # the bound-reached check dropped from the watcher, or made blind to a stall
         self.assertTrue(rule_problems(text.replace(
-            ' kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound reached)"', "")))
+            '[ "$rc" -ne 3 ] && kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound '
+            'reached)"', "")))
+        self.assertTrue(rule_problems(text.replace('[ "$rc" -ne 3 ] && ', "")))
+        # the stall falls through to STILL RUNNING again (break, not its own exit code)
+        self.assertTrue(rule_problems(text.replace("echo STALLED; exit 3;", "echo STALLED; break;")))
+        self.assertTrue(rule_problems(text.replace("rc=$?", "")))
         # the time-limit sentence dropped, or its docs anchor cut
         cut = re.sub(r"\s+".join(re.escape(w) for w in TIME_LIMIT.split()), "", text)
         self.assertNotEqual(cut, text)
