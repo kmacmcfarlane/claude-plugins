@@ -327,7 +327,8 @@ Where a new or moved thing goes. The full decision tree is in
    (`subagentStatusLine`), `plugins/statusline-hub/` for the status-line slot and its
    settings entry, `plugins/sandbox/` for the checkout/worktree guard).
    Never attach it to a knowledge skill.
-2. Pure stack/tool knowledge? → the expertise family, in its own marketplace (`expertise`,
+2. Content — knowledge, procedures and helper scripts for a domain or tool, never hooks or
+   settings? → the expertise family, in its own marketplace (`kmac-expertise`,
    repo `claude-expertise`) — not this repo.
 3. For web-UI chat sessions rather than a coding harness? → the `chat` family (home under
    review).
@@ -354,7 +355,7 @@ current home is the real home, and is where files go.
 | The agent–operator interface: what agents need from the operator, in a form they can act on where it appears (first: how decisions are raised and shown; then plain names for what they mention) | `plugins/operator-interaction/` | `plugins/operator-interaction/` — **landed** (9f98) |
 | Declare each repo's ownership claim (CLAIM.md): what it owns, what next to it is not ours and whose, and its boundaries | `plugins/ownership/` | `plugins/ownership/` — **landed** (53d7) |
 | Maintaining this kit itself | `plugins/kit-dev/` | `plugins/kit-dev/` — **landed** (Phase 6) |
-| Stack expertise ("make Claude good at X") | the `expertise` marketplace (repo `claude-expertise`) — not this repo | moved to the expertise marketplace (local scaffold, remote pending) — **landed** (Phase 2) |
+| Stack expertise ("make Claude good at X"): content — knowledge, procedures and helper scripts for a domain or tool, never hooks or settings | the `kmac-expertise` marketplace (repo `claude-expertise`) — not this repo | moved to the expertise marketplace, live at github.com/kmacmcfarlane/claude-expertise — **landed** (Phase 2) |
 | Web-UI chat-session skills | `plugins/chat/` | family home under review |
 
 Retired at Phase 3: the deprecated plan-execution skill under the then-`claude-kit` plugin's

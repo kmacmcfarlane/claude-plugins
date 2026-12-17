@@ -15,11 +15,12 @@ Three product families, named provisionally pending review:
 | Family | What it is | Where it lives |
 |---|---|---|
 | **Harness capabilities** | Plugins that shape the development loop itself; may register hooks, a status line, or settings | This marketplace (`kmacmcfarlane/claude-plugins`) |
-| **Expertise packs** | Pure knowledge — make Claude good at stack X. No hooks, ever | A second marketplace, `expertise` (repo `claude-expertise`) — **local scaffold, remote pending** |
+| **Expertise packs** | Content — knowledge, procedures and helper scripts for a domain or tool; make Claude good at stack X. Never hooks or settings | A second marketplace, `kmac-expertise` (repo `claude-expertise`) — **live at [github.com/kmacmcfarlane/claude-expertise](https://github.com/kmacmcfarlane/claude-expertise)** |
 | **Webui chat skills** | Skills for LLM chat sessions in web UIs, not for a coding harness | The `chat` plugin — **family home under review** |
 
 The cleanest way to say the split: **harness plugins** shape the loop and may alter harness
-behavior; **content plugins** are knowledge only. The harness-behavior quarantine
+behavior; **content plugins** carry knowledge, procedures and helper scripts, never hooks
+or settings. The harness-behavior quarantine
 (principle 3) then holds structurally, because a content marketplace simply never ships
 hooks.
 
@@ -82,7 +83,7 @@ dependency is marked (hard) here.
 
 | Aim — "install this if you want…" | Plugin | Status | Depends on |
 |---|---|---|---|
-| …project context for the `ai-scripts` Python CLI utilities | `ai-scripts` | **moved** to the expertise marketplace (local scaffold, remote pending) | — |
+| …project context for the `ai-scripts` Python CLI utilities | `ai-scripts` | **moved** to the expertise marketplace (live at [github.com/kmacmcfarlane/claude-expertise](https://github.com/kmacmcfarlane/claude-expertise)) | — |
 | …structured product research in a web chat session | `chat` | current; *family home under review* | — |
 | …to survive the finite context window (gate, checkpoint, rehydration, token-spend report) | `context-guard` | **current** | `statusline-hub` (soft; exact depth from the sensor record it writes, when it owns the status-line slot or tees from another renderer, and the weekly reading `usage-report`'s item mode shows a share of the week from; installing `statusline` brings it), `work-items` (soft; the checkpoint fills `items:` and writes open-item residue with `wi`, from the installed plugin's copy, never the working checkout's (nor a sibling repo's it routes to), when a store exists; with none, both are skipped; with a store and no `wi`, the residue stays in the manifest and its `Next` says the items were not updated; rehydration names `wi prime` only when a store exists), `dev-flow` (soft; `usage-report`'s item mode sums the spend of the agent ids and phase budgets `dev-cycle` records on a work item (its `agent:`, `budget:` and `cost:` lines); without it an item carries none, and the item mode has no spend to report), `research` (soft; `usage-report`'s item mode sums the spend of the agent ids its research skills, `chain-of-verification` and `deep-investigation`'s lanes record on a work item (their `agent:` lines, bucketed as research); without it an item carries none of those) |
 | …an always-on status line (context left — the session's and each sub-agent's, in the agent panel — plan usage, model, session name) | `statusline` | **current** | `statusline-hub` (hard; the hub owns the status-line slot, and the footer draws as one of its display hooks), `context-guard` (soft; epoch and checkpoint thresholds in the gauge when installed) |
@@ -96,16 +97,17 @@ dependency is marked (hard) here.
 | …your agents to put what they need from you in a form you can act on where it appears | `operator-interaction` | **current** | claude.ai Artifacts (external, soft; `decision-page` publishes its answer page there with the `db` capability, and a docs connector serves its tick-box fallback; without either it puts the decisions in chat), node (external, soft; `decision-page`'s pre-publish check; without it the check is by reading) |
 | …each repo to declare its ownership claim — what it owns, what next to it is not ours and whose it is — so ownership questions stop recurring | `ownership` | **current** | `work-items` (soft; `wi` files a claim change with its decision and the fix items a check finds; without it the change is put in chat with its text, the findings are listed, and the result says what was not filed), `kit-dev` (soft; `write` points a split not yet made at its `factor-analysis`; without it the splitting rule is applied in the session; either way the split is proposed to the operator, and agreed, before any claim is drafted), `dev-flow` (soft; the check compares a repo's `## Librarian` `Not owned:` lines with `## Not ours` by name when the repo has both, and its `Systems:` lines across repos for overlaps, contradictions and gaps, and in a librarian session a claim change runs through its librarian cycle; the check keys on the lines in the file, so without the plugin nothing is lost), `operator-interaction` (soft; a claim change is put to the operator per its `decisions` skill when loaded; without it, a plain lettered question) |
 | …to maintain this kit itself (skill authoring, upstream sync, templates) | `kit-dev` | **current** | claude-templates repo (external; `new-project-from-template` scaffolds from it, `update-kit` syncs to it), claude-plugins repo (external; `update-kit` syncs a skill change back to its checkout), claude-sandbox repo (external; `new-project-from-template` bootstraps with its `init-ralph`, `update-kit` syncs to it), claude-expertise repo (external; `update-kit` syncs to it), claude-kit repo (external, optional; `update-kit` syncs its README when it is present), `create-repo` (soft; `new-project-from-template` points at it for a bare repo with a session launched on it), `work-items` (soft; `factor-analysis` files the agreed shape as work items with its skill; without it the items land as a markdown checklist in the analysis, and the result says so), `dev-flow` (soft; `factor-analysis` writes its plan as an `investigate`-format series for `implement` to consume; without it the plan is a plain plan file, and the result says so) |
-| …to make Claude good at a specific stack (Goa, Playwright, musubi-tuner, …) | one plugin per stack | **moved** to the expertise marketplace (local scaffold, remote pending) | — |
+| …to make Claude good at a specific stack (Goa, Playwright, musubi-tuner, …) | one plugin per stack | **moved** to the expertise marketplace (live at [github.com/kmacmcfarlane/claude-expertise](https://github.com/kmacmcfarlane/claude-expertise)) | — |
 
 Retired: the deprecated plan-execution skill and the three sub-agent definitions used only by
 it (Phase 3); the `claude-kit` plugin itself (Phase 6) — its skills are in `kit-dev` and the
 other rows above.
 
 Moved out of this marketplace at Phase 2: `goa`, `playwright`, `musubi-tuner` and the
-`ai-scripts` plugin, into the `expertise` marketplace (repo `claude-expertise`). That repo
-exists as a **local scaffold only** — no remote is configured yet, so the four are not
-installable from anywhere until the remote lands.
+`ai-scripts` plugin, into the `kmac-expertise` marketplace, repo
+`claude-expertise`, now live at
+[github.com/kmacmcfarlane/claude-expertise](https://github.com/kmacmcfarlane/claude-expertise).
+Install them from there: `claude plugin marketplace add kmacmcfarlane/claude-expertise`.
 
 ## Where does a new thing go?
 
@@ -117,9 +119,10 @@ The contributor decision tree. Answer in order; the first match wins.
    footer and the agent panel's sub-agent rows (`subagentStatusLine`), `statusline-hub`
    for the status-line slot and its setting, `sandbox` for the checkout/worktree guard).
    Never bolt it onto a knowledge skill (principle 3).
-2. **Is it pure stack/tool knowledge** — "make Claude good at X"? → Expertise family, which
-   now lives in its own marketplace (`expertise`, repo `claude-expertise`) — not this repo.
-   No hooks, no settings.
+2. **Is it content** — knowledge, procedures and helper scripts for a domain or tool, "make
+   Claude good at X"? → Expertise family, which now lives in its own marketplace
+   (`kmac-expertise`, repo `claude-expertise`) — not this repo. Scripts are fine; never hooks or
+   settings.
 3. **Is it for LLM chat sessions in a web UI, not a coding harness?** → the `chat` family
    (home under review).
 4. **Otherwise, it is a harness capability.** Find the aim it serves in the placement table
@@ -188,10 +191,13 @@ The plugin names above (`context-guard` — shipped at Phase 1, its data dir and
 now live state; `dev-flow` — shipped at Phase 3, its librarian store at `${CLAUDE_CONFIG_DIR}/claude-kit/librarian/` live state, not keyed by the plugin name; `work-items` — shipped
 at Phase 4, no state of its own, though `wi` stores in consuming repos are not affected by a
 rename; `statusline` — shipped with item 3c48, its data dir and settings path live state from
-first install; `sandbox`, `ralph`, `kit-dev`, `create-repo`), the second marketplace's working name (`expertise` / repo
-`claude-expertise`), and the `chat` family's home are **provisional**, adopted so work can
+first install; `sandbox`, `ralph`, `kit-dev`, `create-repo`) and the `chat` family's home are
+**provisional**, adopted so work can
 proceed, and confirmable or changeable at operator review. Names that have shipped state
 (a data dir, a settings path) are changed only via the rename procedure above.
+
+The second marketplace's name, `kmac-expertise`, and its repo, `claude-expertise`, are
+**confirmed** by the operator (2026-12-16), not provisional.
 
 `statusline-hub` is **confirmed** by the operator, not provisional: the dispatcher puts it
 into a data dir and the `statusLine` command path, so it was chosen once, before it shipped.
@@ -256,7 +262,7 @@ guard, which went to `sandbox` with the convention it enforces; the status line 
 `install-statusline` have since moved on to `statusline`); the plan-first
 lifecycle skills to `dev-flow`; the `work-items` skill to `work-items`; the `sandbox` skill to
 `sandbox` and the backlog trio to `ralph`; `goa`, `playwright` and `musubi-tuner` to the
-`expertise` marketplace; its `agents/` directory and the deprecated plan-execution skill they
+`kmac-expertise` marketplace; its `agents/` directory and the deprecated plan-execution skill they
 served were retired with the `dev-flow` move. The `claude-kit` *plugin* name is retired — the
 separate umbrella **repo** `kmacmcfarlane/claude-kit` keeps its name and is unaffected.
 
@@ -987,7 +993,7 @@ The `claude-kit` plugin is gone from the marketplace. Per machine, once:
 2. **Install what that machine actually needs** (`/plugin install <name>@kmacmcfarlane`) —
    the primary dev machine typically takes all of them; a work machine may want only
    `context-guard`, plus `dev-flow` / `work-items` if you use the plan-first flow; an
-   inference box like `lucy` wants expertise packs rather than these.
+   inference box wants expertise packs rather than these.
 3. **Uninstall `claude-kit` in the same `/plugin` sitting, before the first session**:
    `/plugin uninstall claude-kit@kmacmcfarlane`. Its hooks and `context-guard`'s (and
    `sandbox`'s) would otherwise all fire in that session — two gates, two relays, two
@@ -999,9 +1005,9 @@ The `claude-kit` plugin is gone from the marketplace. Per machine, once:
    `plugins/data/context-guard-*/` by its path (no marker needed), repoints it at the hub,
    and says `took over the status line slot in PATH`. Verify the gauge renders in the next
    session. (`/install-statusline-hub --replace` does it by hand.)
-5. **Expertise packs** (`goa`, `playwright`, `musubi-tuner`, `ai-scripts`) arrive when the
-   `claude-expertise` repo gains a remote and that marketplace is registered. Until then they
-   are not installable anywhere — this is the one gap the refactor leaves open.
+5. **Expertise packs** (`goa`, `playwright`, `musubi-tuner`, `ai-scripts`) live in their own
+   marketplace: add it with `claude plugin marketplace add kmacmcfarlane/claude-expertise`,
+   then install the packs that machine needs (`/plugin install <name>@kmac-expertise`).
 
 Nothing else needs doing: hook state stays where it was (`~/.claude/claude-kit/`), and `wi`
 stores inside your repos are path-stable.
