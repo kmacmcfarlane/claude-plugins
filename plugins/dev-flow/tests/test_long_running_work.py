@@ -2,15 +2,19 @@
 
 dev-cycle's references/long-running-work.md is the one home of the rule for work an agent
 starts itself and waits on: a watcher fires on every way the work ends (it waits on the
-process, never only on a success marker), reports the exit status and the log's tail, a
-detached chain runs under `set -euo pipefail` with an EXIT trap, a generated script is
-checked with `bash -n`, a running script is never edited in place, every wait is bounded
-with a heartbeat, and no `pgrep -f` or `pkill -f` matches its own command line.
+process by its PID and reads the exit code from the job's EXIT line, never only a success
+marker, and a harness notice covers a job only when it runs in the command's foreground),
+reports the exit status and the log's tail, a detached chain runs under
+`set -euo pipefail` with an EXIT trap and signal traps, a generated script is checked with
+`bash -n`, a running script is never edited in place, every wait is bounded with a
+heartbeat (one concrete watcher given), and no `pgrep -f` or `pkill -f` matches its own
+command line.
 
 This test holds the home's block to those parts, holds the agent and review briefs to a
 paste placeholder for the block, and the dev-cycle Land step, the librarian's
-troubleshooting and the implement skill to a pointer at the home. No other file carries
-the rule's text: test_no_copy fails on one. Each check is proved by a mutant.
+troubleshooting, the implement skill's Step 7 and its worktree orchestration's Dispatch
+to a pointer at the home, each in its section. No other file carries the rule's text,
+and no agent body names it. Each check is proved by a mutant.
 
 Standard library only. Run from plugins/dev-flow:
 
@@ -27,34 +31,49 @@ HOME = REFS / "long-running-work.md"
 HOME_NAME = "long-running-work.md"
 
 # Each part of the rule, as the block words it (whitespace collapsed).
+SIGNAL_TRAPS = "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM"
+
 RULE_PARTS = [
+    # its scope, and where a harness notice stops covering the job
+    "It does not replace the harness's own completion notices "
+    "(https://code.claude.com/docs/en/tools-reference)",
+    "such a notice covers a job only when the job runs in that command's foreground",
+    "for a job detached inside the command (`nohup … &`, `setsid`) it fires when the "
+    "launcher returns, so that job needs the PID-and-EXIT-line watcher below",
     # it fires on any exit, waiting on the process
     "A wait or watcher fires on every way the work can end",
-    "Wait on the process itself",
-    "the PID you recorded with `$!` and its exit code",
-    "the harness's completion notice for a `run_in_background` command",
-    "Never wait only on a marker the job writes when it succeeds",
+    "Wait on the process itself, never only on a marker the job writes when it succeeds",
+    "Record the PID with `$!` when you start the job",
+    "A later tool call cannot `wait` on it",
+    "poll it with `kill -0 \"$PID\"` or `[ -d /proc/$PID ]`",
+    "take the exit code from the job's EXIT line",
+    "A dead PID with no EXIT line means the job was killed, and is reported that way",
     # it reports either way
     "report the exit status and the tail of the log, whether the work succeeded or failed",
-    # a detached chain
-    "runs under `set -euo pipefail`, with an EXIT trap that writes a final line carrying "
-    "the exit code",
+    # a detached chain, its traps
+    "runs under `set -euo pipefail`, with LOG set before the traps",
+    "an EXIT trap that writes a final line carrying the exit code",
     "trap 'rc=$?; echo \"EXIT $rc\" >> \"$LOG\"' EXIT",
+    SIGNAL_TRAPS,
+    "A SIGKILL or an OOM kill runs no trap, so it leaves no EXIT line",
     # bash -n, and not as the watcher
     "Syntax-check a generated script with `bash -n` before you detach it",
     "it is not a watcher",
     # never edit a running script
     "Never edit a script while it is running",
     "Write a new file instead, or have the running script exec a separate file per stage",
-    # bounded, with a heartbeat
+    # bounded, with a heartbeat, and one watcher that does it
     "Bound every wait, with a heartbeat",
     "treat the work as stalled and act",
     "Never wait indefinitely",
+    "One watcher that fires on exit, kill, stall or timeout",
+    "timeout 4h bash -c",
+    "while kill -0 \"$PID\" 2>/dev/null",
+    "echo STALLED; break;",
+    "tail -n 50 \"$LOG\"; grep '^EXIT' \"$LOG\" || echo \"no EXIT line\"",
     # pgrep -f and pkill -f
     "Never match a process with `pgrep -f` or `pkill -f` on a pattern that appears in your "
     "own command line",
-    # its scope
-    "It does not replace the harness's own completion notices",
 ]
 
 PLACEHOLDER = "<paste the block from long-running-work.md § The rule, verbatim>"
@@ -63,18 +82,20 @@ PLACEHOLDER = "<paste the block from long-running-work.md § The rule, verbatim>
 # under a `## Long-running work` heading.
 PASTERS = [REFS / "agent-brief.md", REFS / "review-brief.md"]
 
-# Files that point at the home, and a phrase each pointer must carry beside the file name.
+# Files that point at the home: the section each pointer sits in, and the phrase it carries.
 POINTERS = {
-    SKILLS / "dev-cycle" / "SKILL.md": "`references/long-running-work.md`",
+    SKILLS / "dev-cycle" / "SKILL.md": ("## Step 5: Land", "`references/long-running-work.md`"),
     SKILLS / "librarian-mode" / "references" / "troubleshooting.md":
-        "the `dev-cycle` skill's `references/long-running-work.md`",
+        ("## The librarian's", "the `dev-cycle` skill's `references/long-running-work.md`"),
     SKILLS / "implement" / "SKILL.md":
-        "the `dev-cycle` skill's `references/long-running-work.md`",
+        ("## Step 7 — Implement", "the `dev-cycle` skill's `references/long-running-work.md`"),
+    SKILLS / "implement" / "references" / "worktree-orchestration.md":
+        ("## Dispatch", "the `dev-cycle` skill's `references/long-running-work.md` § The rule"),
 }
 
 # Phrases only the home may carry: a file holding one is a copy of the rule.
 SIGNATURES = [
-    "Never wait only on a marker the job writes when it succeeds",
+    "never only on a marker the job writes when it succeeds",
     "Never edit a script while it is running",
     "Bound every wait, with a heartbeat",
 ]
@@ -113,8 +134,28 @@ def paster_problems(text):
     return problems
 
 
-def pointer_problems(text, phrase):
-    return [] if phrase in flat(text) else [f"no pointer: {phrase}"]
+def section(text, heading):
+    """The text from the heading line to the next heading of its level or above."""
+    level = len(heading) - len(heading.lstrip("#"))
+    m = re.search(r"^" + re.escape(heading) + r"\n(.*?)(?=^#{1," + str(level) + r"} |\Z)",
+                  text, re.M | re.S)
+    return m.group(1) if m else ""
+
+
+def pointer_problems(text, heading, phrase):
+    body = section(text, heading)
+    if not body:
+        return [f"no section {heading}"]
+    return [] if phrase in flat(body) else [f"no pointer in {heading}: {phrase}"]
+
+
+def body_problems(texts):
+    """Agent bodies that name the home: the rule reaches agents through their briefs."""
+    return sorted(str(p) for p, t in texts.items() if HOME_NAME in t)
+
+
+def agent_texts():
+    return {p: p.read_text(encoding="utf-8") for p in sorted((PLUGIN / "agents").glob("*.md"))}
 
 
 def copies(texts):
@@ -142,6 +183,9 @@ class Home(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertEqual(n, 1, "the part is not in the block once")
                 self.assertTrue(rule_problems(text.replace(block, cut_block)))
+        # the signal traps dropped, or the TERM one alone
+        self.assertTrue(rule_problems(text.replace(SIGNAL_TRAPS, "")))
+        self.assertTrue(rule_problems(text.replace("; trap 'exit 143' TERM", "")))
         # the rule moved out of its fence
         self.assertTrue(rule_problems(text.replace("## The rule\n\n```", "## The rule\n\n")))
 
@@ -167,15 +211,26 @@ class Pasters(unittest.TestCase):
 
 class Pointers(unittest.TestCase):
     def test_pointers_name_the_home(self):
-        for path, phrase in POINTERS.items():
+        for path, (heading, phrase) in POINTERS.items():
             with self.subTest(path=str(path.relative_to(PLUGIN))):
-                self.assertEqual(pointer_problems(path.read_text(encoding="utf-8"), phrase), [])
+                text = path.read_text(encoding="utf-8")
+                self.assertEqual(pointer_problems(text, heading, phrase), [])
 
     def test_pointer_mutants(self):
-        for path, phrase in POINTERS.items():
-            text = flat(path.read_text(encoding="utf-8"))
-            with self.subTest(path=str(path.relative_to(PLUGIN))):
-                self.assertTrue(pointer_problems(text.replace(phrase, "elsewhere"), phrase))
+        for path, (heading, phrase) in POINTERS.items():
+            text = path.read_text(encoding="utf-8")
+            rel = str(path.relative_to(PLUGIN))
+            with self.subTest(path=rel, mutant="pointer dropped"):
+                cut = re.sub(r"\s+".join(re.escape(w) for w in phrase.split()), "elsewhere", text)
+                self.assertNotEqual(cut, text)
+                self.assertTrue(pointer_problems(cut, heading, phrase))
+            with self.subTest(path=rel, mutant="section renamed"):
+                self.assertTrue(pointer_problems(
+                    text.replace(heading + "\n", heading + " (old)\n"), heading, phrase))
+            with self.subTest(path=rel, mutant="pointer moved out of its section"):
+                body = section(text, heading)
+                moved = text.replace(heading + "\n" + body, heading + "\n\n") + body
+                self.assertTrue(pointer_problems(moved, heading, phrase))
 
 
 class NoCopy(unittest.TestCase):
@@ -190,9 +245,13 @@ class NoCopy(unittest.TestCase):
 
     def test_agent_bodies_stay_minimal(self):
         # the rule reaches agents through their briefs, never their bodies
-        for path in sorted((PLUGIN / "agents").glob("*.md")):
-            with self.subTest(path=path.name):
-                self.assertNotIn(HOME_NAME, path.read_text(encoding="utf-8"))
+        self.assertEqual(body_problems(agent_texts()), [])
+
+    def test_agent_body_mutant(self):
+        texts = agent_texts()
+        victim = PLUGIN / "agents" / "implementer.md"
+        texts[victim] = texts[victim] + "\nWait as " + HOME_NAME + " says.\n"
+        self.assertEqual(body_problems(texts), [str(victim)])
 
 
 if __name__ == "__main__":

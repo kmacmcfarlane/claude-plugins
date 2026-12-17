@@ -145,6 +145,9 @@ Each brief is self-contained and states:
 - The one task, scoped to specific files — not the whole plan
 - The relevant slice of the investigation: approach, patterns to follow, files to modify
 - The build and test commands, and that it must run them before reporting
+- When the task starts long-running work (a background build or test run, a detached job),
+  the block from the `dev-cycle` skill's `references/long-running-work.md` § The rule,
+  pasted verbatim
 - What to report back: files changed, commands run with their outcomes, deviations from the
   plan, anything it could not do
 
