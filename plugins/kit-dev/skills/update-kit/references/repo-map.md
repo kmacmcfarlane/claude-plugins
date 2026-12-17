@@ -153,7 +153,8 @@ Derive the current set with `ls ../claude-plugins/plugins` and
 - **Sync target: there is no single skills root.** An existing skill goes back to the plugin
   it was discovered in; a new one is routed **by aim** through the decision tree in this
   repo's `CLAUDE.md` § Placement rules — harness behavior → the plugin whose aim is that
-  behavior; stack knowledge → an expertise pack in `claude-expertise`; kit maintenance →
+  behavior; content (knowledge, procedures and helper scripts for a domain or tool) → an expertise
+  pack in `claude-expertise`; kit maintenance →
   `kit-dev`; otherwise the plugin owning that aim. See SKILL.md Step 0.3.
 - The marketplace `name` field is `kmacmcfarlane` and is **frozen** — it suffixes every
   plugin-data directory.
@@ -161,23 +162,29 @@ Derive the current set with `ls ../claude-plugins/plugins` and
 
 ## claude-expertise (expertise-pack marketplace)
 
-- **Repo**: `kmacmcfarlane/claude-expertise` (**no remote configured yet** — local checkout
-  only, so its plugins are not installable from anywhere until the remote lands and the
-  marketplace is registered)
+- **Repo**: `kmacmcfarlane/claude-expertise`, live at
+  https://github.com/kmacmcfarlane/claude-expertise; install with
+  `claude plugin marketplace add kmacmcfarlane/claude-expertise`, then
+  `/plugin install <name>@kmac-expertise`. It is **PUBLIC**: its `CLAUDE.md` § This repo is
+  PUBLIC governs every commit there.
 - **Expected local path**: Sibling to project root (`../claude-expertise`) — **optional**;
   probe before use
-- **Marker**: `.claude-plugin/marketplace.json` exists, with `"name": "expertise"`
-- **Purpose**: The second marketplace: pure stack/tool knowledge, one plugin per stack. **No
-  hooks, no status lines, no settings writes, ever** — that quarantine is what makes a
+- **Marker**: `.claude-plugin/marketplace.json` exists, with `"name": "kmac-expertise"`
+- **Purpose**: The second marketplace: content — knowledge, procedures and helper scripts for
+  a domain or tool, one plugin per stack. **No hooks, no status lines, no settings writes,
+  ever** — that quarantine is what makes a
   content marketplace safe to install from.
 
 ### Structure
 
 ```
 claude-expertise/
+├── CLAUDE.md                  (rules for this public repo; its check)
+├── LICENSE
 ├── README.md
 ├── .claude-plugin/
-│   └── marketplace.json       ("name": "expertise")
+│   └── marketplace.json       ("name": "kmac-expertise")
+├── tests/                     (test_descriptions.py, the repo's check)
 └── plugins/
     ├── ai-scripts/    └── skills/ai-scripts/
     ├── goa/           └── skills/goa/

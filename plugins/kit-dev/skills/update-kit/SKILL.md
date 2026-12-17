@@ -132,7 +132,7 @@ PARENT=$(dirname "$PROJECT_ROOT")
 PROJECT_NAME=$(basename "$PROJECT_ROOT")
 TEMPLATES="$PARENT/claude-templates/local-web-app"
 PLUGINS="$PARENT/claude-plugins/plugins"      # harness plugins (marketplace: kmacmcfarlane)
-EXPERTISE="$PARENT/claude-expertise/plugins"  # expertise packs (marketplace: expertise) — probe
+EXPERTISE="$PARENT/claude-expertise/plugins"  # expertise packs (marketplace: kmac-expertise) — probe
 KIT="$PARENT/claude-kit"                      # umbrella repo, README sync only — probe
 ```
 
@@ -245,8 +245,9 @@ memory, because it moves as the marketplace changes. The shape of the answer:
 
 - alters harness behavior (hooks, status line, `settings.json` writes) → the plugin whose aim
   *is* that behavior;
-- pure stack/tool knowledge ("make Claude good at X") → an expertise pack under `$EXPERTISE`,
-  one plugin per stack; if `$EXPERTISE` is not reachable, defer the skill rather than
+- content: knowledge, procedures and helper scripts for a domain or tool, never hooks or
+  settings ("make Claude good at X") → an expertise pack under `$EXPERTISE`, one plugin per
+  stack; if `$EXPERTISE` is not reachable, defer the skill rather than
   misfiling it;
 - tooling for maintaining this kit itself → `kit-dev`;
 - otherwise → the claude-plugins plugin that owns that aim; if none does, a **new plugin** is
@@ -481,7 +482,8 @@ Show a concise summary organized by repo:
 Remember to commit and push in:
   - /path/to/claude-templates
   - /path/to/claude-plugins
-  - /path/to/claude-expertise (if expertise packs changed)
+  - /path/to/claude-expertise (if expertise packs changed; it is PUBLIC: apply its CLAUDE.md
+    § This repo is PUBLIC before committing there)
   - /path/to/claude-kit (if the umbrella README changed)
   - /path/to/project (if repo map changed)
 
@@ -519,7 +521,7 @@ parent-directory/
   your-project/        (this project)
   claude-templates/    (template repo)
   claude-plugins/      (harness-plugin marketplace — source of truth for skills)
-  claude-expertise/    (expertise-pack marketplace, optional — stack knowledge packs)
+  claude-expertise/    (expertise-pack marketplace kmac-expertise, optional — content packs)
   claude-kit/          (umbrella repo, optional — for README sync)
   claude-sandbox/      (sandbox repo, optional)
 ```
