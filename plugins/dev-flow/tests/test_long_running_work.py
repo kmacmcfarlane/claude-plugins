@@ -32,6 +32,14 @@ HOME_NAME = "long-running-work.md"
 
 # Each part of the rule, as the block words it (whitespace collapsed).
 SIGNAL_TRAPS = "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM"
+STILL_RUNNING = 'kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound reached)"'
+TIME_LIMIT = (
+    "Pass the Bash tool's `timeout` at least as long as the watcher's bound. In an "
+    "unattended session (a `-p` run, an Agent SDK application, a CI job, a cloud session) "
+    "the harness stops a background command at a time limit: 30 minutes by default, 10 in "
+    "a `-p` run given a text prompt, and at most 2 hours whatever `timeout` you pass "
+    "(https://code.claude.com/docs/en/tools-reference#time-limit-for-background-commands)"
+)
 
 RULE_PARTS = [
     # its scope, and where a harness notice stops covering the job
@@ -48,6 +56,8 @@ RULE_PARTS = [
     "poll it with `kill -0 \"$PID\"` or `[ -d /proc/$PID ]`",
     "take the exit code from the job's EXIT line",
     "A dead PID with no EXIT line means the job was killed, and is reported that way",
+    "A STILL RUNNING line (rule 6) means the watcher's bound was reached with the job alive: "
+    "watch it again; it was not killed",
     # it reports either way
     "report the exit status and the tail of the log, whether the work succeeded or failed",
     # a detached chain, its traps
@@ -70,6 +80,10 @@ RULE_PARTS = [
     "timeout 4h bash -c",
     "while kill -0 \"$PID\" 2>/dev/null",
     "echo STALLED; break;",
+    STILL_RUNNING,
+    TIME_LIMIT,
+    "There, keep the bound and the stall window under that limit, and when the harness "
+    "stops the watcher, run it again",
     "tail -n 50 \"$LOG\"; grep '^EXIT' \"$LOG\" || echo \"no EXIT line\"",
     # pgrep -f and pkill -f
     "Never match a process with `pgrep -f` or `pkill -f` on a pattern that appears in your "
@@ -186,6 +200,14 @@ class Home(unittest.TestCase):
         # the signal traps dropped, or the TERM one alone
         self.assertTrue(rule_problems(text.replace(SIGNAL_TRAPS, "")))
         self.assertTrue(rule_problems(text.replace("; trap 'exit 143' TERM", "")))
+        # the bound-reached check dropped from the watcher
+        self.assertTrue(rule_problems(text.replace(
+            ' kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound reached)"', "")))
+        # the time-limit sentence dropped, or its docs anchor cut
+        cut = re.sub(r"\s+".join(re.escape(w) for w in TIME_LIMIT.split()), "", text)
+        self.assertNotEqual(cut, text)
+        self.assertTrue(rule_problems(cut))
+        self.assertTrue(rule_problems(text.replace("#time-limit-for-background-commands", "")))
         # the rule moved out of its fence
         self.assertTrue(rule_problems(text.replace("## The rule\n\n```", "## The rule\n\n")))
 

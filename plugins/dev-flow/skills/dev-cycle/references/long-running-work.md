@@ -35,7 +35,9 @@ PID-and-EXIT-line watcher below.
    start the job. A later tool call cannot `wait` on it (it is not a child of that
    shell), so poll it with `kill -0 "$PID"` or `[ -d /proc/$PID ]`; once it is gone,
    take the exit code from the job's EXIT line (rule 3). A dead PID with no EXIT line
-   means the job was killed, and is reported that way.
+   means the job was killed, and is reported that way. A STILL RUNNING line (rule 6)
+   means the watcher's bound was reached with the job alive: watch it again; it was not
+   killed.
 2. When it ends, report the exit status and the tail of the log, whether the work
    succeeded or failed.
 3. A detached shell chain runs under `set -euo pipefail`, with LOG set before the traps
@@ -57,7 +59,15 @@ PID-and-EXIT-line watcher below.
    timeout 4h bash -c 'last=-1; idle=0; while kill -0 "$PID" 2>/dev/null; do
      s=$(stat -c %s "$LOG"); if [ "$s" = "$last" ]; then idle=$((idle+60));
      else idle=0; last=$s; fi; [ "$idle" -ge 1800 ] && { echo STALLED; break; };
-     sleep 60; done'; tail -n 50 "$LOG"; grep '^EXIT' "$LOG" || echo "no EXIT line"
+     sleep 60; done'; kill -0 "$PID" 2>/dev/null && echo "STILL RUNNING (bound reached)"
+   tail -n 50 "$LOG"; grep '^EXIT' "$LOG" || echo "no EXIT line"
+   Pass the Bash tool's `timeout` at least as long as the watcher's bound. In an
+   unattended session (a `-p` run, an Agent SDK application, a CI job, a cloud session)
+   the harness stops a background command at a time limit: 30 minutes by default, 10 in
+   a `-p` run given a text prompt, and at most 2 hours whatever `timeout` you pass
+   (https://code.claude.com/docs/en/tools-reference#time-limit-for-background-commands).
+   There, keep the bound and the stall window under that limit, and when the harness
+   stops the watcher, run it again.
 7. Never match a process with `pgrep -f` or `pkill -f` on a pattern that appears in your
    own command line: it matches the command doing the matching. Use the PID you recorded.
 ```
