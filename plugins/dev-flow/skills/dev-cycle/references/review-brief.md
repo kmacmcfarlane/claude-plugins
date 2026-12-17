@@ -25,7 +25,9 @@ The prohibitions, the severity scale and the report shape are fixed. The check c
 with what the change touches — take them from `review-checklist.md`, the same list the
 orchestrator runs again at Land, including its section 4's Checks binding. The Prohibitions'
 "Never send a signal" bullet is a word-for-word copy of the one in `agent-brief.md`, the
-rule's home (its paragraph "The stop rule's home"); change it there first.
+rule's home (its paragraph "The stop rule's home"); change it there first. The
+`## Long-running work` section takes the block in `long-running-work.md` § The rule,
+pasted verbatim, in every variant below; that file is the rule's one home.
 
 **Never in a brief** (`bindings.md` § Spend budget): never tell a producer or reviewer the
 budget, the spend so far or left, or that money or quota is short, and never ask them to
@@ -133,6 +135,10 @@ series' INDEX.md has a `## Foundation` block):>
 <paste the applicable commands from review-checklist.md sections 1 through 5, each with
 $W set to $WORKTREE — section 4 includes each command in the Checks binding, run from
 $WORKTREE, in addition to the generic ones>
+
+## Long-running work
+
+<paste the block from long-running-work.md § The rule, verbatim>
 
 ## Severity
 

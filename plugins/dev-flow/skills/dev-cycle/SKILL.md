@@ -368,7 +368,9 @@ Only after a `CLEAR` recorded against the current HEAD — the last `verdict:` l
 `git -C <workspace> rev-parse HEAD`.
 
 1. **Run the checks yourself** in `<workspace>`: `references/review-checklist.md` plus
-   the Checks binding. A verdict is not a check output.
+   the Checks binding. A verdict is not a check output. A run you send to the background
+   is waited on as `references/long-running-work.md` says: on the process, never only on
+   a success marker, and never without a bound.
 2. **Read the diff** in full — `git -C <workspace> diff <base>...HEAD`, `<workspace>`
    being the `target:` line's absolute path, never rebuilt from the item
    id — against the repo's doctrine and the Workflow binding. A file outside declared
