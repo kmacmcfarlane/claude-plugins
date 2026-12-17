@@ -257,6 +257,11 @@ In both modes:
   calls for.
 - **Delegate context-heavy work to subagents** — long logs, broad exploration, mechanical
   edits across many files. Keep your context for the plan and the diff.
+- **Long-running work you start yourself** — a background build or test run, a detached
+  job — is waited on as the `dev-cycle` skill's `references/long-running-work.md` says: on
+  the process and its exit code, never only on a success marker, bounded, with a
+  heartbeat. A fan-out task brief that has a subagent start such work pastes that file's
+  block.
 - **An in-scope issue the investigation missed** is neither silently fixed nor silently
   ignored: surface it per the `investigate` skill's § Asking at a gate — a fan-out task or
   delegated subagent whose return is not yet folded in is running — and let the user decide
