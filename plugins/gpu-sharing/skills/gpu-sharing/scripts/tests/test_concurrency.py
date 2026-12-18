@@ -178,6 +178,15 @@ class Signals(Tmp):
         self.assertIn("released before it was used", out)
         self.assertEqual(self.state(d)["holds"], [])
 
+    def test_signal_during_a_granting_request(self):
+        d = real_dir(self.tmp / "request")
+        code, out = self.signal_in_save(d, ["request", "--dir", d, "--holder", "a",
+                                            "--purpose", "p", "--mode", "exclusive",
+                                            "--vram", 1000, "--est-min", 5])
+        self.assertEqual(code, 143)
+        self.assertIn("released before it was used", out)
+        self.assertEqual(self.state(d)["holds"], [])
+
     def test_signal_latency_while_sleeping(self):
         d = real_dir(self.tmp / "lat")
         self.run1(d, "request", "--holder", "a", "--purpose", "p", "--mode", "exclusive",

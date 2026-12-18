@@ -56,7 +56,8 @@ reports what the next sweep would do, without doing it.
 Run at the start of every locked section:
 
 1. The state's `boot_id` differs from the host's: every hold and ticket is dropped (their
-   processes died with the boot).
+   processes died with the boot), and the last release time (`freed_bt`, a boot-time
+   value) is forgotten.
 2. A granted hold not claimed within its ticket's TTL (its waiter left): dropped.
 3. A hold with no PIDs past `renewed + lease + grace`: dropped only when the reading proves
    its job no longer uses the card (§ Readings), else marked **stale**. A stale hold keeps
@@ -192,7 +193,7 @@ Each is overridden by a key in the host's `config.json`.
 |---|---|---|
 | `lease_s` | 600 | a hold's lease, renewed by `renew` |
 | `grace_s` | 300 | added to the lease before sweep 3 looks |
-| `ticket_ttl_s` | 120 | how long a ticket lives unpolled (per ticket up to 1800 with `--ttl`) |
+| `ticket_ttl_s` | 120 | how long a ticket lives unpolled (30 to 1800; per ticket with `--ttl`) |
 | `poll_s` | 10 | how often a wait polls (at least 0.1) |
 | `max_wait_min` | 60 | a wait's total bound |
 | `reserve_mib` | 1024 | kept free on the card; at least `idle_floor_mib` |

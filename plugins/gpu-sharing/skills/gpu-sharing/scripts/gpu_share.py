@@ -14,6 +14,7 @@ import contextlib
 import copy
 import fcntl
 import json
+import math
 import os
 import secrets
 import signal
@@ -28,6 +29,8 @@ NETWORK_FS = ("nfs", "cifs", "smb", "fuse.sshfs")  # flock and the boot clock ar
 LOCK_TIMEOUT_S = 10
 READ_TIMEOUT_S = 10
 TTL_MAX_S = 1800
+TTL_MIN_S = 30  # above the time a reading and a locked section take
+WEEK_MIN = 7 * 24 * 60  # the longest --est-min, --max-wait or --timeout accepted
 POLL_MIN_S = 0.1
 SLICE_S = 0.5  # a wait sleeps in slices this long, so a signal is acted on quickly
 STR_CAP = 120
@@ -136,9 +139,12 @@ def slack_card(total):
 
 
 def host_time(now, bt):
-    wall = now["wall"] + (bt - now["bt"])
-    mins = round((bt - now["bt"]) / 60)
-    hhmm = time.strftime("%H:%M", time.localtime(wall))
+    try:
+        wall = now["wall"] + (bt - now["bt"])
+        mins = round((bt - now["bt"]) / 60)
+        hhmm = time.strftime("%H:%M", time.localtime(wall))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "an unknown host time (a bad stored value)"
     if mins >= 0:
         return f"{hhmm} host time (in {mins} min)"
     return f"{hhmm} host time ({-mins} min overtime)"
@@ -216,8 +222,10 @@ def load_config(d):
     for k in ("lease_s", "ticket_ttl_s", "max_wait_min"):
         if cfg[k] < 1:
             raise Fail(8, f"config refused: {k} must be at least 1")
-    if cfg["ticket_ttl_s"] > TTL_MAX_S:
-        raise Fail(8, f"config refused: ticket_ttl_s must be at most {TTL_MAX_S}")
+    if not TTL_MIN_S <= cfg["ticket_ttl_s"] <= TTL_MAX_S:
+        raise Fail(8, f"config refused: ticket_ttl_s must be {TTL_MIN_S} to {TTL_MAX_S}")
+    if cfg["max_wait_min"] > WEEK_MIN:
+        raise Fail(8, f"config refused: max_wait_min must be at most {WEEK_MIN}")
     if not isinstance(cfg["poll_s"], (int, float)) or cfg["poll_s"] < POLL_MIN_S:
         raise Fail(8, f"config refused: poll_s must be at least {POLL_MIN_S}")
     if cfg["total_mib"] is not None and (not isinstance(cfg["total_mib"], int)
@@ -316,6 +324,13 @@ def locked(d):
 
 
 # ---------------------------------------------------------------- readings and memory
+
+def boot_id():
+    try:
+        return HOST.boot_id()
+    except OSError as e:
+        raise Fail(8, f"the host's boot id cannot be read ({e}); fail closed")
+
 
 def own_pidns():
     try:
@@ -465,6 +480,7 @@ def sweep(st, reading, cfg, now, boot):
         ev += [("reclaimed", h["id"], h["holder"], "boot-changed") for h in st["holds"]]
         ev += [("dropped", t["id"], t["holder"], "boot-changed") for t in st["tickets"]]
         st["holds"], st["tickets"], st["boot_id"] = [], [], boot
+        st.pop("freed_bt", None)  # boot-time values of another boot mean nothing now
         return ev
     keep = []
     for h in st["holds"]:
@@ -568,7 +584,7 @@ def transact(d, cfg, reading, body):
     with locked(d):
         st = load_state(d)
         ctx = Ctx(st, clock(), reading, cfg)
-        ctx.events += sweep(st, reading, cfg, ctx.now, HOST.boot_id())
+        ctx.events += sweep(st, reading, cfg, ctx.now, boot_id())
         out = body(ctx)
         ctx.mark_freed()
         save_state(d, st)
@@ -603,16 +619,19 @@ def entry_by_holder(st, holder):
 
 
 def clear_estimate(st, now, t):
-    """Seconds until the queue ahead of t is expected to clear."""
+    """Seconds until the queue ahead of t is expected to clear (bad stored values skipped)."""
+    def est(x):
+        v = x.get("est_min")
+        return v * 60 if isinstance(v, (int, float)) and math.isfinite(v) else 0
     rem = []
     for h in st["holds"]:
-        left = h["granted_bt"] + h["est_min"] * 60 - now["bt"]
-        rem.append(left if left > 0 else 0.25 * h["est_min"] * 60)
+        left = h["granted_bt"] + est(h) - now["bt"]
+        rem.append(left if left > 0 else 0.25 * est(h))
     ahead = 0
     for o in queue_order(st["tickets"]):
         if o["id"] == t["id"]:
             break
-        ahead += o["est_min"] * 60
+        ahead += est(o)
     return (max(rem) if rem else 0) + ahead
 
 
@@ -657,15 +676,23 @@ def queue_lines(st, now, mine=None):
 
 # ---------------------------------------------------------------- commands
 
+def bounded(name, v, lo, hi, lo_open=False):
+    """A finite number within [lo, hi] (or (lo, hi]), else a usage error."""
+    if not isinstance(v, (int, float)) or not math.isfinite(v) or v > hi \
+            or v < lo or (lo_open and v == lo):
+        raise Fail(2, f"{name} must be a finite number {'above' if lo_open else 'of at least'} "
+                      f"{lo} and at most {hi}")
+    return v
+
+
 def ticket_from(args, cfg, st, now):
-    if args.vram < 0 or args.est_min <= 0:
-        raise Fail(2, "--vram must be at least 0 and --est-min above 0")
+    if args.vram < 0:
+        raise Fail(2, "--vram must be at least 0")
+    bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)
     ttl = cfg["ticket_ttl_s"] if args.ttl is None else args.ttl
-    if not 0 < ttl <= TTL_MAX_S:
-        raise Fail(2, f"--ttl must be above 0 and at most {TTL_MAX_S} s")
+    bounded("--ttl", ttl, TTL_MIN_S, TTL_MAX_S)
     max_wait = cfg["max_wait_min"] if args.max_wait is None else args.max_wait
-    if max_wait <= 0:
-        raise Fail(2, "--max-wait must be above 0 minutes")
+    bounded("--max-wait", max_wait, 0, WEEK_MIN, lo_open=True)
     if args.lease is not None and args.lease < 1:
         raise Fail(2, "--lease must be at least 1 s")
     holder = clean(args.holder)
@@ -729,12 +756,16 @@ def queued_out(t, extra, cancelled=False, timeout=False):
     return lines
 
 
+def check_wait(timeout_s, poll_s, ttl_s=None):
+    bounded("--timeout", timeout_s, 0, WEEK_MIN * 60)
+    bounded("--poll", poll_s, POLL_MIN_S, WEEK_MIN * 60)
+    if ttl_s is not None:
+        bounded("--ttl", ttl_s, TTL_MIN_S, TTL_MAX_S)
+
+
 def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
     """Poll until granted, timed out or past max-wait; every decision in one locked section."""
-    if poll_s < POLL_MIN_S:
-        raise Fail(2, f"--poll must be at least {POLL_MIN_S}")
-    if ttl_s is not None and not 0 < ttl_s <= TTL_MAX_S:
-        raise Fail(2, f"--ttl must be above 0 and at most {TTL_MAX_S} s")
+    check_wait(timeout_s, poll_s, ttl_s)
     deadline = HOST.boottime() + timeout_s
     while True:
         if _SIGNALS:
@@ -844,7 +875,7 @@ def _init(args):
     os.makedirs(d, mode=0o700, exist_ok=True)
     os.chmod(d, 0o700)
     os.close(os.open(os.path.join(d, LOCK), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-    st = {"format": FORMAT, "boot_id": HOST.boot_id(), "instance": secrets.token_hex(8),
+    st = {"format": FORMAT, "boot_id": boot_id(), "instance": secrets.token_hex(8),
           "seq": 0, "holds": [], "tickets": []}
     with locked(d):
         save_state(d, st)
@@ -853,14 +884,18 @@ def _init(args):
 
 
 def cmd_request(d, cfg, args):
-    reading = take_reading(cfg)
-    code, x, extra = do_request(d, cfg, args, reading)
+    with signal_flags():
+        reading = take_reading(cfg)
+        code, x, extra = do_request(d, cfg, args, reading)
+        if _SIGNALS:  # the caller never saw this answer: undo it
+            return on_signal(d, cfg, x["id"], ours=(code == 0))
     if code == 0:
         return granted_out(d, x, reading)
     return 3, queued_out(x, extra), {"ticket": x, "warning": extra["warning"]}
 
 
 def cmd_acquire(d, cfg, args):
+    check_wait(args.timeout, args.poll or cfg["poll_s"])
     with signal_flags():
         reading = take_reading(cfg)
         code, x, extra = do_request(d, cfg, args, reading)
@@ -933,7 +968,7 @@ def cmd_status(d, cfg, args):
     reading = take_reading(cfg)
     now = clock()
     probe = copy.deepcopy(st)
-    ev = sweep(probe, reading, cfg, now, HOST.boot_id())
+    ev = sweep(probe, reading, cfg, now, boot_id())
     U = memory_view(reading, probe["holds"], cfg)[0] if reading["ok"] else 0
     holds, tickets = st["holds"], st["tickets"]
     if args.id:

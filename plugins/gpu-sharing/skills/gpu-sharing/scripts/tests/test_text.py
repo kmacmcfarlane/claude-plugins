@@ -152,22 +152,23 @@ def plugin_files():
             yield p
 
 
-def denylist():
-    """The local private deny-list (never committed), or None when there is none."""
+def denylist(where=PLUGIN):
+    """(in a repo, the local private deny-list's entries or None). The list is never
+    committed; a copy of the plugin outside any repo (kit-dev's standalone run) has none."""
     try:
         gd = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            cwd=PLUGIN, capture_output=True, text=True, timeout=10)
+                            cwd=where, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return None
+        return False, None
     if gd.returncode != 0:
-        return None
+        return False, None
     path = os.path.join(gd.stdout.strip(), "info", "private-denylist")
     try:
         with open(path, encoding="utf-8") as f:
             entries = [ln.strip() for ln in f if ln.strip()]
     except OSError:
-        return None
-    return entries or None
+        return True, None
+    return True, entries or None
 
 
 class Text(unittest.TestCase):
@@ -218,13 +219,21 @@ class Generic(unittest.TestCase):
         for s in ok:
             self.assertEqual(generic_problems("x", s), [], s)
 
+    def test_outside_a_repo_is_not_a_repo(self):
+        """kit-dev's standalone run copies the plugin outside any repo: the strict scan
+        skips there instead of failing."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(denylist(d), (False, None))
+
     def test_denylist(self):
-        entries = denylist()
+        in_repo, entries = denylist()
         if entries is None:
-            if os.environ.get("GPU_SHARING_SCAN_STRICT") == "1":
+            if in_repo and os.environ.get("GPU_SHARING_SCAN_STRICT") == "1":
                 self.fail("no private-denylist in this checkout's git dir (strict scan)")
-            sys.stderr.write("gpu-sharing: no private-denylist found; the private scan "
-                             "was skipped\n")
+            sys.stderr.write("gpu-sharing: no private-denylist "
+                             + ("in this checkout" if in_repo else "outside a git repo")
+                             + "; the private scan was skipped\n")
             return
         hits = []
         for p in plugin_files():

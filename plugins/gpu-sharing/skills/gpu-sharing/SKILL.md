@@ -47,7 +47,8 @@ id first, so sessions can check they share one protocol.
 
 Every command takes `--dir` and `--json` (one JSON object, with `exit`, `meaning` and
 `next`). Durations are given as lengths, never clock times: the host's boot-time clock
-decides every lease and wait.
+decides every lease and wait. Each must be a finite number; `--est-min`, `--max-wait`
+and `--timeout` are capped at one week.
 
 | Command | Does |
 |---|---|
@@ -100,7 +101,7 @@ and minutes from now, the queue and your place in it.
 
 ## Waiting long
 
-A ticket lives while it is polled within its TTL (default 120 s, up to 1800 s with
+A ticket lives while it is polled within its TTL (default 120 s; 30 to 1800 s with
 `--ttl`), and `--max-wait` (default 60 min) bounds the whole wait. `request` warns when
 `--max-wait` ends before the queue ahead is expected to clear. For a gap between long runs,
 request with a `--max-wait` above that expected time plus your margin and a `--ttl` of a few

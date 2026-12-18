@@ -163,7 +163,8 @@ mutant("old reading grants after a release",
 mutant("release time not recorded", E + "Freed.test_release_records_when", PY,
        ('self.st["freed_bt"] = max(self.st.get("freed_bt", 0), self.now["bt"])', "pass"))
 mutant("lease and max-wait unchecked", E + "Timeouts.test_lease_and_max_wait_validated", PY,
-       ("    if max_wait <= 0:\n", "    if False:\n"),
+       ('bounded("--max-wait", max_wait, 0, WEEK_MIN, lo_open=True)',
+        'bounded("--max-wait", max_wait, -1, WEEK_MIN)'),
        ("    if args.lease is not None and args.lease < 1:\n", "    if False:\n"))
 mutant("save error escapes", E + "Atomic.test_failed_save_leaves_state", PY,
        ("        if isinstance(e, OSError):\n", "        if False:\n"))
@@ -172,6 +173,31 @@ mutant("init error escapes", E + "Atomic.test_init_failure_is_8", PY,
         '    except ImportError as e:\n        raise Fail(8, f"init failed'))
 mutant("acquire --json drops the warning", E + "Timeouts.test_acquire_json_carries_the_warning",
        PY, ('            data = dict(data, warning=extra["warning"])\n', ""))
+mutant("freed_bt kept across a reboot", E + "Lease.test_boot_change_forgets_the_last_release",
+       PY, ('st.pop("freed_bt", None)  # boot-time', 'pass  # boot-time'))
+mutant("boot id error escapes", E + "Lease.test_unreadable_boot_id_is_8", PY,
+       ("    except OSError as e:\n        raise Fail(8, f\"the host's boot id",
+        "    except ImportError as e:\n        raise Fail(8, f\"the host's boot id"))
+mutant("non-finite values pass", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
+       ("not math.isfinite(v) or ", ""))
+mutant("no week cap on --est-min", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
+       ('bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)',
+        'bounded("--est-min", args.est_min, 0, float("inf"), lo_open=True)'))
+mutant("short ttl allowed", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
+       ('bounded("--ttl", ttl, TTL_MIN_S, TTL_MAX_S)', 'bounded("--ttl", ttl, 0, TTL_MAX_S)'))
+mutant("acquire checks its wait late", E + "Timeouts.test_non_finite_and_huge_values_refused",
+       PY, ('    check_wait(args.timeout, args.poll or cfg["poll_s"])\n    with signal_flags():',
+            "    with signal_flags():"))
+mutant("a bad stored value breaks the view", E + "Timeouts.test_corrupt_stored_value_blocks_no_one",
+       PY, ("    except (TypeError, ValueError, OverflowError, OSError):\n        return \"an unknown",
+            "    except ZeroDivisionError:\n        return \"an unknown"))
+mutant("signal in a granting request ignored",
+       C + "Signals.test_signal_during_a_granting_request", PY,
+       ("        if _SIGNALS:  # the caller never saw", "        if False:  # the caller never saw"))
+mutant("no repo read as a repo", T + "Generic.test_outside_a_repo_is_not_a_repo",
+       "skills/gpu-sharing/scripts/tests/test_text.py",
+       ("    if gd.returncode != 0:\n        return False, None",
+        "    if gd.returncode != 0:\n        return True, None"))
 # --- text
 mutant("rule 5 cut", T + "Text.test_rules_present", MD,
        ("5. Kills and breaks of someone else's hold are the operator's decision; ", "5. "))

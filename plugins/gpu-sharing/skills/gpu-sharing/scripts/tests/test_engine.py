@@ -145,6 +145,23 @@ class Lease(Case):
         self.assertEqual(set(self.holds()), {"c"})
         self.assertEqual(self.tickets(), {})
 
+    def test_boot_change_forgets_the_last_release(self):
+        """freed_bt is a boot-time value: after a reboot it must not hold grants back."""
+        self.req("a", "exclusive")
+        self.host.bt = 900000.0
+        self.j("release", "--holder", "a")
+        self.assertEqual(self.state()["freed_bt"], 900000.0)
+        self.host.boot, self.host.bt = "boot-b", 10.0
+        self.assertEqual(self.req("b", "exclusive")[0], 0)
+        self.assertNotIn("freed_bt", self.state())
+
+    def test_unreadable_boot_id_is_8(self):
+        def broken():
+            raise OSError("no boot id, injected")
+        self.host.boot_id = broken
+        self.assertEqual(self.gs("status")[0], 8)
+        self.assertEqual(self.req("a")[0], 8)
+
     def test_renew_keeps_and_clears_stale(self):
         self.req("a", "shared", 1000, 30, "--lease", 1)
         self.host.used = 4000  # blind: memory above the floor, so not provably gone
@@ -199,10 +216,10 @@ class Timeouts(Case):
 
     def test_ticket_ttl_is_per_ticket(self):
         self.req("a", "exclusive")
-        tid = self.req("b", "exclusive", 1000, 30, "--ttl", 3)[1]["ticket"]["id"]
-        self.host.advance(2)
+        tid = self.req("b", "exclusive", 1000, 30, "--ttl", 40)[1]["ticket"]["id"]
+        self.host.advance(30)
         self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 3)
-        self.host.advance(4)
+        self.host.advance(50)
         self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 5)
 
     def test_unclaimed_grant_dropped(self):
@@ -236,6 +253,36 @@ class Timeouts(Case):
         code = self.gs("wait", "--ticket", tid, "--timeout", 300, "--poll", 200)[0]
         self.assertEqual(code, 3)
         self.assertIn("b", self.tickets())
+
+    def test_non_finite_and_huge_values_refused(self):
+        bad = [("--est-min", "nan"), ("--est-min", "inf"), ("--est-min", 20000),
+               ("--max-wait", "nan"), ("--max-wait", "inf"), ("--ttl", 10)]
+        for flag, v in bad:
+            with self.subTest(flag=flag, v=v):
+                code, _ = self.j("request", "--holder", "a", "--purpose", "p", "--mode",
+                                 "shared", "--vram", 1000, "--est-min", 30, flag, v)
+                self.assertEqual(code, 2)
+        self.assertEqual(self.holds(), {})
+        self.req("x", "exclusive")
+        tid = self.req("b", "exclusive")[1]["ticket"]["id"]
+        for flag, v in (("--timeout", "nan"), ("--timeout", "inf"), ("--poll", "nan")):
+            with self.subTest(cmd="wait", flag=flag):
+                args = {"--timeout": 1, "--poll": 1}
+                args[flag] = v
+                self.assertEqual(self.gs("wait", "--ticket", tid, *sum(args.items(), ()))[0], 2)
+        code, _ = self.acq("c", "exclusive", 1000, "inf")
+        self.assertEqual(code, 2)
+        self.assertNotIn("c", self.tickets())
+
+    def test_corrupt_stored_value_blocks_no_one(self):
+        self.req("a", "exclusive")
+        st = self.state()
+        st["holds"][0]["est_min"] = float("inf")
+        Path(self.dir, "state.json").write_text(json.dumps(st))
+        self.assertEqual(self.gs("status")[0], 0)
+        self.assertIn("unknown host time", self.gs("status")[1])
+        tid = self.req("b", "exclusive")[1]["ticket"]["id"]
+        self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 1)[0], 3)
 
     def test_lease_and_max_wait_validated(self):
         self.assertEqual(self.req("a", "shared", 1000, 30, "--lease", 0)[0], 2)
