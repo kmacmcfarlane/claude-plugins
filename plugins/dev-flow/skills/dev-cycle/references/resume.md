@@ -55,15 +55,27 @@ dispatches twice. A record written before a shape existed is therefore legal inp
 The mode and the workspace are the recorded `target:` line's, never this invocation's
 words. `<workspace>` below is that line's third field.
 
+**Each pair reduces on its own.** A record may hold several `target:`/`budget:` pairs (a
+build on a planned item writes its own), and each resumes on its own: LANDED, PHASE,
+FRESH's last verdict, ROUNDS, RETRIES and VARIANT read only the current pair, as each fact
+below says, so a fresh pair with nothing after it reads `RIDERS`, never the verdict or the
+landing of the pair before it. This changes nothing for a record whose phase lines all
+follow its last `target:` line, which is any record with one `target:` line or none; and
+LANDED reads as before on every record Step 0.3 alone writes: Step 0.4 reduces before
+Step 0.3 writes, and a record holding a `landed:` line is S2, terminal, so Step 0.3 never
+writes a pair after one.
+
 0. **SINK** — `reachable` | `unreachable`, from the Record sink binding (`bindings.md`
    § The ten). An item body is reachable. A scratchpad run record that does not exist in
    this session is `unreachable`: it may never have been written, or it belonged to a
    session that has ended. When SINK is `unreachable`, every fact read from lines is
    **absent** — not false — and only group P is read.
-1. **LANDED** — yes when a `landed:` line is anywhere in the record; no otherwise.
+1. **LANDED** — yes when a `landed:` line is in the current pair — the lines after the
+   record's last `target:` line, or the whole record when it has none; no otherwise.
 2. **PHASE** — `NONE` (no lines) | `RIDERS` (lines, but no phase line) | `DISPATCH` |
-   `RETURN` | `VERDICT` | `LANDED`: the kind of the last phase line. The six values are
-   exhaustive and disjoint over any record.
+   `RETURN` | `VERDICT` | `LANDED`: the kind of the last phase line in the current pair —
+   the lines after the record's last `target:` line, or the whole record when it has
+   none. The six values are exhaustive and disjoint over any record.
 3. **fresh(v)** — true when the verdict line `v` still judges the tree as it stands:
    - `full`, `review`: `v`'s `at <sha>` equals `git -C <workspace> rev-parse HEAD`.
    - `plan`: the `baseline:` recorded immediately before `v` equals a fresh
@@ -75,7 +87,9 @@ words. `<workspace>` below is that line's third field.
      so the failure escalates.
    - never asked of a `verdict: BLOCKED`, which judged nothing.
 
-   **FRESH** = fresh(the last verdict), `CURRENT` | `STALE`, when PHASE is `VERDICT`.
+   **FRESH** = fresh(the last verdict in the current pair — the lines after the record's
+   last `target:` line, or the whole record when it has none), `CURRENT` | `STALE`, when
+   PHASE is `VERDICT`.
 4. **ROUNDS** and **CAP** — CAP is **the one cap test.**
    - **ROUNDS** — count, in the current phase — the lines after the record's last
      `target:` line, or the whole record when it has none — the `verdict:` lines whose
@@ -91,12 +105,15 @@ words. `<workspace>` below is that line's third field.
      decides what it ends in — a stop, a round it opens unasked, or a raise; it is
      never by itself a raise. CAP answers one question — *may another review round be
      opened without Step 4.3?* — so only a row whose action opens one reads it.
-5. **RETRIES** — the `BLOCKED` phase lines of one kind recorded since the last line of
-   that kind that was not `BLOCKED`: `return:` lines for group C, `verdict:` lines for
-   S12. Two retries are allowed, so a third `BLOCKED` stops (`fix-loop.md` § The
-   verdicts).
+5. **RETRIES** — the `BLOCKED` phase lines of one kind recorded in the current pair —
+   the lines after the record's last `target:` line, or the whole record when it has
+   none — since the last line of that kind there that was not `BLOCKED`: `return:` lines
+   for group C, `verdict:` lines for S12. Two retries are allowed, so a third `BLOCKED`
+   stops (`fix-loop.md` § The verdicts).
 6. **VARIANT** — the reviewer's brief, decided here and nowhere else. The first row that
-   holds wins; "the last verdict" means the last one that is not `BLOCKED`.
+   holds wins, each row reading the current pair — the lines after the record's last
+   `target:` line, or the whole record when it has none — and "the last verdict" means
+   the last one there that is not `BLOCKED`.
 
    | condition | brief (`review-brief.md`) |
    |---|---|
