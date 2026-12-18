@@ -50,6 +50,8 @@ WHY = [
     "before Step 0.3 writes, and a record holding a `landed:` line is S2, terminal, so "
     "Step 0.3 never writes a pair after one.",
 ]
+MODE_LINE = ("The mode and the workspace are the record's last `target:` line's, never "
+             "this invocation's words.")
 STEP_03 = ("before anything below writes a line or adds a worktree, Step 0.4 reduces the "
            "record and the repository as they stand, so this run's own writes never read "
            "as an interrupted one")
@@ -144,7 +146,7 @@ def reduce(record, scoped, fresh_ats=(), merged=False):
 
     lines = scope(record, "PHASE" in scoped)
     phase_lines = [ln for ln in lines if is_phase(ln)]
-    if not lines:
+    if not record:
         phase = "NONE"
     elif not phase_lines:
         phase = "RIDERS"
@@ -316,6 +318,8 @@ FIXTURES = {
     "v_blocked_then_blocked": (BLOCKED_PAIR + FRESH_BLOCKED, set(), "S6a"),
     "vi_carried_then_return": (CARRIED_PAIR + FRESH_RETURN, set(), "S4"),
     "vii_rounds_then_build": (PLAN_ROUNDS + BUILD_ROUND, {"777aaa"}, "S9"),
+    # Step 0.3 died between the new pair's target: and its budget:
+    "viii_plan_then_bare_target": (PLAN_PAIR + [BUILD_PAIR[0]], set(), "S1"),
 }
 ONE_PAIR = {
     "plan_clear": (PLAN_PAIR, {SERIES}),
@@ -328,6 +332,9 @@ ONE_PAIR = {
     "checks_before_target": (["checks: make test"] + PLAN_PAIR, {SERIES}),
     "no_target_older_record": (PLAN_PAIR[1:], {SERIES}),
     "empty": ([], set()),
+    "lone_target": ([BUILD_PAIR[0]], set()),
+    "decision_then_lone_target": (
+        ["decision: 3 which base? — (a) main | (b) dev", BUILD_PAIR[0]], set()),
 }
 ALL = set(SCOPED.values())
 
@@ -443,7 +450,8 @@ class TestOnePair(Base):
         want = {"plan_clear": "S7", "plan_clear_stale": "S8", "landed": "S2",
                 "blocked_thrice": "S6b", "carried": "S9", "build_round": "S9",
                 "riders_only": "S1", "checks_before_target": "S7",
-                "no_target_older_record": "S7", "empty": "S0"}
+                "no_target_older_record": "S7", "empty": "S0",
+                "lone_target": "S1", "decision_then_lone_target": "S1"}
         for name, (record, fresh_ats) in ONE_PAIR.items():
             with self.subTest(name):
                 self.assertEqual(reduce(record, self.scoped, fresh_ats)[0], want[name])
@@ -475,6 +483,22 @@ class TestText(Base):
         for part in WHY:
             with self.subTest(part[:40]):
                 self.assertEqual(why_missing(drop(self.text, part)), [part])
+
+    def test_mode_from_the_last_target(self):
+        self.assertIn(MODE_LINE, collapse(self.text))
+        self.assertNotIn(MODE_LINE, collapse(drop(self.text, MODE_LINE)))
+        self.assertNotIn(MODE_LINE, collapse(self.text.replace(
+            "the record's last `target:` line's", "the recorded `target:` line's")))
+
+    def test_none_means_no_lines(self):
+        # PHASE NONE is the whole record empty, never an empty current pair
+        none = "`NONE` (the record has no lines)"
+        riders = "`RIDERS` (it has lines, but no phase line in the current pair)"
+        body = collapse(fact_blocks(self.text)[2])
+        self.assertIn(none, body)
+        self.assertIn(riders, body)
+        for part in (none, riders):
+            self.assertNotIn(part, collapse(drop(fact_blocks(self.text)[2], part)))
 
     def test_step_03_reduces_before_it_writes(self):
         skill = SKILL.read_text(encoding="utf-8")

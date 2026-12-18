@@ -52,8 +52,8 @@ dispatches twice. A record written before a shape existed is therefore legal inp
 
 ## The reduction
 
-The mode and the workspace are the recorded `target:` line's, never this invocation's
-words. `<workspace>` below is that line's third field.
+The mode and the workspace are the record's last `target:` line's, never this
+invocation's words. `<workspace>` below is that line's third field.
 
 **Each pair reduces on its own.** A record may hold several `target:`/`budget:` pairs (a
 build on a planned item writes its own), and each resumes on its own: LANDED, PHASE,
@@ -72,10 +72,11 @@ writes a pair after one.
    **absent** — not false — and only group P is read.
 1. **LANDED** — yes when a `landed:` line is in the current pair — the lines after the
    record's last `target:` line, or the whole record when it has none; no otherwise.
-2. **PHASE** — `NONE` (no lines) | `RIDERS` (lines, but no phase line) | `DISPATCH` |
-   `RETURN` | `VERDICT` | `LANDED`: the kind of the last phase line in the current pair —
-   the lines after the record's last `target:` line, or the whole record when it has
-   none. The six values are exhaustive and disjoint over any record.
+2. **PHASE** — `NONE` (the record has no lines) | `RIDERS` (it has lines, but no phase
+   line in the current pair) | `DISPATCH` | `RETURN` | `VERDICT` | `LANDED`: the kind of
+   the last phase line in the current pair — the lines after the record's last `target:`
+   line, or the whole record when it has none. The six values are exhaustive and
+   disjoint over any record.
 3. **fresh(v)** — true when the verdict line `v` still judges the tree as it stands:
    - `full`, `review`: `v`'s `at <sha>` equals `git -C <workspace> rev-parse HEAD`.
    - `plan`: the `baseline:` recorded immediately before `v` equals a fresh
@@ -91,7 +92,7 @@ writes a pair after one.
    last `target:` line, or the whole record when it has none), `CURRENT` | `STALE`, when
    PHASE is `VERDICT`.
 4. **ROUNDS** and **CAP** — CAP is **the one cap test.**
-   - **ROUNDS** — count, in the current phase — the lines after the record's last
+   - **ROUNDS** — count, in the current pair — the lines after the record's last
      `target:` line, or the whole record when it has none — the `verdict:` lines whose
      verdict is `CLEAR`, `NEEDS_CHANGES` or `SHOW_STOPPER` (never `BLOCKED`), minus one
      when the most recent `CLEAR` satisfies fresh(). A plan's verdicts never count in its
