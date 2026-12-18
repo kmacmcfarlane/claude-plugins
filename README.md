@@ -96,6 +96,7 @@ dependency is marked (hard) here.
 | …to start a new repo for a thread of work, with an agent session launched on it | `create-repo` | **current** | claude-sandbox repo (external, soft; `init` bootstraps the repo's `.claude-sandbox/` and the launch command runs the session in its container; without it the repo is created all the same and the command is plain `claude`), `kit-dev` (soft; `new-project-from-template` scaffolds a claude-templates template as the goal), `sandbox` (soft; its skill troubleshoots an `init` or launch that fails), `dev-flow` (soft; the launched session runs a thread that needs requirements and architecture before code with its `foundation` skill, and the first investigation with its `investigate` skill, when installed, and investigates directly and says so without them), `operator-interaction` (soft; a critical doubt over a `.gitignore` line is put to the operator per its `decisions` skill when loaded; without it, a plain question) |
 | …your agents to put what they need from you in a form you can act on where it appears | `operator-interaction` | **current** | claude.ai Artifacts (external, soft; `decision-page` publishes its answer page there with the `db` capability, and a docs connector serves its tick-box fallback; without either it puts the decisions in chat), node (external, soft; `decision-page`'s pre-publish check; without it the check is by reading) |
 | …each repo to declare its ownership claim — what it owns, what next to it is not ours and whose it is — so ownership questions stop recurring | `ownership` | **current** | `work-items` (soft; `wi` files a claim change with its decision and the fix items a check finds; without it the change is put in chat with its text, the findings are listed, and the result says what was not filed), `kit-dev` (soft; `write` points a split not yet made at its `factor-analysis`; without it the splitting rule is applied in the session; either way the split is proposed to the operator, and agreed, before any claim is drafted), `dev-flow` (soft; the check compares a repo's `## Librarian` `Not owned:` lines with `## Not ours` by name when the repo has both, and its `Systems:` lines across repos for overlaps, contradictions and gaps, and in a librarian session a claim change runs through its librarian cycle; the check keys on the lines in the file, so without the plugin nothing is lost), `operator-interaction` (soft; a claim change is put to the operator per its `decisions` skill when loaded; without it, a plain lettered question) |
+| …several agent sessions to share one GPU host without collisions or deadlocks: a leased lock and queue, shared and exclusive slots, bounded waits | `gpu-sharing` | **current** | nvidia-smi (external, soft; the VRAM reading every grant checks; without it, or another reading command configured, grants refuse unless the host config turns measurement off, and each grant then says it was unmeasured), ssh (external, optional; reaches a GPU host that is not the session's own, the script streamed over it) |
 | …to maintain this kit itself (skill authoring, upstream sync, templates) | `kit-dev` | **current** | claude-templates repo (external; `new-project-from-template` scaffolds from it, `update-kit` syncs to it), claude-plugins repo (external; `update-kit` syncs a skill change back to its checkout), claude-sandbox repo (external; `new-project-from-template` bootstraps with its `init-ralph`, `update-kit` syncs to it), claude-expertise repo (external; `update-kit` syncs to it), claude-kit repo (external, optional; `update-kit` syncs its README when it is present), `create-repo` (soft; `new-project-from-template` points at it for a bare repo with a session launched on it), `work-items` (soft; `factor-analysis` files the agreed shape as work items with its skill; without it the items land as a markdown checklist in the analysis, and the result says so), `dev-flow` (soft; `factor-analysis` writes its plan as an `investigate`-format series for `implement` to consume; without it the plan is a plain plan file, and the result says so) |
 | …to make Claude good at a specific stack (Goa, Playwright, musubi-tuner, …) | one plugin per stack | **moved** to the expertise marketplace (live at [github.com/kmacmcfarlane/claude-expertise](https://github.com/kmacmcfarlane/claude-expertise)) | — |
 
@@ -223,6 +224,12 @@ dir, no settings path.
 `ownership` is **confirmed** by the operator (2026-10-09, decision 187), and so is its skill's
 name, `claim-md`. `CLAIM.md`, the file each repo writes, is the operator's term. The plugin
 ships no state: no data dir, no settings path.
+
+`gpu-sharing` is **confirmed** by the operator (2026-12-18, decision 412 (a)), with its skill
+`gpu-sharing`, its script `gpu_share.py`, its default state dir
+`${XDG_STATE_HOME:-$HOME/.local/state}/gpu-sharing` and its override variable
+`GPU_SHARING_DIR`. The state dir and the variable are API on each GPU host. It ships no data
+dir and no settings path.
 
 ## Plugins today
 
@@ -883,6 +890,30 @@ plain lettered question.
 
 No hooks, settings, agents or state. The script reads and never writes.
 
+### gpu-sharing
+
+Several agent sessions share one GPU host without handing the card over by chat. Each runs
+one stdlib script, `gpu_share.py`, on the GPU host: a state file there, written by atomic
+rename and guarded by a lock file that is never replaced, holds the shared and exclusive
+holds (each with a VRAM budget, an expected end and a lease) and a strict-order queue in
+which an exclusive request blocks new shared ones. Waits poll the state with a timeout and
+a total bound and end with the operator; one entry per holder keeps the queue free of
+deadlock. Every grant checks a VRAM reading: memory no hold accounts for is counted from
+each reading (by process ancestry when the script runs in the host's PID namespace, all of
+it above the idle floor when it cannot see the processes), so no leak state is kept.
+
+| Skill | Description |
+|---|---|
+| `gpu-sharing` | Request, wait for, renew and release shared or exclusive GPU slots with VRAM budgets and bounded waits, on the GPU host; `init` makes the state dir once |
+
+External, soft: `nvidia-smi`, the default reading command (any command printing used and
+total MiB can replace it); without a reading the host config may turn measurement off, and
+each grant then says it was unmeasured. External, optional: `ssh`, for a session whose GPU
+host is another machine. No hooks, settings or agents; its only state is the state dir on
+the GPU host, made by `init`.
+
+Tests: `cd plugins/gpu-sharing/skills/gpu-sharing/scripts && python3 -m unittest discover -s tests -q`.
+
 ### chat
 
 Skills for LLM chat sessions in web UIs. Family home under review.
@@ -1023,6 +1054,7 @@ claude-plugins/
 │   ├── context-guard/
 │   ├── create-repo/
 │   ├── dev-flow/
+│   ├── gpu-sharing/
 │   ├── kit-dev/
 │   ├── operator-interaction/
 │   ├── ownership/

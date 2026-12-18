@@ -1,0 +1,14 @@
+{
+  "total_mib": null,
+  "reserve_mib": 1024,
+  "idle_floor_mib": 512,
+  "measure": true,
+  "device": 0,
+  "smi_cmd": ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits", "-i", "{device}"],
+  "apps_cmd": ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits", "-i", "{device}"],
+  "lease_s": 600,
+  "grace_s": 300,
+  "ticket_ttl_s": 120,
+  "poll_s": 10,
+  "max_wait_min": 60
+}

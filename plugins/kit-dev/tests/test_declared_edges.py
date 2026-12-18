@@ -97,6 +97,8 @@ ALLOWED = {
     ("kit-dev/tests/test_relative_runs.py", "statusline-hub",
      '= "skills/install-statusline-hub/scripts/'):
         "a repo scan's list of the runs it guards, not a use",
+    ("kit-dev/tests/test_relative_runs.py", "gpu-sharing",
+     '= "skills/gpu-sharing/scripts/'): "a repo scan's list of the runs it guards, not a use",
     # kit-dev: the catalog-notes pin (d716) quotes a phrase research's catalog cell must
     # keep; it reads README text and uses no skill.
     ("kit-dev/tests/test_catalog_notes.py", "operator-interaction",

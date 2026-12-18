@@ -1,0 +1,553 @@
+"""The state engine: init, the lock and atomic writes, leases and clocks, the queue, one
+entry per holder, readings and the memory no hold accounts for, sweep 3, bounded waits.
+
+In-process, on an injected clock and a fake /proc and reading (helpers.FakeHost): no real
+sleeps. Each check has a mutant in test_mutants.py. Invented figures, card of 24000 MiB.
+"""
+import contextlib
+import io
+import json
+import os
+import signal
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helpers import Case, FakeHost, OTHER_NS, gs  # noqa: E402
+
+
+class Init(Case):
+    def test_missing_dir_refused_creates_nothing(self):
+        """GPU_SHARING_DIR relative: resolved and printed absolute; nothing is created."""
+        old = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, old)
+        os.environ["GPU_SHARING_DIR"] = "nowhere/gs"
+        self.addCleanup(os.environ.pop, "GPU_SHARING_DIR", None)
+        for args in (["status"], ["request", "--holder", "a", "--purpose", "p", "--mode",
+                                  "shared", "--vram", "1", "--est-min", "1"]):
+            with self.subTest(cmd=args[0]):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = gs.main(args)
+                self.assertEqual(code, 8)
+                self.assertIn(str(self.tmp / "nowhere" / "gs"), err.getvalue())
+                self.assertIn("run `init`", err.getvalue())
+                self.assertFalse((self.tmp / "nowhere").exists())
+
+    def test_init_twice_refused(self):
+        self.assertEqual(self.gs("init")[0], 7)
+
+    def test_dir_private_and_lock_made(self):
+        self.assertEqual(os.stat(self.dir).st_mode & 0o777, 0o700)
+        self.assertTrue(Path(self.dir, "lock").is_file())
+
+    def test_status_names_dir_and_instance(self):
+        code, data = self.j("status")
+        self.assertEqual(code, 0)
+        self.assertEqual(data["dir"], self.dir)
+        self.assertEqual(data["instance"], self.state()["instance"])
+        self.assertIn(self.state()["instance"], self.gs("status")[1].splitlines()[0])
+
+    def test_network_fs_refused(self):
+        self.host.mounts("nfs4")
+        code, _, err = self.gs("status")
+        self.assertEqual(code, 8)
+        self.assertIn("nfs4", err)
+
+
+class Atomic(Case):
+    def test_failed_save_leaves_state(self):
+        self.req("a")
+        before = Path(self.dir, "state.json").read_bytes()
+        real = gs.serialize
+
+        def boom(st):
+            raise OSError("disk full, injected")
+        gs.serialize = boom
+        try:
+            self.assertEqual(self.req("b")[0], 8)
+        finally:
+            gs.serialize = real
+        after = Path(self.dir, "state.json").read_bytes()
+        self.assertEqual(after, before)
+        json.loads(after)
+
+    def test_init_failure_is_8(self):
+        parent = self.tmp / "ro"
+        parent.mkdir(mode=0o500)
+        self.addCleanup(os.chmod, parent, 0o700)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = gs.main(["init", "--dir", str(parent / "gs"), "--json"])
+        self.assertEqual(code, 8)
+        self.assertIn("init failed", out.getvalue())
+
+    def test_lock_file_kept(self):
+        ino = os.stat(Path(self.dir, "lock")).st_ino
+        for i in range(25):
+            self.req(f"h{i}")
+            self.j("release", "--holder", f"h{i}")
+        self.assertEqual(os.stat(Path(self.dir, "lock")).st_ino, ino)
+
+    def test_signals_masked_in_locked_section(self):
+        with gs.locked(self.dir):
+            mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+        for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            self.assertIn(s, mask)
+        self.assertNotIn(signal.SIGTERM, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+
+    def test_no_subprocess_under_lock(self):
+        with gs.locked(self.dir):
+            with self.assertRaises(RuntimeError):
+                gs.Host().run(["true"], 1)
+
+    def test_format_guard(self):
+        st = self.state()
+        st["format"] = gs.FORMAT + 1
+        Path(self.dir, "state.json").write_text(json.dumps(st))
+        self.assertEqual(self.gs("status")[0], 9)
+        self.assertEqual(self.req("a")[0], 9)
+
+    def test_unparsable_state_left_untouched(self):
+        Path(self.dir, "state.json").write_text("{not json")
+        self.assertEqual(self.req("a")[0], 8)
+        self.assertEqual(Path(self.dir, "state.json").read_text(), "{not json")
+
+
+class Lease(Case):
+    config = {"grace_s": 1}
+
+    def test_stale_lease_reclaimed_after_lease_plus_grace(self):
+        self.assertEqual(self.req("a", "shared", 1000, 30, "--lease", 1)[0], 0)
+        self.host.advance(1.5)
+        self.assertEqual(self.acq("b", "exclusive")[0], 3)
+        self.assertIn("a", self.holds())
+        self.host.advance(1.0)
+        code, data = self.j("status")
+        self.assertIn({"kind": "reclaimed", "id": self.holds()["a"]["id"], "holder": "a",
+                       "why": "lease-expired"}, data["pending"])
+        self.assertEqual(self.acq("b", "exclusive")[0], 0)
+        self.assertEqual(set(self.holds()), {"b"})
+
+    def test_wall_clock_step_does_not_expire(self):
+        self.req("a", "shared", 1000, 30, "--lease", 1)
+        self.host.wall += 86400
+        self.assertEqual(self.j("status")[1]["pending"], [])
+        self.assertEqual(self.acq("b", "exclusive")[0], 3)
+        self.assertIn("a", self.holds())
+
+    def test_boot_change_drops_all(self):
+        self.req("a", "exclusive")
+        self.req("b", "exclusive")
+        self.host.boot = "boot-b"
+        self.assertEqual(self.req("c", "exclusive")[0], 0)
+        self.assertEqual(set(self.holds()), {"c"})
+        self.assertEqual(self.tickets(), {})
+
+    def test_renew_keeps_and_clears_stale(self):
+        self.req("a", "shared", 1000, 30, "--lease", 1)
+        self.host.used = 4000  # blind: memory above the floor, so not provably gone
+        self.host.advance(3)
+        self.req("x")  # sweeps: a is stale
+        self.assertTrue(self.holds()["a"]["stale"])
+        self.assertIn("STALE", self.gs("status")[1])
+        self.assertEqual(self.j("renew", "--holder", "a")[0], 0)
+        self.assertFalse(self.holds()["a"]["stale"])
+
+
+class Timeouts(Case):
+    def test_wait_timeout_exits_3_naming_holder(self):
+        self.req("a", "exclusive")
+        code, data = self.req("b", "exclusive", 1000, 30, "--max-wait", 2)
+        self.assertEqual(code, 3)
+        tid = data["ticket"]["id"]
+        t0 = self.host.slept
+        code, out, err = self.gs("wait", "--ticket", tid, "--timeout", 1, "--poll", 0.2)
+        self.assertEqual(code, 3)
+        self.assertLessEqual(self.host.slept - t0, 3)
+        self.assertIn("hold ", out)
+        self.assertIn(" a exclusive", out)
+        self.assertIn("expected end", out)
+        self.assertIn("(yours)", out)
+        self.assertIn("b", self.tickets())
+
+    def test_max_wait_exits_4_ticket_gone(self):
+        self.req("a", "exclusive")
+        tid = self.req("b", "exclusive", 1000, 30, "--max-wait", 1)[1]["ticket"]["id"]
+        code, out, _ = self.gs("wait", "--ticket", tid, "--timeout", 600, "--poll", 5)
+        self.assertEqual(code, 4)
+        self.assertIn("ask the operator", out)
+        self.assertEqual(self.tickets(), {})
+
+    def test_acquire_timeout_cancels_its_ticket(self):
+        self.req("a", "exclusive")
+        self.assertEqual(self.acq("b", "exclusive", 1000, 2)[0], 3)
+        self.assertEqual(self.tickets(), {})
+        code, _ = self.acq("c", "exclusive", 1000, 2, "--keep-ticket")
+        self.assertEqual(code, 3)
+        self.assertIn("c", self.tickets())
+
+    def test_unpolled_ticket_dropped(self):
+        self.req("a", "exclusive")
+        self.req("b", "exclusive")
+        self.host.advance(121)
+        pending = self.j("status")[1]["pending"]
+        self.assertEqual([p["why"] for p in pending], ["ticket-expired"])
+        self.req("c", "shared")
+        self.assertNotIn("b", self.tickets())
+
+    def test_ticket_ttl_is_per_ticket(self):
+        self.req("a", "exclusive")
+        tid = self.req("b", "exclusive", 1000, 30, "--ttl", 3)[1]["ticket"]["id"]
+        self.host.advance(2)
+        self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 3)
+        self.host.advance(4)
+        self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 5)
+
+    def test_unclaimed_grant_dropped(self):
+        self.req("a", "exclusive")
+        self.req("b", "exclusive")
+        self.j("release", "--holder", "a")
+        self.assertFalse(self.holds()["b"]["claimed"])
+        self.host.advance(121)
+        self.req("c", "shared")
+        self.assertNotIn("b", self.holds())
+
+    def test_immediate_grant_is_claimed(self):
+        self.req("a", "exclusive")
+        self.assertTrue(self.holds()["a"]["claimed"])
+        self.host.advance(600)
+        self.j("renew", "--holder", "a")
+        self.req("c", "shared")
+        self.assertIn("a", self.holds())
+
+    def test_wait_claims_grant_and_is_idempotent(self):
+        self.req("a", "exclusive")
+        tid = self.req("b", "exclusive")[1]["ticket"]["id"]
+        self.j("release", "--holder", "a")
+        self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 0)
+        self.assertTrue(self.holds()["b"]["claimed"])
+        self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 0)
+
+    def test_poll_longer_than_ttl_keeps_the_ticket(self):
+        self.req("a", "exclusive")
+        tid = self.req("b", "exclusive")[1]["ticket"]["id"]
+        code = self.gs("wait", "--ticket", tid, "--timeout", 300, "--poll", 200)[0]
+        self.assertEqual(code, 3)
+        self.assertIn("b", self.tickets())
+
+    def test_lease_and_max_wait_validated(self):
+        self.assertEqual(self.req("a", "shared", 1000, 30, "--lease", 0)[0], 2)
+        self.assertEqual(self.req("a", "shared", 1000, 30, "--max-wait", 0)[0], 2)
+        self.assertEqual(self.holds(), {})
+
+    def test_acquire_json_carries_the_warning(self):
+        self.req("a", "exclusive", 1000, 120)
+        code, data = self.acq("b", "exclusive", 1000, 1, "--max-wait", 10)
+        self.assertEqual(code, 3)
+        self.assertIn("--max-wait ends before", data["warning"])
+
+    def test_short_max_wait_warns(self):
+        self.req("a", "exclusive", 1000, 120)
+        code, data = self.req("b", "exclusive", 1000, 30, "--max-wait", 10)
+        self.assertIn("--max-wait ends before", data["warning"])
+        self.j("release", "--holder", "b")
+        code, data = self.req("b", "exclusive", 1000, 30, "--max-wait", 180)
+        self.assertIsNone(data["warning"])
+
+
+class Order(Case):
+    def test_exclusive_blocks_later_shared(self):
+        self.req("a", "shared", 1000)
+        self.assertEqual(self.req("b", "exclusive", 1000)[0], 3)
+        self.assertEqual(self.req("c", "shared", 1000)[0], 3)
+        self.j("release", "--holder", "a")
+        self.assertEqual(set(self.holds()), {"b"})
+        self.assertIn("c", self.tickets())
+
+    def test_higher_priority_first(self):
+        self.req("a", "exclusive")
+        self.req("b", "exclusive")
+        self.req("c", "exclusive", 1000, 30, "--priority", 5)
+        self.j("release", "--holder", "a")
+        self.assertEqual(set(self.holds()), {"c"})
+
+    def test_no_passing(self):
+        self.req("a", "shared", 18000)
+        self.assertEqual(self.req("b", "shared", 6000)[0], 3)
+        self.assertEqual(self.req("c", "shared", 1000)[0], 3)
+
+
+class FitsBeside(Case):
+    config = {"reserve_mib": 1000}
+
+    def test_fits_beside(self):
+        self.assertEqual(self.req("a", "shared", 18000)[0], 0)
+        self.assertEqual(self.req("b", "shared", 6000)[0], 3)
+        self.j("release", "--holder", "b")
+        self.assertEqual(self.req("c", "shared", 4000)[0], 0)
+
+    def test_vram_above_cap_refused(self):
+        self.assertEqual(self.req("a", "shared", 23500)[0], 7)
+
+
+class OneEntry(Case):
+    def test_holder_with_hold_refused(self):
+        self.req("a", "shared")
+        code, data = self.req("a", "shared")
+        self.assertEqual(code, 7)
+        self.assertIn("release first", data["error"])
+
+    def test_holder_with_ticket_refused(self):
+        self.req("x", "exclusive")
+        self.assertEqual(self.req("b", "exclusive")[0], 3)
+        code, data = self.req("b", "shared")
+        self.assertEqual(code, 7)
+        self.assertIn("one entry per holder", data["error"])
+
+    def test_grant_pass_skips_holder_with_hold(self):
+        self.req("b", "shared")
+        st = self.state()
+        st["seq"] += 1
+        t = dict(st["holds"][0], id="g-dup", seq=st["seq"], polled_bt=self.host.bt,
+                 max_wait_s=3600)
+        st["tickets"].append(t)
+        cfg = gs.load_config(self.dir)[0]
+        reading = gs.take_reading(cfg)
+        ev = gs.grant_pass(st, reading, cfg, gs.clock())
+        self.assertEqual([e[0] for e in ev], ["skipped"])
+        self.assertEqual(len(st["holds"]), 1)
+
+
+class Holder(Case):
+    def test_release_and_renew_by_holder(self):
+        self.req("a", "shared")
+        self.assertEqual(self.j("renew", "--holder", "a")[0], 0)
+        self.assertEqual(self.j("release", "--holder", "a")[0], 0)
+        self.assertEqual(self.holds(), {})
+
+    def test_release_by_holder_cancels_ticket(self):
+        self.req("x", "exclusive")
+        self.req("b", "exclusive")
+        self.assertEqual(self.j("release", "--holder", "b")[0], 0)
+        self.assertEqual(self.tickets(), {})
+
+    def test_release_with_no_entry_is_0(self):
+        code, out, _ = self.gs("release", "--holder", "nobody")
+        self.assertEqual(code, 0)
+        self.assertIn("no entry", out)
+        self.assertEqual(self.gs("release", "--id", "g-unknown")[0], 5)
+
+    def test_renew_gone_is_12(self):
+        self.assertEqual(self.j("renew", "--id", "g-unknown")[0], 12)
+        self.req("x", "exclusive")
+        self.req("b", "exclusive")
+        self.assertEqual(self.j("renew", "--holder", "b")[0], 12)
+
+    def test_release_ticket_that_was_granted(self):
+        self.req("a", "exclusive")
+        tid = self.req("b", "exclusive")[1]["ticket"]["id"]
+        self.req("c", "exclusive")
+        self.j("release", "--holder", "a")
+        self.assertEqual(self.j("release", "--ticket", tid)[0], 0)
+        self.assertEqual(set(self.holds()), {"c"})
+
+
+class Readings(Case):
+    def test_failed_reading_grants_nothing(self):
+        self.host.smi_rc = 1
+        code, out, _ = self.gs("request", "--holder", "a", "--purpose", "p", "--mode", "shared",
+                               "--vram", 1000, "--est-min", 5)
+        self.assertEqual(code, 3)
+        self.assertIn("VRAM reading failed", out)
+        self.assertEqual(self.holds(), {})
+
+    def test_measure_false_grants_unmeasured(self):
+        self.write_config({"measure": False, "total_mib": 24000})
+        self.host.smi_rc = 1
+        code, out, _ = self.gs("request", "--holder", "a", "--purpose", "p", "--mode", "shared",
+                               "--vram", 1000, "--est-min", 5)
+        self.assertEqual(code, 0)
+        self.assertIn("unmeasured", out)
+
+    def test_measure_false_needs_total(self):
+        self.write_config({"measure": False})
+        self.assertEqual(self.gs("status")[0], 8)
+
+    def test_reserve_below_floor_refused(self):
+        self.write_config({"reserve_mib": 256, "idle_floor_mib": 512})
+        code, _, err = self.gs("status")
+        self.assertEqual(code, 8)
+        self.assertIn("reserve_mib", err)
+
+    def test_config_show(self):
+        self.write_config({"lease_s": 99, "future_key": 1})
+        code, out, _ = self.gs("config", "show")
+        self.assertEqual(code, 0)
+        self.assertIn("lease_s = 99 (config.json)", out)
+        self.assertIn("future_key", out)
+
+    def test_default_reading_commands(self):
+        self.assertEqual(gs._argv(gs.DEFAULTS["smi_cmd"], {"device": 1})[-1], "1")
+        self.assertIn("--query-gpu=memory.used,memory.total", gs.DEFAULTS["smi_cmd"])
+
+
+class Accounting(Case):
+    """The pilot's shapes, scaled to a 24000 MiB card: a trainer holds 18000 and its
+    grandchild lists 17000; a sampler renders through an app server it did not start."""
+
+    def setup_trainer(self, listed=17000, server=300):
+        h = self.host
+        h.add_proc(1, 0, 1)
+        h.add_proc(100, 1, 50)   # the trainer's attached wrapper
+        h.add_proc(101, 100, 51)
+        h.add_proc(102, 101, 52)  # its grandchild uses the card
+        h.add_proc(300, 1, 60)   # an app server, not below any hold
+        h.apps, h.used = [], 512  # granted on a quiet card, then attached and loaded
+        self.assertEqual(self.req("trainer", "shared", 18000)[0], 0)
+        st = self.state()
+        st["holds"][0]["pids"] = [{"pid": 100, "start_ticks": 50}]
+        Path(self.dir, "state.json").write_text(json.dumps(st))
+        h.apps = [[102, listed], [300, server]]
+        h.used = listed + server + 512
+
+    def test_pilot_sighted_by_ancestry(self):
+        self.setup_trainer()
+        code, data = self.j("status")
+        self.assertTrue(data["reading"]["sighted"])
+        self.assertEqual(data["unaccounted_mib"], 300)
+        self.assertEqual(self.req("sampler", "shared", 2000)[0], 0)
+
+    def test_app_server_memory_is_unaccounted(self):
+        self.setup_trainer(server=2300)
+        self.assertEqual(self.j("status")[1]["unaccounted_mib"], 2300)
+        self.assertEqual(self.req("other", "shared", 3000)[0], 3)
+
+    def test_ancestor_start_time_must_match(self):
+        self.setup_trainer()
+        self.host.add_proc(100, 1, 999)  # a reused PID: another process now
+        self.assertEqual(self.j("status")[1]["unaccounted_mib"], 17300)
+
+    def test_sighted_needs_initial_namespace(self):
+        self.setup_trainer()
+        self.host.set_ns(OTHER_NS)
+        data = self.j("status")[1]
+        self.assertFalse(data["reading"]["sighted"])
+        self.assertEqual(data["unaccounted_mib"], 17300)
+
+    def test_unlisted_memory_counted(self):
+        """Sighted, with memory the apps list does not show (within slack_card)."""
+        self.host.add_proc(1, 0, 1)
+        self.host.add_proc(300, 1, 60)
+        self.host.apps = [[300, 1000]]
+        self.host.used = 1000 + 512 + 800
+        data = self.j("status")[1]
+        self.assertTrue(data["reading"]["sighted"])
+        self.assertEqual(data["unaccounted_mib"], 1800)
+
+    def test_empty_readable_list_is_blind(self):
+        self.host.apps = []
+        self.host.used = 9000
+        self.assertFalse(self.j("status")[1]["reading"]["sighted"])
+
+    def test_blind_loaded_holder_refuses_shared(self):
+        self.req("trainer", "shared", 18000)
+        self.host.used = 17500
+        self.assertEqual(self.req("sampler", "shared", 2000)[0], 3)
+
+    def test_blind_quiet_card_grants(self):
+        self.req("trainer", "shared", 18000)
+        self.assertEqual(self.req("sampler", "shared", 2000)[0], 0)
+
+    def test_measured_guard(self):
+        """Sighted, all memory attributed, but the card's use plus the request is over."""
+        self.setup_trainer(listed=22000, server=0)
+        self.host.apps = [[102, 22000]]
+        self.host.used = 22512
+        self.assertEqual(self.j("status")[1]["unaccounted_mib"], 0)
+        self.assertEqual(self.req("sampler", "shared", 1000)[0], 3)
+
+
+class Sweep3(Case):
+    config = {"grace_s": 1}
+
+    def expire(self):
+        self.req("old", "shared", 2000, 30, "--lease", 1)
+        self.host.advance(3)
+
+    def test_sighted_unattributed_app_keeps_it_stale(self):
+        self.host.add_proc(400, 1, 70)
+        self.host.apps = [[400, 1500]]
+        self.host.used = 2012
+        self.expire()
+        self.req("x", "shared", 100)
+        self.assertTrue(self.holds()["old"]["stale"])
+
+    def test_sighted_all_attributed_reclaimed(self):
+        self.host.add_proc(1, 0, 1)
+        self.host.add_proc(500, 1, 80)
+        self.host.apps = []
+        self.host.used = 512
+        self.req("live", "shared", 3000)
+        st = self.state()
+        st["holds"][0]["pids"] = [{"pid": 500, "start_ticks": 80}]
+        Path(self.dir, "state.json").write_text(json.dumps(st))
+        self.expire()
+        self.host.apps = [[500, 2500]]
+        self.host.used = 3012
+        self.req("x", "shared", 100)
+        self.assertNotIn("old", self.holds())
+
+    def test_blind_coholder_keeps_it_stale(self):
+        self.req("co", "shared", 3000)
+        self.expire()
+        self.req("x", "shared", 100)
+        self.assertTrue(self.holds()["old"]["stale"])
+
+    def test_blind_hold_granted_after_reading_left_out(self):
+        self.expire()
+        st = self.state()
+        cfg = gs.load_config(self.dir)[0]
+        reading = gs.take_reading(cfg)
+        self.host.advance(0.5)
+        later = dict(st["holds"][0], id="g-later", holder="later",
+                     granted_bt=self.host.bt, renewed_bt=self.host.bt)
+        st["holds"].append(later)
+        ev = gs.sweep(st, reading, cfg, gs.clock(), self.host.boot)
+        self.assertIn(("reclaimed", "lease-expired"), [(e[0], e[3]) for e in ev])
+
+    def test_measure_false_keeps_it_stale(self):
+        self.write_config({"measure": False, "total_mib": 24000})
+        self.expire()
+        self.req("x", "shared", 100)
+        self.assertTrue(self.holds()["old"]["stale"])
+
+
+class Freed(Case):
+    """A reading older than the last release or reclaim grants nothing: the job that
+    released may have loaded memory after the reading and left it behind."""
+
+    def test_release_records_when(self):
+        self.req("a", "exclusive")
+        self.host.advance(7)
+        self.j("release", "--holder", "a")
+        self.assertEqual(self.state()["freed_bt"], self.host.bt)
+
+    def test_reading_older_than_release_grants_nothing(self):
+        self.req("a", "exclusive")
+        self.req("b", "exclusive")
+        cfg = gs.load_config(self.dir)[0]
+        old = gs.take_reading(cfg)
+        self.host.advance(1)
+        st = self.state()
+        st["holds"] = []
+        st["freed_bt"] = self.host.bt
+        self.assertEqual(gs.grant_pass(st, old, cfg, gs.clock()), [])
+        self.assertEqual(len(st["tickets"]), 1)
+        fresh = gs.take_reading(cfg)
+        self.assertEqual([e[0] for e in gs.grant_pass(st, fresh, cfg, gs.clock())], ["granted"])
+
+
+if __name__ == "__main__":
+    unittest.main()

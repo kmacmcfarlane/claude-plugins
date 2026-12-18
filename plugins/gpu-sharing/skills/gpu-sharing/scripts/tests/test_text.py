@@ -1,0 +1,239 @@
+"""The skill's text: its rules, the exit table against the script, how commands run the
+script, process safety in commands, frontmatter, linked files, and the generic scan.
+
+The forbidden words and patterns are built from parts, so this file and test_mutants.py can
+be scanned with everything else. Each check has a mutant in test_mutants.py.
+"""
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helpers import PLUGIN, SCRIPTS, SKILL, gs  # noqa: E402
+
+SKILL_MD = SKILL / "SKILL.md"
+VAR = "${CLAUDE_PLUGIN_ROOT}"
+ROOT_LINE = "**Plugin root:** `" + VAR + "`"
+RUN = 'python3 "' + VAR + '/skills/gpu-sharing/scripts/gpu_share.py"'
+GUARD = ('R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/'
+         'gpu_share.py"')
+
+RULES = [
+    "1. Start GPU work only under a grant you hold: exit 0 from `request`, `wait` or "
+    "`acquire`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.",
+    "2. Every wait is bounded: `--timeout` on each call, `--max-wait` overall; past it, ask "
+    "the operator with the status lines. Never wait on a chat message.",
+    "3. Never request while you hold; release first. One entry, a hold or a ticket, per "
+    "`--holder`.",
+    "5. Kills and breaks of someone else's hold are the operator's decision; never `p" + "kill`, "
+    "`p" + "grep -f` or `kill" + "all`; never edit a running script.",
+]
+
+# Process safety: words no command may hold (built from parts).
+UNSAFE = re.compile(r"\b(?:" + "|".join(["p" + "kill", "kill" + "all", "p" + "grep"]) + r")\b"
+                    r"|" + "utili" + "[sz]" + "ation", re.I)
+
+FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
+
+
+def text(p):
+    return p.read_text(encoding="utf-8", errors="replace")
+
+
+def fenced(t):
+    return [m.group(1) for m in FENCE.finditer(t)]
+
+
+def skill_files(suffix):
+    return sorted(p for p in SKILL.rglob("*" + suffix) if "__pycache__" not in p.parts)
+
+
+def process_safety_problems():
+    """Commands only: every file under scripts/ and every fenced block in the skill's .md
+    files. Prose may name the forbidden tools (rule 5 does)."""
+    out = []
+    for p in sorted(SCRIPTS.rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts:
+            for n, line in enumerate(text(p).splitlines(), 1):
+                if UNSAFE.search(line):
+                    out.append(f"{p.relative_to(PLUGIN)}:{n}: {line.strip()[:80]}")
+    for p in skill_files(".md"):
+        for block in fenced(text(p)):
+            for line in block.splitlines():
+                if UNSAFE.search(line):
+                    out.append(f"{p.relative_to(PLUGIN)} (fenced): {line.strip()[:80]}")
+    return out
+
+
+def run_problems():
+    """SKILL.md runs the script only by the plugin root; references run it only in the
+    guard, and never write the plugin-root variable in a fenced block."""
+    out = []
+    runs = re.compile(r"python3?(?: -I)?\s+\"?([^\"\s`]*gpu_share\.py)")
+    t = text(SKILL_MD)
+    for m in runs.finditer(t):
+        if m.group(1) != VAR + "/skills/gpu-sharing/scripts/gpu_share.py":
+            out.append(f"SKILL.md runs {m.group(1)!r}, not by the plugin root")
+    for p in sorted((SKILL / "references").glob("*.md")):
+        t = text(p)
+        for block in fenced(t):
+            if VAR in block:
+                out.append(f"{p.name}: a fenced block names {VAR}")
+        for line in t.splitlines():
+            for m in runs.finditer(line):
+                if m.group(1) != "$R/skills/gpu-sharing/scripts/gpu_share.py" or GUARD not in line:
+                    out.append(f"{p.name}: an unguarded run {line.strip()[:80]!r}")
+    return out
+
+
+def exit_rows():
+    t = text(SKILL_MD)
+    sec = t[t.index("## Exit codes"):]
+    sec = sec[:sec.index("\n## ", 1)] if "\n## " in sec[1:] else sec
+    rows = {}
+    for m in re.finditer(r"^\| (\d+) \| (.+?) \| (.+?) \|$", sec, re.M):
+        rows[int(m.group(1))] = (m.group(2), m.group(3))
+    return rows
+
+
+def frontmatter():
+    t = text(SKILL_MD)
+    m = re.match(r"^---\n(.*?)\n---\n", t, re.S)
+    keys = {}
+    for line in (m.group(1) if m else "").splitlines():
+        k, _, v = line.partition(":")
+        keys[k.strip()] = v.strip()
+    return keys
+
+
+# ------------------------------------------------------------------ the generic scan
+
+DOC_NETS = [("192", "0", "2"), ("198", "51", "100"), ("203", "0", "113")]
+IP = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
+HOME_PATHS = re.compile("/" + "(?:" + "|".join(["ho" + "me", "Us" + "ers", "ro" + "ot"]) + ")/")
+USER_AT = re.compile(r"(?<![\w@])([A-Za-z0-9._%+-]+)" + "@" + r"[A-Za-z0-9][A-Za-z0-9.-]*")
+LAN_HOST = re.compile(r"\b[A-Za-z0-9-]+\.(?:" + "lo" + "cal|" + "la" + r"n)\b")
+BIG_UNIT = re.compile(r"\b(\d+(?:\.\d+)?)\s?(GiB|GB|MiB)\b")
+BIG_KEY = re.compile(r"(?:_mib|vram)\W{0,4}(\d{5,})", re.I)
+MAX_GIB, MAX_MIB = 48, 49152
+
+
+def generic_problems(name, t):
+    out = []
+    for n, line in enumerate(t.splitlines(), 1):
+        where = f"{name}:{n}"
+        for m in IP.finditer(line):
+            q = m.groups()
+            if all(int(x) <= 255 for x in q) and m.group(0) not in ("127.0.0.1", "0.0.0.0") \
+                    and q[:3] not in DOC_NETS:
+                out.append(f"{where}: an IP address")
+        if HOME_PATHS.search(line):
+            out.append(f"{where}: a home or root path")
+        for m in USER_AT.finditer(line):
+            if m.group(1).lower() != "noreply":
+                out.append(f"{where}: a user-at-host form")
+        if LAN_HOST.search(line):
+            out.append(f"{where}: a local network host name")
+        for m in BIG_UNIT.finditer(line):
+            v, unit = float(m.group(1)), m.group(2)
+            if (unit == "MiB" and v > MAX_MIB) or (unit != "MiB" and v > MAX_GIB):
+                out.append(f"{where}: a VRAM figure above 48 GiB")
+        for m in BIG_KEY.finditer(line):
+            if int(m.group(1)) > MAX_MIB:
+                out.append(f"{where}: a VRAM figure above 48 GiB")
+    return out
+
+
+def plugin_files():
+    for p in sorted(PLUGIN.rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
+            yield p
+
+
+def denylist():
+    """The local private deny-list (never committed), or None when there is none."""
+    try:
+        gd = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            cwd=PLUGIN, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if gd.returncode != 0:
+        return None
+    path = os.path.join(gd.stdout.strip(), "info", "private-denylist")
+    try:
+        with open(path, encoding="utf-8") as f:
+            entries = [ln.strip() for ln in f if ln.strip()]
+    except OSError:
+        return None
+    return entries or None
+
+
+class Text(unittest.TestCase):
+    def test_rules_present(self):
+        t = re.sub(r"[ \t]+", " ", text(SKILL_MD))
+        for rule in RULES:
+            self.assertIn(rule, t)
+
+    def test_exit_table_parity(self):
+        self.assertEqual(exit_rows(), gs.EXIT)
+
+    def test_process_safety(self):
+        self.assertEqual(process_safety_problems(), [])
+
+    def test_prose_may_name_the_forbidden_tools(self):
+        self.assertTrue(UNSAFE.search(text(SKILL_MD)), "rule 5 names them in prose")
+
+    def test_plugin_root_line(self):
+        self.assertEqual(text(SKILL_MD).count(ROOT_LINE), 1)
+
+    def test_runs_by_plugin_root(self):
+        self.assertEqual(run_problems(), [])
+        self.assertGreaterEqual(text(SKILL_MD).count(RUN), 1)
+
+    def test_frontmatter(self):
+        fm = frontmatter()
+        self.assertEqual(set(fm), {"name", "description"})
+        self.assertEqual(fm["name"], "gpu-sharing")
+        self.assertNotRegex(fm["description"], r"[<>]")
+
+    def test_every_file_linked(self):
+        t = text(SKILL_MD)
+        for sub in ("references", "assets"):
+            for p in sorted((SKILL / sub).glob("*")):
+                self.assertIn(f"`{sub}/{p.name}`", t)
+
+
+class Generic(unittest.TestCase):
+    def test_generic_scan(self):
+        out = []
+        for p in plugin_files():
+            out += generic_problems(str(p.relative_to(PLUGIN)), text(p))
+        self.assertEqual(out, [])
+
+    def test_scan_allows_documentation_forms(self):
+        ok = ["127.0.0.1", ".".join(["192", "0", "2", "7"]), "noreply" + "@example.org",
+              "$HOME/.local/state", "24 GiB", "48 GiB", "49152 MiB", '"total_mib": 24000']
+        for s in ok:
+            self.assertEqual(generic_problems("x", s), [], s)
+
+    def test_denylist(self):
+        entries = denylist()
+        if entries is None:
+            if os.environ.get("GPU_SHARING_SCAN_STRICT") == "1":
+                self.fail("no private-denylist in this checkout's git dir (strict scan)")
+            sys.stderr.write("gpu-sharing: no private-denylist found; the private scan "
+                             "was skipped\n")
+            return
+        hits = []
+        for p in plugin_files():
+            for n, line in enumerate(text(p).lower().splitlines(), 1):
+                for i, e in enumerate(entries, 1):
+                    if e.lower() in line:
+                        hits.append(f"{p.relative_to(PLUGIN)}:{n}: deny-list entry {i}")
+        self.assertEqual(hits, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
