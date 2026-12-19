@@ -105,8 +105,13 @@ behind, or from going to the wrong owner (the launcher below uses the same ones)
   ALRM, PIPE), first signals the step in flight and waits for it, then releases. An
   `acquire` signalled while it waits cancels its ticket, and one signalled after its grant
   releases the grant it has not reported; a run passes the signal to its job and ends only
-  when the job has. So the hold never goes while a job still runs, and a hold granted just
-  as the driver is stopped is never left behind.
+  when the job has. So the hold never goes while a job still runs, and a hold granted as the
+  driver is stopped is released too, with one window left: a signal in the instant between
+  `acquire`'s last locked section and its printed answer can still leave a claimed hold
+  behind, bounded by its lease (`protocol.md` § The grant pass, strict order).
+- The traps are set before the id file is made, and each signal trap first ignores TERM,
+  INT and HUP, so a second signal cannot cut the EXIT trap short and leave the file or the
+  hold behind.
 - The hold id comes from `acquire --json` (written to a file the driver alone uses), never
   from text; the EXIT trap reads it from that file too when the signal came before `H` was
   set. The driver releases by that id, so a second driver of the same name, refused at
@@ -119,10 +124,10 @@ behind, or from going to the wrong owner (the launcher below uses the same ones)
 gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
 gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
 hold_id() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)["hold"]["id"])' 2>/dev/null; }  # the hold id in a --json answer, or nothing
-holder="<series name>"; H=; pid=
+holder="<series name>"; H=; pid=; res=
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT
+trap 'trap "" TERM INT HUP; exit 143' TERM; trap 'trap "" TERM INT HUP; exit 130' INT; trap 'trap "" TERM INT HUP; exit 129' HUP
 res=$(mktemp) || exit 1
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "$res"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; rm -f "$res"' EXIT
-trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 take() {  # acquire in the background (a signal reaches it), then attach this driver
   gpu_share_bg acquire --json --holder "$holder" --purpose "<series>" --mode exclusive --vram <MiB> --est-min <minutes left in the series> --timeout <seconds> > "$res" & pid=$!
   wait "$pid" || { cat "$res" >&2; pid=; return 1; }
@@ -169,10 +174,10 @@ an endless loop.
 # One shared slot per job, through run; back off when not granted; never act on a chat message.
 gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
 gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
-holder="<watcher name>"; backoff=<seconds>; passes=<most passes>; pid=
+holder="<watcher name>"; backoff=<seconds>; passes=<most passes>; pid=; res=
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT
+trap 'trap "" TERM INT HUP; exit 143' TERM; trap 'trap "" TERM INT HUP; exit 130' INT; trap 'trap "" TERM INT HUP; exit 129' HUP
 res=$(mktemp) || exit 1
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; rm -f "$res"' EXIT
-trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 for ((i = 0; i < passes; i++)); do
   job=$(<next job>) || break
   [ -n "$job" ] || break
@@ -211,16 +216,16 @@ when it starts declares that whole reservation as its `--vram`, not what one req
 gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
 gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
 hold_id() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)["hold"]["id"])' 2>/dev/null; }  # the hold id in a --json answer, or nothing
-holder="<server name>"; H=; pid=
+holder="<server name>"; H=; pid=; res=
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT
+trap 'trap "" TERM INT HUP; exit 143' TERM; trap 'trap "" TERM INT HUP; exit 130' INT; trap 'trap "" TERM INT HUP; exit 129' HUP
 res=$(mktemp) || exit 1
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "$res"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; rm -f "$res"' EXIT
-trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 gpu_share_bg acquire --json --holder "$holder" --purpose "<server> up" --mode exclusive --vram <MiB of its whole reservation> --est-min <minutes up> --timeout <seconds> > "$res" & pid=$!
 wait "$pid" || { rc=$?; pid=; exit "$rc"; }
 pid=; H=$(hold_id < "$res") && [ -n "$H" ] || exit 1
 <server command> & pid=$!
 gpu_share attach --id "$H" --pid "$pid" >/dev/null || exit 1
-wait "$pid"
+wait "$pid"; rc=$?; pid=; exit "$rc"
 ```
 
 Stop the server with TERM to the launcher (or `systemctl stop` when the launcher is a

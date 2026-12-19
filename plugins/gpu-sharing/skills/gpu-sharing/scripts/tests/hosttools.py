@@ -8,6 +8,7 @@ state dir made by `init` whose config.json names a fake reading: an idle card of
 """
 import json
 import os
+import signal
 import re
 import shutil
 import subprocess
@@ -54,6 +55,7 @@ class HostCase(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="gs-host-")).resolve()
+        self.addCleanup(self.no_leftovers)  # runs last: after the temp dir is gone
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
@@ -81,6 +83,35 @@ class HostCase(unittest.TestCase):
         cfg = Path(self.dir, "config.json")
         cfg.write_text(json.dumps({"smi_cmd": [smi], "apps_cmd": [apps]}))
         os.chmod(cfg, 0o600)
+
+    def leftovers(self):
+        """(pid, argv) of every process whose command line names this test's temp dir (a
+        fake ssh, a job, a driver), read from /proc."""
+        mark, out = str(self.tmp).encode(), []
+        for p in os.listdir("/proc"):
+            if not p.isdigit() or int(p) == os.getpid():
+                continue
+            try:
+                with open(f"/proc/{p}/cmdline", "rb") as f:
+                    argv = f.read()
+                with open(f"/proc/{p}/stat") as f:
+                    state = f.read().rsplit(")", 1)[1].split()[0]
+            except (OSError, IndexError):
+                continue
+            if mark in argv and state not in ("Z", "X"):
+                out.append((int(p), argv))
+        return out
+
+    def no_leftovers(self):
+        """No process started by this test outlives it. Any found is stopped by its PID,
+        through a pidfd after its command line is checked again, and the test fails."""
+        end = time.monotonic() + 3
+        while self.leftovers() and time.monotonic() < end:
+            time.sleep(0.1)
+        left = self.leftovers()
+        for pid, argv in left:
+            stop_exact(pid, argv)
+        self.assertEqual([a for _, a in left], [], "processes outlived the test")
 
     def reap(self):
         for p in self.procs:
@@ -152,6 +183,22 @@ class HostCase(unittest.TestCase):
         if not self.log.exists():
             return []
         return self.log.read_text().splitlines()
+
+
+def stop_exact(pid, argv):
+    """TERM one process, only while its command line is still exactly argv."""
+    try:
+        fd = os.pidfd_open(pid)
+    except OSError:
+        return
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if f.read() == argv:
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def alive(pid):

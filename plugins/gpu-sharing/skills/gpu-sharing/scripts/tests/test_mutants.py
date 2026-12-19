@@ -556,13 +556,14 @@ mutant("host copy left as .new", RM + "Stream.test_host_copy_installed_whole_and
 mutant("watcher stops after a job that ran", RC + "Watcher.test_runs_each_job_once_attached_when_free",
        INT, ("""  grep -q '"ran": true' "$res" && continue""", "  :"))
 mutant("watcher releases by name at exit", RC + "Watcher.test_a_live_hold_of_the_same_name_is_left_alone",
-       INT, ("""rm -f "$res"' EXIT\ntrap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP\nfor ((i""",
-             """rm -f "$res"; gpu_share release --holder "$holder"' EXIT\ntrap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP\nfor ((i"""))
+       INT, ("""2>/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT""",
+             """2>/dev/null; [ -n "$res" ] && rm -f "$res"; gpu_share release --holder "$holder"' EXIT"""))
 STOP = """[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; """
 TAKE = "take() {  # acquire in the background"
 mutant("watcher does not stop its run at exit",
        RC + "Watcher.test_signal_to_the_watcher_alone_ends_the_job_before_the_release", INT,
-       ("trap '" + STOP + """rm -f "$res"' EXIT""", """trap 'rm -f "$res"' EXIT"""))
+       ("trap '" + STOP + """[ -n "$res" ] && rm -f "$res"' EXIT""",
+        """trap '[ -n "$res" ] && rm -f "$res"' EXIT"""))
 mutant("driver releases under a live run",
        RC + "SeriesDriver.test_an_untrapped_fatal_signal_ends_the_job_before_the_release", INT,
        (TAKE, """trap '[ -n "$H" ] && gpu_share release --id "$H" >/dev/null' EXIT\n""" + TAKE))
@@ -574,9 +575,15 @@ mutant("launcher acquires in the foreground",
        RC + "Launcher.test_term_during_a_blocked_acquire_leaves_nothing", INT,
        ('gpu_share_bg acquire --json --holder "$holder" --purpose "<server> up"',
         'gpu_share acquire --json --holder "$holder" --purpose "<server> up"'))
-LSIG = "trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP\ngpu_share_bg acquire"
+SIGS = ("""trap 'trap "" TERM INT HUP; exit 143' TERM; trap 'trap "" TERM INT HUP; exit 130' INT; """
+        """trap 'trap "" TERM INT HUP; exit 129' HUP\n""")
+LSIG = SIGS + "res=$(mktemp) || exit 1\ngpu_share_bg acquire"
 mutant("one exit code for every signal", RC + "Launcher.test_hup_exits_129", INT,
-       (LSIG, LSIG.replace("'exit 129' HUP", "'exit 143' HUP")))
+       (LSIG, LSIG.replace("exit 129' HUP", "exit 143' HUP")))
+DSIG = SIGS + "res=$(mktemp) || exit 1\ntake()"
+mutant("signals not ignored in the EXIT trap",
+       RC + "SeriesDriver.test_a_second_signal_does_not_cut_the_exit_trap_short", INT,
+       (DSIG, DSIG.replace('trap "" TERM INT HUP; ', "")))
 mutant("driver's run not exec'd", RC + "SeriesDriver.test_signal_to_the_driver_alone_ends_the_job_before_the_release",
        INT, ('  gpu_share_bg run --id "$H" -- <run command> "$run" & pid=$!',
              '  gpu_share run --id "$H" -- <run command> "$run" & pid=$!'))
@@ -603,8 +610,17 @@ mutant("attach without the holder lookup", RC + "OneJobUnit.test_start_attach_st
 mutant("driver not attached", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit", INT,
        (' && gpu_share attach --id "$H" --pid $$ >/dev/null\n}', "\n}"))
 mutant("driver without its EXIT trap", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit",
-       INT, ('holder="<series name>"; H=; pid=\nres=$(mktemp) || exit 1\ntrap ',
-             'holder="<series name>"; H=; pid=\nres=$(mktemp) || exit 1\n: '))
+       INT, ('holder="<series name>"; H=; pid=; res=\ntrap ', 'holder="<series name>"; H=; pid=; res=\n: '))
+mutant("no id read from the file at exit",
+       RC + "SeriesDriver.test_a_grant_printed_before_the_signal_is_released_from_the_id_file", INT,
+       ('holder="<series name>"; H=; pid=; res=\ntrap \'' + STOP + '[ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); ',
+        'holder="<series name>"; H=; pid=; res=\ntrap \'' + STOP))
+mutant("a tunnel never ends by itself", RM + "Tunnels.test_a_tunnel_never_stopped_ends_with_its_home",
+       "skills/gpu-sharing/scripts/tests/fake_ssh.sh",
+       ('  while [ -d "${FAKE_SSH_HOME:?}" ]; do sleep 0.2; done', "  while :; do sleep 0.2; done"))
+mutant("a leftover process passes", RM + "Leftovers.test_a_leftover_fails_the_test_and_is_stopped",
+       "skills/gpu-sharing/scripts/tests/hosttools.py",
+       ('        self.assertEqual([a for _, a in left], [], "processes outlived the test")', "        pass"))
 mutant("driver never yields", RC + "SeriesDriver.test_yield_at_a_break", INT,
        ('    10) gpu_share release --id "$H" >/dev/null; H=; take || exit 1 ;;  # yield at this break\n',
         ""))

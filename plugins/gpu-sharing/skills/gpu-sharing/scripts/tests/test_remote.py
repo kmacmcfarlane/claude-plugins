@@ -7,6 +7,7 @@ skill's text reaching only `<inference-host>`. Every wait is bounded.
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -15,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helpers import PLUGIN, SKILL  # noqa: E402
-from hosttools import HOST, HostCase, alive, fill, recipe, write_exec  # noqa: E402
+from hosttools import HOST, HostCase, alive, fill, recipe, stop_exact, write_exec  # noqa: E402
 
 ROOT = {"<plugin root>": str(PLUGIN), "<inference-host>": HOST}
 HOSTILE = "a b; touch PWNED $(touch PWNED2) `touch PWNED3` 'q' \"d\" \\ * $HOME"
@@ -111,9 +112,19 @@ class Tunnels(HostCase):
         self.td = self.tmp / "tunnels"
         self.vals = dict(ROOT, **{"<tunnel dir>": str(self.td), "<name>": "srv",
                                   "<local port>": 18080, "<remote port>": 8080})
+        self.started = []  # (pid, argv) of each tunnel up, stopped by its PID at cleanup
+        self.addCleanup(self.stop_started)
+
+    def stop_started(self):
+        for pid, argv in self.started:
+            stop_exact(pid, argv)
 
     def start(self, env=None):
-        return self.bash(fill(recipe("remote.md", "tunnel-start"), self.vals), env=env)
+        p = self.bash(fill(recipe("remote.md", "tunnel-start"), self.vals), env=env)
+        pidf, argvf = self.td / "srv.pid", self.td / "srv.argv"
+        if not self.td.is_symlink() and pidf.exists() and argvf.exists():
+            self.started.append((int(pidf.read_text()), argvf.read_bytes()))
+        return p
 
     def stop(self):
         return self.bash(fill(recipe("remote.md", "tunnel-stop"), self.vals))
@@ -125,7 +136,6 @@ class Tunnels(HostCase):
         p = self.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         pid = self.saved_pid()
-        self.addCleanup(lambda: alive(pid) and os.kill(pid, 9))
         self.assertTrue(alive(pid))
         call = self.ssh_calls()[0]
         self.assertTrue(call.startswith(f"host={HOST} tunnel=1 "), call)
@@ -147,8 +157,6 @@ class Tunnels(HostCase):
     def test_a_reused_pid_is_never_signalled(self):
         p = self.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        tunnel = self.saved_pid()
-        self.addCleanup(lambda: alive(tunnel) and os.kill(tunnel, 9))
         other = subprocess.Popen(["sleep", "30"])
         self.procs.append(other)
         (self.td / "srv.pid").write_text(f"{other.pid}\n")  # the tunnel's PID, reused
@@ -156,6 +164,16 @@ class Tunnels(HostCase):
         self.assertIn("nothing signalled", p.stderr)
         self.assertIsNone(other.poll(), "another process was signalled")
         self.assertTrue(alive(other.pid))
+
+    def test_a_tunnel_never_stopped_ends_with_its_home(self):
+        """A tunnel a test (or a mutant) never stops ends once the test's temp home is gone,
+        so none outlives the suite."""
+        p = self.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        pid = self.saved_pid()
+        self.started.clear()  # not stopped by its PID: only the home's removal ends it
+        shutil.rmtree(self.home)
+        self.until(lambda: not alive(pid), within=5, what="the tunnel ended with its home")
 
     def test_a_folder_others_can_write_is_refused(self):
         """Anyone who can write the tunnel dir can plant a PID with its own command line:
@@ -182,6 +200,21 @@ class Tunnels(HostCase):
         p = self.start()
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(self.ssh_calls(), [])
+
+
+class Leftovers(HostCase):
+    def test_a_leftover_fails_the_test_and_is_stopped(self):
+        """Every HostCase test ends with the check that no process naming its temp dir
+        (a fake ssh tunnel above all) outlives it; a leftover fails the test and is stopped
+        by its PID after an exact command-line check."""
+        # one process, no children, its temp dir in its command line
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)",
+                              str(self.tmp / "stray")])
+        self.procs.append(p)
+        self.until(lambda: self.leftovers(), within=5, what="the stray seen")
+        with self.assertRaises(AssertionError):
+            self.no_leftovers()
+        self.assertEqual(p.wait(timeout=5), -15, "the leftover was not stopped")
 
 
 # ssh, its options (those that take a value with it), then the destination

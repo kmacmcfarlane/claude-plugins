@@ -196,6 +196,41 @@ os.execv(sys.executable, [sys.executable, {self.script!r}] + sys.argv[1:])
         self.gs("release", "--holder", "trainer")
         self.assertFalse(self.entry("series"), "the orphaned acquire was granted later")
 
+    def test_a_grant_printed_before_the_signal_is_released_from_the_id_file(self):
+        """The signal comes after acquire printed its grant to the id file but before the
+        driver set H: the EXIT trap reads the id from the file and releases. A shim root's
+        acquire lingers after printing its answer, and the driver is signalled then."""
+        shim = self.tmp / "shim" / "skills/gpu-sharing/scripts/gpu_share.py"
+        shim.parent.mkdir(parents=True)
+        paused = self.tmp / "paused"
+        shim.write_text(f"""import os, subprocess, sys, time
+argv = [sys.executable, {self.script!r}] + sys.argv[1:]
+if sys.argv[1:2] != ["acquire"]:
+    os.execv(sys.executable, argv)
+p = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+sys.stdout.write(p.stdout)
+sys.stdout.flush()
+open({str(paused)!r}, "w").close()
+time.sleep(30)  # still running when the driver is signalled: H is not set yet
+""")
+        p = self.start_bash(self.driver(str(self.tmp / "shim")))
+        self.until(paused.exists, within=20, what="the grant printed")
+        self.assertIn("series", self.holds())
+        p.send_signal(signal.SIGTERM)  # the driver's PID only
+        self.assertEqual(p.wait(timeout=30), 143)
+        self.assertEqual(self.holds(), {}, "the printed grant was left behind")
+
+    def test_a_second_signal_does_not_cut_the_exit_trap_short(self):
+        p = self.start_bash(self.driver(slow=True))
+        self.until(lambda: (self.tmp / "up.1").exists(), within=20, what="the first run up")
+        p.send_signal(signal.SIGTERM)
+        time.sleep(0.2)  # the job's own trap takes 0.5 s: the EXIT trap is still waiting
+        p.send_signal(signal.SIGTERM)  # a second signal while the EXIT trap waits for the run
+        self.assertEqual(p.wait(timeout=60), 143)
+        self.until(lambda: (self.tmp / "end.1").exists(), within=10, what="the job ended")
+        self.assertEqual((self.tmp / "end.1").read_text().strip(), "held")
+        self.assertEqual(self.holds(), {}, "the second signal cut the release short")
+
     def test_an_untrapped_fatal_signal_ends_the_job_before_the_release(self):
         p = self.start_bash(self.driver(slow=True))
         self.until(lambda: (self.tmp / "up.1").exists(), within=20, what="the first run up")

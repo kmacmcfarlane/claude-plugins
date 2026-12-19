@@ -9,7 +9,9 @@
 #   FAKE_SSH_LOG    a file it appends one line per call to: the destination and options
 #   FAKE_SSH_BUSY   local ports a forward cannot bind (space-separated)
 #   FAKE_SSH_HOME   the host's home: the command runs under `env -i` with only PATH and that
-#                   HOME, as sshd starts it with the host's environment, never the caller's
+#                   HOME, as sshd starts it with the host's environment, never the caller's;
+#                   a tunnel ends by itself once that folder is gone (the test's temp dir), so
+#                   none outlives its test even when a test or a mutant never stops it
 # Like ssh: without BatchMode=yes it would prompt, so it fails (exit 255, as a call with no
 # terminal does); a forward that cannot bind ends it only with ExitOnForwardFailure=yes.
 opts=() forwards=() tunnel=0
@@ -46,7 +48,8 @@ if [ "$tunnel" = 1 ]; then
       fi
     done
   done
-  while :; do sleep 0.2; done
+  while [ -d "${FAKE_SSH_HOME:?}" ]; do sleep 0.2; done
+  exit 0
 fi
 [ $# -gt 0 ] || { echo "fake ssh: no command (an interactive login)" >&2; exit 255; }
 exec env -i PATH="$PATH" HOME="${FAKE_SSH_HOME:?}" bash -c "$*"
