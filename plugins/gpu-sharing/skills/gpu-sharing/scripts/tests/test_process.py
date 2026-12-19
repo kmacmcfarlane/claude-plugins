@@ -282,6 +282,16 @@ class Namespaces(Proc):
         self.addCleanup(status.chmod, 0o644)
         self.assertEqual(self.acq("b", "exclusive")[0], 3)
 
+    @unittest.skipIf(os.geteuid() == 0, "root lists a dir whatever its mode")
+    def test_unlistable_proc_makes_no_match_unknown(self):
+        """/proc cannot be listed: no process was seen, so no match proves nothing."""
+        self.nested()
+        proc = Path(self.host.proc)
+        proc.chmod(0o300)  # entries still reachable by path, the dir not listable
+        self.addCleanup(proc.chmod, 0o755)
+        self.assertEqual(self.acq("b", "exclusive")[0], 3)
+        self.assertIn("cannot be listed", self.gs("status")[1])
+
     def test_corrupt_record_is_refused_not_crashed(self):
         self.nested()
         st = self.state()

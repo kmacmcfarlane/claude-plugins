@@ -221,6 +221,45 @@ class Detach(Real):
         self.assertEqual(self.state()["holds"], [])
 
 
+class RunLog(Case):
+    """The wrapper opens its own log without blocking, never through a symlink, and only
+    as a regular file: a FIFO or link planted at that path refuses the run at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.proc = "/proc"
+        self.assertEqual(self.req("a", "exclusive")[0], 0)
+        self.hid = self.holds()["a"]["id"]
+        self.runs = Path(self.dir, "runs")
+        self.runs.mkdir()
+        self.path = self.runs / f"{self.hid}.{os.getpid()}.log"
+
+    def supervise(self):
+        import threading
+        cfg, out = gs.load_config(self.dir)[0], {}
+        t = threading.Thread(target=lambda: out.update(
+            r=gs.supervise(self.dir, cfg, self.hid, True, ["true"])), daemon=True)
+        t.start()
+        t.join(10)
+        self.assertFalse(t.is_alive(), "the wrapper blocked on its own log path")
+        return out["r"]
+
+    def test_fifo_at_the_log_path(self):
+        os.mkfifo(self.path)
+        rc, lines, data = self.supervise()
+        self.assertEqual(rc, 70)
+        self.assertFalse(data["ran"])
+        self.assertEqual(self.holds(), {})
+
+    def test_symlink_at_the_log_path(self):
+        target = self.tmp / "elsewhere"
+        os.symlink(target, self.path)
+        rc, _, data = self.supervise()
+        self.assertEqual(rc, 70)
+        self.assertFalse(target.exists())
+        self.assertEqual(self.holds(), {})
+
+
 class Kill(Case):
     """kill on the real /proc: the clock and reading are fake, the processes real."""
 

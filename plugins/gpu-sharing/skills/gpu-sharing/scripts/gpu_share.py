@@ -599,8 +599,9 @@ class Procs:
             self._index, self.unreadable = {}, None
             try:
                 names = os.listdir(HOST.proc)
-            except OSError:
-                names = []
+            except OSError as e:
+                names = []  # nothing seen proves nothing: no match is then unknown
+                self.unreadable = f"{HOST.proc} cannot be listed ({e.strerror})"
             for n in names:
                 if n.isdigit():
                     try:
@@ -1437,8 +1438,8 @@ def attach_records(st, h, recs, now):
     have = {ident(r) for r in h["pids"]}
     add = [r for r in recs if ident(r) not in have]
     if len(h["pids"]) + len(add) > MAX_PIDS:
-        raise Fail(7, f"a hold carries at most {MAX_PIDS} PIDs: attach the one that starts "
-                      "the job; its children count by ancestry")
+        raise Fail(7, f"a hold carries at most {MAX_PIDS} PIDs: attach the job's own "
+                      "long-lived process; its children count by ancestry")
     h["pids"] += add
     touch(h, now)
     return add
@@ -1507,7 +1508,7 @@ def log_path(d, rec):
 def exit_line(path):
     """The last EXIT line of a run log, or None (still running, or killed by SIGKILL)."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
         return None
     try:
@@ -1731,7 +1732,7 @@ def supervise(d, cfg, hid, acquired, cmd, report=None):
     try:
         try:
             name, path = run_log(d, hid)
-            log = open(path, "ab")
+            log = open_log(path)
         except OSError as e:
             rc = 70
             notes.append(f"the run log could not be made ({e}); nothing started")
@@ -1791,11 +1792,26 @@ def supervise(d, cfg, hid, acquired, cmd, report=None):
             rc = 70  # the wrapper itself failed
         notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()]))
         with contextlib.suppress(OSError, TypeError):
-            with open(path, "ab") as log:
+            with open_log(path) as log:
                 log.write(f"EXIT {rc}\n".encode())
     lines = [f"ran under {hid}: EXIT {rc}; log {path}"] + notes
     return rc, lines, {"hold": hid, "ran": child is not None, "child_exit": rc, "log": path,
                        "notes": notes}
+
+
+def open_log(path):
+    """Append to a run log, never through a symlink and only to a regular file: a FIFO or
+    device planted at the path is refused at once instead of blocking the wrapper."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+                 | os.O_CLOEXEC, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "ab")
 
 
 def send_report(fd, data):

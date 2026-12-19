@@ -255,9 +255,17 @@ mutant("an unreadable host process ignored",
 mutant("dead records kept", P + "Sweep2.test_dead_records_dropped_beside_a_live_one", PY,
        ('h["pids"] = [r for r, s in zip(h["pids"], states) if s != "dead"]', "pass"))
 mutant("a run log opened blocking", P + "RunLogs.test_status_skips_a_fifo", PY,
-       ("os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC", "os.O_RDONLY | os.O_CLOEXEC"))
+       ("os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW", "os.O_RDONLY | os.O_NOFOLLOW"))
 mutant("break reads run logs under the lock", P + "RunLogs.test_break_reads_no_log_under_the_lock",
        PY, ("pid_views(d, h, Procs(), logs=False)", "pid_views(d, h, Procs())"))
+mutant("an unlistable /proc proves death",
+       P + "Namespaces.test_unlistable_proc_makes_no_match_unknown", PY,
+       ('                self.unreadable = f"{HOST.proc} cannot be listed ({e.strerror})"',
+        "                pass"))
+mutant("the wrapper's log opened blocking", R + "RunLog.test_fifo_at_the_log_path", PY,
+       ("os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK", "os.O_CREAT | os.O_NOFOLLOW"))
+mutant("the wrapper's log followed through a link", R + "RunLog.test_symlink_at_the_log_path",
+       PY, ("os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK", "os.O_CREAT | os.O_NONBLOCK"))
 mutant("kill across a reboot", R + "Kill.test_state_from_an_earlier_boot_refused", PY,
        ('    if st.get("boot_id") != boot_id():\n        raise Fail(7, "the state was written',
         '    if False:\n        raise Fail(7, "the state was written'))
