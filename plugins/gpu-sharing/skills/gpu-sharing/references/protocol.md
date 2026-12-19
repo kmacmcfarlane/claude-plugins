@@ -12,6 +12,7 @@ One state dir per GPU device, on a local filesystem of the GPU host, made once b
 | `lock` | the flock target; created by `init`, never deleted, replaced or created again |
 | `state.json` | `format`, `boot_id`, `instance`, the holds and the tickets; replaced only by a temp file, fsync and rename, under the lock |
 | `config.json` | optional, the operator's: the host's values (`assets/config.example.json`) |
+| `runs/` | made by the first `run`: one log per run, `<hold>.<wrapper PID>.log`, the command's output between a `START` line and an `EXIT <code>` line |
 
 The dir is `0700` and must belong to the user running the script. Every command other than
 `init` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
@@ -29,9 +30,8 @@ polled. A granted ticket becomes a **hold** with the same id, adding when it was
 when it was last renewed, whether its waiter has claimed it, the PIDs attached to it, a
 `stale` flag and `u_at_grant` (the unaccounted memory at grant, when that reading was
 sighted). Holder, purpose and job strings are capped at 120 characters and stripped of
-control characters, since they are printed to agents. This version attaches no PIDs; a hold
-with PIDs (from a later version, or a state written by one) is kept until its PIDs can be
-judged.
+control characters, since they are printed to agents. The PIDs attached to a hold are
+described in § Processes.
 
 ## Locking
 
@@ -51,6 +51,13 @@ forked child would inherit the open file and with it the lock. The signal handle
 seeing the flag, cancels its ticket (or releases a hold granted to it but not yet reported)
 in its own locked section and exits 128+n. Nothing takes the lock from a signal handler.
 
+`run` never forks with a locked section open: it takes the grant first (one locked
+section), then spawns the command (and, with `--detach`, double-forks its wrapper), and only
+then takes the lock again to attach the wrapper's and the command's PIDs. Between the grant
+and the attach the hold is claimed with a fresh lease, so nothing reclaims it. A forked child
+would otherwise inherit the lock and hold it for the job's life. The lock file is also
+opened close-on-exec. `kill` signals and waits with no lock at all.
+
 `status` is read-only: it reads `state.json` without the lock (a rename is atomic) and
 reports what the next sweep would do, without doing it.
 
@@ -62,7 +69,10 @@ Run at the start of every locked section:
    processes died with the boot), and the last release time (`freed_bt`, a boot-time
    value) is forgotten.
 2. A granted hold not claimed within its ticket's TTL (its waiter left): dropped.
-3. A hold with no PIDs past `renewed + lease + grace`: dropped only when the reading proves
+3. A hold with PIDs, every one of them proved dead (§ Processes): dropped, reason
+   `pids-dead`. One PID alive or unknown keeps it, whatever its lease says: a hold with a
+   live PID never expires by lease.
+4. A hold with no PIDs past `renewed + lease + grace`: dropped only when the reading proves
    its job no longer uses the card (§ Readings), else marked **stale**. A stale hold keeps
    blocking exactly as before, and `status` shows it with "lease expired, memory still in
    use: ask the operator". It ends by `release`, by a later sweep that finds the proof, or,
@@ -73,7 +83,7 @@ Run at the start of every locked section:
    - *blind:* reclaimed when no other hold was granted before the reading was taken and
      `used ≤ idle_floor + slack_card`. Holds granted after the reading are left out: they may
      not have loaded yet.
-4. A ticket not polled within its TTL: dropped.
+5. A ticket not polled within its TTL: dropped.
 
 Anything not provably dead stays. Expiry is measured on the host's boot-time clock, never
 the wall clock.
@@ -99,7 +109,7 @@ timeout is seen and claimed, never cancelled. A waiter signalled in the section 
 granted or claimed its hold releases it before exiting, since it never reported the grant;
 a hold already claimed before that wait is kept. A signal in the instant after the
 command's last locked section and before it prints its answer can still leave a claimed
-hold its caller never saw; its lease (at most one day) bounds that, after which sweep 3
+hold its caller never saw; its lease (at most one day) bounds that, after which sweep 4
 reclaims it on proof or shows it stale.
 
 A ticket larger than `total − reserve` is refused by `request` when the reading works; one
@@ -185,12 +195,86 @@ refused).
   reading and left behind when its hold ended is in neither the reading nor any budget, so
   a grant pass whose reading is older than the last hold's end grants nothing. With that,
   the up-to-10 s age loses no bound.
-- **Reclaim:** a hold is dropped only on proof (a boot change, an unclaimed grant past its
-  TTL, a sighted reading showing no unattributed app, or a blind reading showing the card at
-  the floor with no other hold), so a live job's renewed or attached hold is never dropped.
+- **Reclaim:** a hold is dropped only on proof (its PIDs dead by start time and `NSpid`
+  tail, a boot change, an unclaimed grant past its TTL, a sighted reading showing no
+  unattributed app, or a blind reading showing the card at the floor with no other hold), so
+  a live job's renewed or attached hold is never dropped.
 - **Deadlock:** holders never wait (one entry per holder), and tickets wait only on holds
   and tickets ahead in a strict order, so the wait-for graph has no cycle; every wait is
   bounded by its timeout and `--max-wait`.
+
+## Processes
+
+`attach` (and `run`) records, for each PID, as the recording process sees it:
+
+| Field | What it is |
+|---|---|
+| `pid` | the PID in the recorder's PID namespace |
+| `start_ticks` | field 22 of `/proc/<pid>/stat`, fixed for the process's life |
+| `argv_sha256` | the SHA-256 of `/proc/<pid>/cmdline`; the command line itself is never stored, since it can carry secrets |
+| `argv0` | the base name of its first word, for display |
+| `pidns` | the recorder's own PID namespace (`/proc/self/ns/pid`) |
+| `nspid` | the target's `NSpid` list as the recorder sees it: its PID in the recorder's namespace, then in each namespace nested below, down to its own |
+| `target_ns` | the target's own PID namespace (`/proc/<pid>/ns/pid`), for `kill` |
+| `host_pid` | the same as `pid` when the recorder runs in the host's initial PID namespace, else empty |
+
+Attach the job's own long-lived process, never a shell or launcher that exits before the
+job does: the hold lives only as long as one of its PIDs. A PID is refused when it is not
+running, when it is the host's PID 1, when it is already
+attached to another hold, or when the hold would carry more than 64.
+
+**Alive, dead or unknown.** A record made in the checker's own namespace is alive when
+`/proc/<pid>` exists, has the recorded start time, and still runs: a zombie is dead only when
+its `Threads:` count is 1 or less (a process whose main thread exited while other threads run
+shows as a zombie and is alive). Otherwise it is dead (a reused PID has another start time).
+Only a missing entry (`ENOENT`, `ESRCH`) proves a process gone; an entry that is there but
+cannot be read makes the record unknown. Each sweep drops the dead records from a hold that
+still has a live or unknown PID, so crashed wrappers of `run --id` never pile up.
+
+A record made in another namespace is judged only from the host's initial PID namespace,
+with `/proc` not mounted `hidepid`: the host's processes are scanned for one whose `NSpid`
+list ends in the recorded list and whose start time is the recorded one. A match is alive at
+that host PID; no match anywhere is dead, unless some process's entry could not be read,
+which makes it unknown. From anywhere else, or under `hidepid` (which may hide a live
+process), the record is unknown: it keeps the hold and goes to the operator.
+
+**Why no match proves death.** A process's `NSpid` entries and start time are fixed for its
+life, and the host sees its whole list, which ends in exactly the entries the recorder saw,
+however deep the recorder or the target sits; so a live recorded process always matches. A
+wrong match needs another process with the same tail and the same start tick, and can only
+make a dead PID look alive: the safe direction. Matching only the last entry would not do: a
+target nested below the recorder's namespace ends in its innermost PID, not the one the
+recorder saw.
+
+**Attribution** (§ Readings) uses the PID each live record resolves to, so a job started
+inside a container on the GPU host counts against its hold when a host-side caller decides.
+
+**`run`.** Without `--id`, it acquires, starts the command in a new session with stdin from
+`/dev/null` and its output to its log, attaches its own PID and the command's, forwards TERM,
+INT and HUP to the command's process group, and when the command ends, or the wrapper fails,
+releases the hold in a `finally` and appends `EXIT <code>` (a signal as 128+n). With `--id
+H` it attaches and at the end detaches its two PIDs, and never releases H: the series driver
+that owns H releases it. A SIGKILL or an OOM kill of the wrapper runs nothing: the command's
+PID keeps the hold while it runs, and when both are gone the next command reclaims it. A
+command that ends before it could be attached leaves only the wrapper's PID to attach.
+
+**Overtime.** Past `granted + est_min` a hold is overtime; from max(10 min, 25 % of
+`est_min`) over it is breakable. `status`, every wait and `renew` say so; nothing ends by it.
+
+**`break`** drops a hold only on `--operator-approved`, and refuses while any recorded PID is
+alive or unknown, naming them, the holder to contact and the recovery order
+(`references/recovery.md`); under the lock it reads no run log. A run log is read only when
+it is a regular file, opened without blocking, so a FIFO planted at its path never stalls
+`status`. Its use is the stale hold that no sweep can prove gone.
+
+**`kill`** signals one recorded PID, only on `--operator-approved`, and refuses a state
+written before the host's last boot (its PIDs died with that boot): it resolves the record
+(refusing a dead or unknown one), opens a pidfd on the PID, then checks through `/proc` that
+the start time, the command-line digest and the PID namespace still match the record
+(refusing when the namespace cannot be read), and signals through the pidfd, so a PID reused
+between the check and the signal is never hit. It then waits up to `--wait` seconds (at most
+30) and reports `gone` or `STILL RUNNING`; it never escalates, and never signals a group or a
+pattern. A kernel without pidfd refuses.
 
 ## Clocks
 
@@ -209,7 +293,7 @@ number in its range, or every command refuses the config (exit 8).
 | Key | Default | What it is |
 |---|---|---|
 | `lease_s` | 600 | a hold's lease, renewed by `renew` (1 to 86400) |
-| `grace_s` | 300 | added to the lease before sweep 3 looks (0 to 86400) |
+| `grace_s` | 300 | added to the lease before sweep 4 looks (0 to 86400) |
 | `ticket_ttl_s` | 120 | how long a ticket lives unpolled (90 to 1800; per ticket with `--ttl`) |
 | `poll_s` | 10 | how often a wait polls (0.1 to 3600) |
 | `max_wait_min` | 60 | a wait's total bound (1 to 10080) |

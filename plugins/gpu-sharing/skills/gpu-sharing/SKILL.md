@@ -21,11 +21,11 @@ of that name.
 
 ## Important
 
-1. Start GPU work only under a grant you hold: exit 0 from `request`, `wait` or `acquire`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.
+1. Start GPU work only under a grant you hold: exit 0 from `request`, `wait` or `acquire`, or inside `run`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.
 2. Every wait is bounded: `--timeout` on each call, `--max-wait` overall; past it, ask the operator with the status lines. Never wait on a chat message.
 3. Never request while you hold; release first. One entry, a hold or a ticket, per `--holder`.
-4. Release on every way your work ends: release in the EXIT trap of the shell that runs the work, and renew the hold while it runs.
-5. Kills and breaks of someone else's hold are the operator's decision; never `pkill`, `pgrep -f` or `killall`; never edit a running script.
+4. Release on every way your work ends: use `run`, or release in the EXIT trap of the shell that runs the work. Attach your job's PID for any job longer than one lease: the job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID), never a shell or launcher that exits before the job does (`run` does it for you); renew a hold with no PIDs within each lease.
+5. Kills and breaks of someone else's hold are the operator's decision; only by `kill` (a recorded PID, checked exactly) and `break`, each with `--operator-approved` after the operator's yes in this conversation; never `pkill`, `pgrep -f` or `killall`; never edit a running script.
 
 ## Setup, once per GPU host
 
@@ -46,13 +46,14 @@ id first, so sessions can check they share one protocol.
 ## Commands
 
 Every command takes `--dir` and `--json` (one JSON object, with `exit`, `meaning` and
-`next`). Durations are given as lengths, never clock times: the host's boot-time clock
-decides every lease and wait. Every number must be finite and in range, or the command
-exits 2: `--est-min`, `--max-wait` and `--timeout` up to one week, `--lease` 1 s to one day,
-`--ttl` 90 to 1800 s, `--poll` 0.1 to 3600 s, `--priority` -100 to 100, `--vram` 0 or more
-and never above what the card can grant. A ticket filed while the reading fails that turns
-out larger than the card can grant is dropped at the next working reading (its wait exits
-5), so it never holds the queue.
+`next`; put `--json` before `run`'s `--`). Durations are given as lengths, never clock
+times: the host's boot-time clock decides every lease and wait. Every number must be finite
+and in range, or the command exits 2: `--est-min`, `--max-wait` and `--timeout` up to one
+week, `--lease` 1 s to one day, `--ttl` 90 to 1800 s, `--poll` 0.1 to 3600 s, `--priority`
+-100 to 100, `--vram` 0 or more and never above what the card can grant, `--pid` 1 to
+4194304 (at most 64 on a hold), and `kill`'s `--wait` 0 to 30 s. A ticket filed while the
+reading fails that turns out larger than the card can grant is dropped at the next working
+reading (its wait exits 5), so it never holds the queue.
 
 | Command | Does |
 |---|---|
@@ -62,20 +63,46 @@ out larger than the card can grant is dropped at the next working reading (its w
 | `acquire <request options> --timeout S [--poll S] [--keep-ticket]` | `request` then `wait`; at the timeout it cancels its ticket unless `--keep-ticket` |
 | `renew --id H \| --holder S` | the lease heartbeat; exit 12 when the hold is gone; it also claims a hold granted to you that no wait has claimed yet |
 | `release --id H \| --ticket T \| --holder S` | ends the hold, or cancels the ticket; `--holder` with no entry exits 0 |
-| `status [--id H]` | the reading, holds, queue and what the next command would reclaim, read-only |
+| `attach --id H \| --holder S --pid P…` | records each PID on your hold (start time, a digest of its command line, its namespaces); a hold with a live PID never expires by lease |
+| `detach --id H \| --holder S --pid P…` | removes those PIDs and renews the lease; `--holder` with no hold exits 0 |
+| `extend --id H \| --holder S --est-min M` | moves your expected end to M minutes from now |
+| `run <acquire options> [--detach] -- CMD…` | acquires, starts CMD with its output in the state dir's `runs/`, attaches itself and CMD, and releases on any exit (an `EXIT <code>` line ends the log); `--detach` returns once CMD runs and is attached, printing the hold, the wrapper PID and the log |
+| `run --id H [--detach] -- CMD…` | the same under a hold you already have: it detaches its PIDs at the end and never releases H |
+| `break --id H \| --holder S --operator-approved --reason R` | drops a hold no sweep can (a stale one); refused while any recorded PID is alive or not provably dead |
+| `kill --id H \| --holder S --pid P --operator-approved [--signal TERM\|KILL] [--wait S]` | signals one recorded PID after checking its start time, command-line digest and PID namespace, through a pidfd; waits up to `--wait` and says `gone` or `STILL RUNNING`; never escalates |
+| `status [--id H]` | the reading, holds (each PID alive, dead or unknown, and a run's log and EXIT line), queue, overtime, and what the next command would reclaim, read-only |
 | `config show` | the values in force and their source |
 
-A typical slot, the hold released whatever happens to the job:
+A typical slot is one `run`: it acquires, runs the job, and releases whatever happens to it.
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" run --holder <you> --purpose "<what for>" --mode exclusive --vram <MiB> --est-min <minutes> --timeout 300 -- <command> <args>
+```
+
+Once the command has started, `run` exits with the command's own exit code (a signal as
+128+n), and with `--json` it says `"ran": true`; before that, the codes below apply and
+nothing was started. TERM, INT and HUP sent to `run` go to the command's process group. A
+job that outlives the tool call runs with `--detach`: watch the wrapper PID it prints and
+the `EXIT` line of its log, never only a marker the job writes when it succeeds.
+
+Without `run`, the slot is three steps: start the job only after the first exits 0, then
+attach the job's own process:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" acquire --holder <you> --purpose "<what for>" --mode exclusive --vram <MiB> --est-min <minutes> --timeout 300
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" renew --holder <you>
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" attach --holder <you> --pid <the job's own long-lived PID>
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" release --holder <you>
 ```
 
-Run the job only after the first line exits 0. Renew within each lease (default 10 min); a
-hold with no renewal past its lease plus grace is reclaimed only on proof that its memory is
-gone, and otherwise shown as stale to the operator. Read the queue at any time:
+Attach the job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID),
+never a shell or launcher that exits before the job does: a hold whose PIDs have all exited
+is reclaimed while the job may still run. The job's children and grandchildren are then
+counted against your budget, wherever they sit below it, and the hold lives exactly as long
+as one of its PIDs does; when they have all exited, the next command reclaims it. A hold
+with no PIDs
+lives by its lease: renew within each lease (default 10 min); past its lease plus grace it is
+reclaimed only on proof that its memory is gone, and otherwise shown as stale to the
+operator. Read the queue at any time:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" status
@@ -126,17 +153,38 @@ container) counts every holder's loaded memory as unattributed, so a shared requ
 loaded holder is refused. A caller in a container can still take an exclusive slot, or a
 shared one on a quiet card.
 
-In this version no command attaches a job's PIDs to its hold, so every hold's loaded memory
-is unattributed even on a sighted reading: a shared request beside a loaded holder is
-refused in every mode until attaching lands with a later version.
+On the host itself (a sighted reading), a shared request beside a loaded holder works when
+that holder attached its job's PID (or used `run`): the job's memory then counts against its
+own budget, not as unattributed. A hold with no PIDs attributes nothing, so its job's memory
+counts twice (its budget and the unattributed memory), and a shared request beside it can be
+refused.
 
 Every grant checks the VRAM reading (default an `nvidia-smi` memory query, configurable; never
 utilisation, which reads high on an idle card). A failed reading grants nothing until it
 works, unless the host config turns measurement off, and then every grant says `unmeasured`.
 
+## Processes, overtime and recovery
+
+PIDs are attached as the caller sees them. Run `attach` on the GPU host; a caller inside a
+container there records its own view (the PID's `NSpid` list and namespaces), which a check
+from the host's own PID namespace resolves to the host's PID. A hold is reclaimed on proof
+of death only: every recorded PID gone, reused by another process (its start time differs)
+or exited. A PID that cannot be judged from where the command runs (another namespace,
+`hidepid`) is unknown: it keeps the hold, and `status` says the operator decides.
+
+Past its expected end a hold is shown as overtime in `status`, in every wait's output and on
+`renew`, which still renews; from max(10 min, 25 % of the estimate) over it is breakable.
+Neither ends anything by itself. `extend` moves your own expected end. The order of recovery
+for someone else's hold is in `references/recovery.md`: ask the holder's session, then its
+own stop path, and `kill` or `break` only on the operator's word, passing
+`--operator-approved` only after the operator said yes to that one in this conversation.
+
 ## References
 
 - `references/protocol.md`: the model, the lock and atomic writes, the sweep and what
-  reclaim needs as proof, the grant pass and why it cannot deadlock, readings and the memory
+  reclaim needs as proof, recorded processes across PID namespaces, `run`, `kill` and
+  `break`, the grant pass and why it cannot deadlock, readings and the memory
   no hold accounts for, the soundness of each mode, clocks and defaults.
+- `references/recovery.md`: overtime, stale and unknown holds, what to put to the operator,
+  and the order of recovery.
 - `assets/config.example.json`: the host config's keys, with their defaults.
