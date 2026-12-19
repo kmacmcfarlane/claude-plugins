@@ -19,6 +19,8 @@ ROOT_LINE = "**Plugin root:** `" + VAR + "`"
 RUN = 'python3 "' + VAR + '/skills/gpu-sharing/scripts/gpu_share.py"'
 GUARD = ('R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/'
          'gpu_share.py"')
+# the background form: exec, so the shell's $! is the script itself
+GUARD_EXEC = GUARD.replace("/*) python3", "/*) exec python3")
 
 RULES = [
     "1. Start GPU work only under a grant you hold: exit 0 from `request`, `wait` or "
@@ -90,7 +92,8 @@ def run_problems():
                 out.append(f"{p.name}: a fenced block names {VAR}")
         for line in t.splitlines():
             for m in runs.finditer(line):
-                if m.group(1) != "$R/skills/gpu-sharing/scripts/gpu_share.py" or GUARD not in line:
+                if (m.group(1) != "$R/skills/gpu-sharing/scripts/gpu_share.py"
+                        or (GUARD not in line and GUARD_EXEC not in line)):
                     out.append(f"{p.name}: an unguarded run {line.strip()[:80]!r}")
     return out
 
