@@ -68,6 +68,7 @@ OWNERS = {
     "context-guard": ["context-guard/skills/checkpoint/SKILL.md"],
     "dev-flow": ["dev-flow/skills/dev-cycle/SKILL.md", "dev-flow/skills/librarian-mode/SKILL.md"],
     "operator-interaction": ["operator-interaction/skills/decision-page/SKILL.md"],
+    "gpu-sharing": ["gpu-sharing/skills/gpu-sharing/SKILL.md"],
 }
 
 QB = "skills/librarian-mode/scripts/quota_budget.py"
@@ -76,6 +77,7 @@ UC = "skills/decision-page/scripts/upgrade_cards.js"
 SW = "skills/decision-page/scripts/split_writers.js"
 CL = "skills/claim-md/scripts/claim_check.py"
 IH = "skills/install-statusline-hub/scripts/install_hub.py"
+GS = "skills/gpu-sharing/scripts/gpu_share.py"
 # The librarian's record check: its placeholder, the guard's message, where it points in
 # the install, and the old unquoted line with the placeholder filled with a relative dir.
 DP_PH = "<decision-page skill dir>"
@@ -113,6 +115,7 @@ SITES = [
     site("operator-interaction/skills/decision-page/SKILL.md", "node", UC, 1, kind="var"),
     site("operator-interaction/skills/decision-page/SKILL.md", "node", CC, 2, kind="var"),
     site("ownership/skills/claim-md/SKILL.md", "python3", CL, 4, kind="var"),
+    site("gpu-sharing/skills/gpu-sharing/SKILL.md", "python3", GS, 5, kind="var"),
 ]
 # Prose that names the quota sense points at budget.md § Running it: (file, pointers).
 POINTERS = {

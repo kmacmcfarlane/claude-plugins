@@ -1,0 +1,316 @@
+"""Every check is proved by a mutant: a deliberate break that the named test must catch.
+
+Each entry is a file (relative to the plugin), one or more exact (old, new) replacements
+whose old string occurs exactly once (so the table cannot go stale silently), and the test
+that must then fail. The whole plugin is copied to a temp dir, the mutant applied there,
+and the named test run in the copy, bounded in time. A mutant whose test still passes, or
+that only breaks the import, fails here. Strings that the text scans forbid are built from
+parts.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helpers import PLUGIN  # noqa: E402
+
+PY = "skills/gpu-sharing/scripts/gpu_share.py"
+MD = "skills/gpu-sharing/SKILL.md"
+PROTO = "skills/gpu-sharing/references/protocol.md"
+VAR = "${CLAUDE_PLUGIN_ROOT}"
+RUN = 'python3 "' + VAR + '/skills/gpu-sharing/scripts/gpu_share.py"'
+CLOCKS = "## Clocks\n"
+
+
+def plant(line):
+    """Put a line in protocol.md, before its Clocks section."""
+    return PROTO, (CLOCKS, line + "\n\n" + CLOCKS)
+
+
+def fence(line):
+    return plant("```\n" + line + "\n```")
+
+
+M = []
+
+
+def mutant(name, test, file, *pairs):
+    M.append((name, file, list(pairs), test))
+
+
+E = "test_engine."
+C = "test_concurrency."
+T = "test_text."
+
+# --- the lock, the write, signals
+mutant("no flock", C + "Race.test_exclusive_race", PY,
+       ("fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)", "None"))
+mutant("in-place write", E + "Atomic.test_failed_save_leaves_state", PY,
+       ('tmp = path + ".tmp"', "tmp = path"))
+mutant("no signal mask", E + "Atomic.test_signals_masked_in_locked_section", PY,
+       ("old = signal.pthread_sigmask(signal.SIG_BLOCK, MASKED)",
+        "old = signal.pthread_sigmask(signal.SIG_BLOCK, [])"))
+mutant("no signal handler", C + "Signals.test_signal_latency_while_sleeping", PY,
+       ("old = {s: signal.signal(s, _on_signal) for s in MASKED}", "old = {}"))
+mutant("flag not checked while sleeping", C + "Signals.test_signal_latency_while_sleeping", PY,
+       ("while nap > 0 and not _SIGNALS:", "while nap > 0:"))
+mutant("signal keeps the ticket", C + "Signals.test_signal_inside_locked_section", PY,
+       ('            st["tickets"].remove(t)\n            return f"ticket {tid} cancelled"',
+        '            pass\n            return f"ticket {tid} cancelled"'))
+mutant("format guard removed", E + "Atomic.test_format_guard", PY,
+       ('if st["format"] > FORMAT:', "if False:"))
+mutant("network fs allowed", E + "Init.test_network_fs_refused", PY,
+       ("if typ and typ.startswith(NETWORK_FS):", "if False:"))
+mutant("commands make the dir", E + "Init.test_missing_dir_refused_creates_nothing", PY,
+       ("    if missing:\n", "    if missing and not os.makedirs(d, exist_ok=True):\n"))
+# --- leases, clocks, sweep
+mutant("no grace", E + "Lease.test_stale_lease_reclaimed_after_lease_plus_grace", PY,
+       ('+ h["lease_s"] + cfg["grace_s"]:', '+ h["lease_s"]:'))
+mutant("expiry on the wall clock", E + "Lease.test_wall_clock_step_does_not_expire", PY,
+       ('if now["bt"] < h["renewed_bt"] + h["lease_s"] + cfg["grace_s"]:',
+        'if now["wall"] < h["renewed_wall"] + h["lease_s"] + cfg["grace_s"]:'))
+mutant("boot change ignored", E + "Lease.test_boot_change_drops_all", PY,
+       ('if st.get("boot_id") != boot:', "if False:"))
+mutant("unclaimed grants kept", E + "Timeouts.test_unclaimed_grant_dropped", PY,
+       ('if not h["claimed"] and now["bt"] - h["granted_bt"] > h["ttl_s"]:', "if False:"))
+mutant("stored TTL ignored", E + "Timeouts.test_ticket_ttl_is_per_ticket", PY,
+       ('if now["bt"] - t["polled_bt"] > t["ttl_s"]:',
+        'if now["bt"] - t["polled_bt"] > cfg["ticket_ttl_s"]:'))
+mutant("blind co-holder rule removed", E + "Sweep3.test_blind_coholder_keeps_it_stale", PY,
+       ('return not before and reading["used"] <= floor + slack',
+        'return reading["used"] <= floor + slack'))
+mutant("holds granted after the reading counted",
+       E + "Sweep3.test_blind_hold_granted_after_reading_left_out", PY,
+       ('before = [o for o in others if o["granted_bt"] < reading["bt"]]', "before = others"))
+# --- the queue and its waits
+mutant("head passed", E + "Order.test_exclusive_blocks_later_shared", PY,
+       ("break  # strict head-of-line", "continue  # strict head-of-line"))
+mutant("no reserve", E + "FitsBeside.test_fits_beside", PY,
+       ('return reading["total"] - cfg["reserve_mib"]', 'return reading["total"]'))
+mutant("vram above the cap queued", E + "FitsBeside.test_vram_above_cap_refused", PY,
+       ('if reading["ok"] and reading["total"] is not None and args.vram > cap_of(reading, cfg):',
+        "if False:"))
+mutant("holding holder may request", E + "OneEntry.test_holder_with_hold_refused", PY,
+       ('h = find(st["holds"], "holder", holder)', "h = None"))
+mutant("ticketed holder may request", E + "OneEntry.test_holder_with_ticket_refused", PY,
+       ('t = find(st["tickets"], "holder", holder)', "t = None"))
+mutant("grant pass skips no holder", E + "OneEntry.test_grant_pass_skips_holder_with_hold", PY,
+       ('if t["holder"] in {h["holder"] for h in st["holds"]}:', "if False:"))
+mutant("holder lookup removed", E + "Holder.test_release_and_renew_by_holder", PY,
+       ('if x["holder"] == holder:', "if False:"))
+mutant("timeout never checked", E + "Timeouts.test_wait_timeout_exits_3_naming_holder", PY,
+       ('if now["bt"] >= deadline:', "if False:"))
+mutant("max-wait never checked", E + "Timeouts.test_max_wait_exits_4_ticket_gone", PY,
+       ('if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:', "if False:"))
+mutant("acquire keeps its ticket", E + "Timeouts.test_acquire_timeout_cancels_its_ticket", PY,
+       ("cancel=not args.keep_ticket", "cancel=False"))
+mutant("immediate grant unclaimed", E + "Timeouts.test_immediate_grant_is_claimed", PY,
+       ('granted["claimed"] = True', "pass"))
+mutant("wait does not claim", E + "Timeouts.test_wait_claims_grant_and_is_idempotent", PY,
+       ('h["claimed"] = True', "pass"))
+# --- readings and the memory no hold accounts for
+mutant("no ancestry", E + "Accounting.test_pilot_sighted_by_ancestry", PY,
+       ("for _ in range(ANCESTRY_STEPS):", "for _ in range(1):"))
+mutant("start time not compared", E + "Accounting.test_ancestor_start_time_must_match", PY,
+       ('keys[(rec.get("pid"), rec.get("start_ticks"))] = h["id"]',
+        'keys[(rec.get("pid"), start_ticks(rec.get("pid")))] = h["id"]'))
+mutant("blind U less budgets", E + "Accounting.test_blind_loaded_holder_refuses_shared", PY,
+       ('return max(0, reading["used"] - floor), [], 0',
+        'return max(0, reading["used"] - floor - sum(h["vram_mib"] for h in holds)), [], 0'))
+mutant("empty list sighted", E + "Accounting.test_empty_readable_list_is_blind", PY,
+       ('\n                    and listed >= used - floor - slack_card(r["total"]))', ")"))
+mutant("sighted in any namespace", E + "Accounting.test_sighted_needs_initial_namespace", PY,
+       ("own_pidns() == INIT_PIDNS and apps", "apps"))
+mutant("no measured guard", E + "Accounting.test_measured_guard", PY,
+       ('if reading["measured"] and above + passed + t["vram_mib"] > cap:',
+        "if False:"))
+mutant("failed reading grants", E + "Readings.test_failed_reading_grants_nothing", PY,
+       ('if rc != 0:\n            raise ValueError(f"exit {rc}")',
+        'if False:\n            raise ValueError(f"exit {rc}")'))
+mutant("reserve below floor allowed", E + "Readings.test_reserve_below_floor_refused", PY,
+       ('if cfg["reserve_mib"] < cfg["idle_floor_mib"]:', "if False:"))
+mutant("measure false reclaims", E + "Sweep3.test_measure_false_keeps_it_stale", PY,
+       ('if not reading["measured"] or not reading["ok"]:\n        return False',
+        'if not reading["measured"] or not reading["ok"]:\n        return True'))
+mutant("a claimed hold released on a signal", C + "Signals.test_signal_on_a_claimed_hold_keeps_it",
+       PY, ("return on_signal(d, cfg, tid, ours=extra)", "return on_signal(d, cfg, tid, ours=True)"))
+mutant("signal in the granting wait ignored", C + "Signals.test_signal_during_the_granting_wait",
+       PY, ("            if _SIGNALS:\n                return on_signal(d, cfg, tid, ours=extra)",
+            "            if False:\n                return on_signal(d, cfg, tid, ours=extra)"))
+mutant("signal in an immediate grant ignored",
+       C + "Signals.test_signal_during_an_immediate_grant", PY,
+       ('            if _SIGNALS:\n                return on_signal(d, cfg, x["id"], ours=True)',
+        '            if False:\n                return on_signal(d, cfg, x["id"], ours=True)'))
+mutant("timeout before grant", E + "Timeouts.test_wait_claims_grant_and_is_idempotent", PY,
+       ('            ctx.grant()\n            h = find(st["holds"], "id", tid)',
+        '            if now["bt"] >= deadline:\n'
+        '                return "timeout", find(st["holds"], "id", tid), '
+        '{"head": [], "lines": [], "why": None}\n'
+        '            ctx.grant()\n            h = find(st["holds"], "id", tid)'))
+mutant("sleep past the ticket's TTL", E + "Timeouts.test_poll_longer_than_ttl_keeps_the_ticket",
+       PY, ('min(poll_s, nap_cap(extra["ttl_s"]), left)', "min(poll_s, left)"))
+mutant("unlisted memory not counted", E + "Accounting.test_unlisted_memory_counted", PY,
+       ('unlisted = max(0, reading["used"] - floor - sum(m for _, m in apps))', "unlisted = 0"))
+mutant("old reading grants after a release",
+       E + "Freed.test_reading_older_than_release_grants_nothing", PY,
+       ('if reading["measured"] and reading["bt"] < st.get("freed_bt", float("-inf")):',
+        "if False:"))
+mutant("release time not recorded", E + "Freed.test_release_records_when", PY,
+       ('self.st["freed_bt"] = max(self.st.get("freed_bt", 0), self.now["bt"])', "pass"))
+mutant("lease and max-wait unchecked", E + "Timeouts.test_lease_and_max_wait_validated", PY,
+       ('bounded("--max-wait", max_wait, 0, WEEK_MIN, lo_open=True)',
+        'bounded("--max-wait", max_wait, -1, WEEK_MIN)'),
+       ('bounded("--lease", args.lease, 1, DAY_S)', 'bounded("--lease", args.lease, -1, DAY_S)'))
+mutant("save error escapes", E + "Atomic.test_failed_save_leaves_state", PY,
+       ("        if isinstance(e, OSError):\n", "        if False:\n"))
+mutant("init error escapes", E + "Atomic.test_init_failure_is_8", PY,
+       ('    except OSError as e:\n        raise Fail(8, f"init failed',
+        '    except ImportError as e:\n        raise Fail(8, f"init failed'))
+mutant("acquire --json drops the warning", E + "Timeouts.test_acquire_json_carries_the_warning",
+       PY, ('            data = dict(data, warning=extra["warning"])\n', ""))
+mutant("freed_bt kept across a reboot", E + "Lease.test_boot_change_forgets_the_last_release",
+       PY, ('st.pop("freed_bt", None)  # boot-time', 'pass  # boot-time'))
+mutant("boot id error escapes", E + "Lease.test_unreadable_boot_id_is_8", PY,
+       ("    except OSError as e:\n        raise Fail(8, f\"the host's boot id",
+        "    except ImportError as e:\n        raise Fail(8, f\"the host's boot id"))
+mutant("no upper bounds", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
+       ("and lo <= v <= hi", "and lo <= v"))
+mutant("no week cap on --est-min", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
+       ('bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)',
+        'bounded("--est-min", args.est_min, 0, float("inf"), lo_open=True)'))
+mutant("short ttl allowed", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
+       ('bounded("--ttl", ttl, TTL_MIN_S, TTL_MAX_S)', 'bounded("--ttl", ttl, 0, TTL_MAX_S)'))
+mutant("acquire checks its wait late", E + "Timeouts.test_non_finite_and_huge_values_refused",
+       PY, ('    check_wait(args.timeout, poll_of(args, cfg))\n    with signal_flags():',
+            "    with signal_flags():"))
+mutant("a bad stored value breaks the view", E + "Timeouts.test_corrupt_stored_value_blocks_no_one",
+       PY, ("    except (TypeError, ValueError, OverflowError, OSError):\n        return \"an unknown",
+            "    except ZeroDivisionError:\n        return \"an unknown"))
+mutant("signal in a granting request ignored",
+       C + "Signals.test_signal_during_a_granting_request", PY,
+       ("        if _SIGNALS:  # the caller never saw", "        if False:  # the caller never saw"))
+mutant("no repo read as a repo", T + "Generic.test_outside_a_repo_is_not_a_repo",
+       "skills/gpu-sharing/scripts/tests/test_text.py",
+       ("    if gd.returncode != 0:\n        return False, None",
+        "    if gd.returncode != 0:\n        return True, None"))
+mutant("lease unbounded above", E + "Timeouts.test_every_cli_number_bounded", PY,
+       ('bounded("--lease", args.lease, 1, DAY_S)', 'bounded("--lease", args.lease, 1, 1e999)'))
+mutant("priority unbounded", E + "Timeouts.test_every_cli_number_bounded", PY,
+       ('    bounded("--priority", args.priority, -PRIORITY_MAX, PRIORITY_MAX)\n', ""))
+mutant("poll 0 falls back", E + "Timeouts.test_every_cli_number_bounded", PY,
+       ('return cfg["poll_s"] if args.poll is None else args.poll', 'return args.poll or cfg["poll_s"]'))
+mutant("config keys unbounded", E + "Timeouts.test_every_config_key_bounded", PY,
+       ('        if not number(v, lo, hi) or (whole and not isinstance(v, int)):',
+        '        if False:'))
+mutant("grace unbounded", E + "Timeouts.test_every_config_key_bounded", PY,
+       ('"grace_s": (0, DAY_S, True),', '"grace_s": (0, 1e999, True),'))
+mutant("over-cap ticket blocks the queue", E + "Readings.test_over_cap_ticket_dropped_not_blocking",
+       PY, ('        if t["vram_mib"] > cap_of(reading, cfg):', '        if False:'))
+mutant("implausible reading accepted", E + "Readings.test_implausible_reading_refused", PY,
+       ("        if used < 0 or not 0 < total <= MAX_MIB:", "        if False:"))
+mutant("measured guard counts the floor twice", E + "Accounting.test_exact_cap_fits_an_idle_card",
+       PY, ('if reading["measured"] and above + passed', 'if reading["measured"] and reading["used"] + passed'))
+mutant("state shape unchecked", E + "Atomic.test_state_shape_checked", PY,
+       ("    bad = shape_problem(st)\n", "    bad = None\n"))
+mutant("deep state JSON escapes", E + "Atomic.test_deep_json_is_8", PY,
+       ("    except (OSError, ValueError, RecursionError) as e:\n        raise Fail(8, f\"the state file",
+        "    except (OSError, ValueError) as e:\n        raise Fail(8, f\"the state file"))
+mutant("deep config JSON escapes", E + "Atomic.test_deep_json_is_8", PY,
+       ("        except (OSError, ValueError, RecursionError) as e:\n            raise Fail(8, f\"config",
+        "        except (OSError, ValueError) as e:\n            raise Fail(8, f\"config"))
+mutant("half-made init left behind", E + "Atomic.test_failed_init_can_be_redone", PY,
+       ("        for f in made + [os.path.join(d, STATE)]:", "        for f in []:"))
+mutant("total at or below the reserve allowed", E + "Readings.test_total_not_above_reserve", PY,
+       ('    if cfg["total_mib"] is not None and cfg["total_mib"] <= cfg["reserve_mib"]:',
+        "    if False:"))
+mutant("reading with no room above the reserve", E + "Readings.test_total_not_above_reserve", PY,
+       ('        if (cfg["total_mib"] or total) <= cfg["reserve_mib"]:', "        if False:"))
+mutant("a wedged reading hangs", C + "WedgedReading.test_wedged_reading_is_bounded", PY,
+       ("            out, _ = p.communicate(timeout=timeout)", "            out, _ = p.communicate()"))
+# --- text
+mutant("rule 5 cut", T + "Text.test_rules_present", MD,
+       ("5. Kills and breaks of someone else's hold are the operator's decision; ", "5. "))
+mutant("exit row changed", T + "Text.test_exit_table_parity", MD,
+       ("| 7 | refused by a rule |", "| 7 | refused |"))
+mutant("kill tool in a fenced command", T + "Text.test_process_safety",
+       *fence("p" + "kill -f job"))
+mutant("a load query in the script", T + "Text.test_process_safety", PY,
+       ("MASKED = (", 'QUERY = "--query-gpu=' + "utiliz" + 'ation"\nMASKED = ('))
+mutant("relative script run", T + "Text.test_runs_by_plugin_root", MD,
+       (RUN + " init", "python3 scripts/gpu_share.py init"))
+mutant("plugin root in a reference", T + "Text.test_runs_by_plugin_root",
+       *fence(RUN + " status"))
+mutant("plugin root line cut", T + "Text.test_plugin_root_line", MD,
+       ("**Plugin root:** `" + VAR + "`. Loading", "Loading"))
+mutant("extra frontmatter key", T + "Text.test_frontmatter", MD,
+       ("name: gpu-sharing\n", "name: gpu-sharing\nversion: 1\n"))
+mutant("asset not linked", T + "Text.test_every_file_linked", MD,
+       ("`assets/config.example.json` shows every key", "an example shows every key"),
+       ("- `assets/config.example.json`: the host", "- the example: the host"))
+for what, line in (("an IP address", ".".join(["10", "20", "30", "40"])),
+                   ("a home path", "/" + "home/someone/x"),
+                   ("a user-at-host form", "someone" + "@" + "gpu-box"),
+                   ("a LAN host name", "gpu-box." + "lan"),
+                   ("a big card in GiB", "64 " + "GiB"),
+                   ("a big card in config", '"total_mib": ' + "65536")):
+    mutant("planted " + what, T + "Generic.test_generic_scan", *plant(line))
+
+
+def apply(root, file, pairs):
+    p = root / file
+    t = p.read_text(encoding="utf-8")
+    for old, new in pairs:
+        t = t.replace(old, new, 1)
+    p.write_text(t, encoding="utf-8")
+
+
+def run_mutant(m, base):
+    name, file, pairs, test = m
+    root = Path(tempfile.mkdtemp(prefix="gs-mut-", dir=base)) / "gpu-sharing"
+    shutil.copytree(PLUGIN, root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    apply(root, file, pairs)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("GPU_SHARE_SCRIPT", "PYTHONPATH") and not k.startswith("GS_")}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        p = subprocess.run([sys.executable, "-m", "unittest", test],
+                           cwd=root / "skills/gpu-sharing/scripts/tests", env=env,
+                           capture_output=True, text=True, timeout=60)
+        return name, p.returncode, p.stderr
+    except subprocess.TimeoutExpired:
+        return name, "timeout", ""
+
+
+class Anchors(unittest.TestCase):
+    def test_each_old_string_occurs_once(self):
+        for name, file, pairs, test in M:
+            t = (PLUGIN / file).read_text(encoding="utf-8")
+            for old, _ in pairs:
+                with self.subTest(mutant=name):
+                    self.assertEqual(t.count(old), 1, old)
+
+
+class Mutants(unittest.TestCase):
+    def test_every_mutant_is_caught(self):
+        base = tempfile.mkdtemp(prefix="gs-mutants-")
+        self.addCleanup(shutil.rmtree, base, True)
+        jobs = max(1, int(os.environ.get("GS_MUTANT_JOBS", "6")))
+        with ThreadPoolExecutor(jobs) as pool:
+            results = list(pool.map(lambda m: run_mutant(m, base), M))
+        for name, code, err in results:
+            with self.subTest(mutant=name):
+                self.assertNotEqual(code, 0, f"mutant survived: {name}")
+                for broken in ("SyntaxError", "ImportError", "ModuleNotFoundError",
+                               "NameError"):
+                    self.assertNotIn(broken, err, f"mutant {name} broke the import, not the check")
+                if code != "timeout":
+                    self.assertIn("Ran 1 test", err, f"mutant {name}: its test did not run")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,10 @@
+{
+  "name": "gpu-sharing",
+  "description": "Share one GPU host between agent sessions: a leased lock, a queue, shared and exclusive slots (external, soft: nvidia-smi; external, optional: ssh).",
+  "author": {
+    "name": "Kyle McFarlane"
+  },
+  "homepage": "https://github.com/kmacmcfarlane/claude-plugins",
+  "repository": "https://github.com/kmacmcfarlane/claude-plugins",
+  "license": "GPL-3.0-only"
+}

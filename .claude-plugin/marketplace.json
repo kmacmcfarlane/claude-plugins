@@ -69,6 +69,11 @@
       "name": "ralph",
       "source": "./plugins/ralph",
       "description": "Unattended agent loops over a backlog, with backlog.yaml as the default work source (external, required: claude-sandbox; soft: sandbox; work-items)."
+    },
+    {
+      "name": "gpu-sharing",
+      "source": "./plugins/gpu-sharing",
+      "description": "Share one GPU host between agent sessions: a leased lock, a queue, shared and exclusive slots (external, soft: nvidia-smi; external, optional: ssh)."
     }
   ]
 }
