@@ -11,10 +11,14 @@ One state dir per GPU device, on a local filesystem of the GPU host, made once b
 |---|---|
 | `lock` | the flock target; created by `init`, never deleted, replaced or created again |
 | `state.json` | `format`, `boot_id`, `instance`, the holds and the tickets; replaced only by a temp file, fsync and rename, under the lock |
-| `config.json` | optional, the operator's: the host's values (`assets/config.example.json`) |
+| `config.json` | optional, the operator's: the host's values (`assets/config.example.json`); a regular file, owner-only |
 | `runs/` | made by the first `run`: one log per run, `<hold>.<wrapper PID>.log`, the command's output between a `START` line and an `EXIT <code>` line |
 
-The dir is `0700` and must belong to the user running the script. Every command other than
+The dir is `0700` and must belong to the user running the script, and neither it nor
+`config.json` may be group- or world-writable: the config names the commands the script
+runs (the reading commands, the probes), so a dir or config that others can write is
+refused whole (exit 8; `inspect` says `unknown` and runs nothing from it), judged on the
+descriptor actually opened. Every command other than
 `init` and `inspect` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
 resolved absolute path; it never creates them, so two sessions cannot end up on two locks.
 An `init` that fails part-way removes what it made, so it can be run again. A state file that
@@ -95,8 +99,8 @@ Tickets in order of priority (higher first), then arrival. Walk from the head an
 the first ticket that cannot be granted: nothing passes the head, so nothing starves within
 a priority.
 
-- an *exclusive* ticket needs no hold at all, and a *clean* one (`--clean`) also a reading
-  at the idle floor: `used ≤ idle_floor`;
+- an *exclusive* ticket needs no hold at all, and a *clean* one (`--clean`) also a card that
+  passes `inspect`'s idle test (§ Clean slots);
 - a *shared* ticket needs no exclusive hold;
 - both need the accounting: `Σ(holds' vram) + U + vram_T ≤ total − reserve`, and the
   measured guard: `max(0, used − idle_floor) + Σ(this pass's grants) + vram_T ≤ total −
@@ -173,11 +177,18 @@ no leak state in any mode: each reading's `U` counts whatever is on the card now
 ## Clean slots
 
 `--clean` is a clean-measurement exclusive slot (it needs `--mode exclusive`): besides
-having no hold beside it, it is granted only on a reading with `used ≤ idle_floor`, so a
-measurement starts on an empty card. Above the floor it waits at the head of the queue like
-any exclusive ticket, bounded by its `--max-wait`. With `measure: false` there is no reading
-to show the floor, and `request` refuses it (exit 7). The hold carries `clean: true`, which
-`status` shows.
+having no hold beside it, it is granted only on a card that passes the idle test `inspect`
+uses, one function for both: `used ≤ idle_floor + slack_card` and, on a sighted reading, no
+listed app above 256 MiB. While a hold remains it waits at the head like any exclusive
+ticket. With no hold left, a card that still fails the idle test holds memory nothing in the
+protocol will free, so the clean ticket is ended at once (exit 7, "the card is not idle with
+no holds: free the resident app (see inspect)", event `dropped`, the reason kept in the
+state's `ended` list for its waiter) rather than holding the queue for its whole
+`--max-wait`; only within 60 s of the last hold's end does it wait instead, while that
+hold's memory may still be leaving. With `measure: false` there is no reading, and `request`
+refuses it (exit 7). The hold carries `clean: true`, which `status` shows. The state is
+written as format 2, so an older script refuses it (exit 9) instead of granting a clean
+ticket as a plain one.
 
 ## Release verification
 
@@ -192,7 +203,8 @@ then:
   `slack_H = max(256 MiB, 5 % of H's vram)`;
 - **sighted otherwise** (H rendered through an app server, or its job ran outside its
   attached PIDs): freed when a sighted reading's `U ≤ u_at_grant + slack_H`, `u_at_grant`
-  being H's `U` at its grant on a sighted reading; with none, the blind rule;
+  being H's `U` at its grant on a sighted reading, plus the vram of holds granted after
+  the release (they may load before attaching their PIDs); with none, the blind rule;
 - **blind:** `expected = min(vram_H, max(0, used_before − Σ(other holds' vram) −
   idle_floor))`; freed when `used_now ≤ used_before − 0.9·expected + Σ(vram of holds granted
   after the release)`, so a hold granted while the poll runs does not turn a real drop into
@@ -220,7 +232,7 @@ runs before `init` and says there is no state), and exits 0 whatever the verdict
 should branch on idleness, since only a grant lets GPU work start.
 
 **Verdicts.** An app *holds memory* above 256 MiB; `slack_card = max(256 MiB, 5 % of
-total)`.
+total)`. The idle test is the one a clean slot is granted on.
 
 - **`idle`:** `used ≤ idle_floor + slack_card` and, on a sighted reading, no listed app
   above 256 MiB. Blind, the same memory test, with the evidence "memory only; processes not
@@ -238,12 +250,15 @@ total)`.
 timeout_s}`: `cmd` an argv list whose first word is an absolute path, run with no shell,
 stdin from `/dev/null`, in its own session, killed with its group at `timeout_s` (default
 5, at most 60); exit 0 is `idle`, 1 `busy`, anything else, a timeout or a failed start
-`unknown`. Its first output line (capped, control characters stripped) is shown; at most
-4096 bytes of output are kept. A probe covers an app only through its `pid_file`: the PID it
-holds and every app below it. A probe with no `pid_file`, or one that cannot be read, covers
-nothing and is shown as evidence only. Probes run only when `config.json` belongs to the
-user and is neither group- nor world-writable, judged on the file as it is read; otherwise
-they are skipped and `inspect` says why. `--no-probe` runs none. The contract and an example
+`unknown`. All the probes of one `inspect` share 60 s: past it, the rest are not run and
+are `unknown`. A probe's program (`cmd[0]`) must be a regular file owned by the user or root
+and writable by neither group nor others, or it is refused, not run, and `unknown`. Its
+first output line (capped, control characters stripped) is shown; at most 4096 bytes of
+output are kept. A probe covers an app only through its `pid_file`: the PID it holds and
+every app below it, and only when the file is no older than that process (an older file is
+stale and vouches for nothing). A probe with no `pid_file`, or one that cannot be read,
+covers nothing and is shown as evidence only. Probes come only from an owner-only
+`config.json` (§ The state dir). `--no-probe` runs none. The contract and an example
 are in `integration.md` § Probes.
 
 Utilisation is not read, not shown and not evidence: an idle card has been seen reading full

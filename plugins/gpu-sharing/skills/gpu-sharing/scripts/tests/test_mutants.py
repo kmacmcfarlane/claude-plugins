@@ -364,8 +364,29 @@ mutant("fork under the lock", R + "Detach.test_others_never_wait_on_a_detached_j
 # --- clean slots and release verification (F3)
 MS = "test_measure."
 IN = "test_inspect."
-mutant("clean floor removed", MS + "Clean.test_clean_waits_above_the_idle_floor", PY,
-       ('if t.get("clean") and not (reading["measured"]', 'if False and not (reading["measured"]'))
+mutant("clean ignores the idle test",
+       MS + "Clean.test_clean_waits_while_a_released_holds_memory_settles", PY,
+       ('            if not idle:\n                return f"clean: waits',
+        '            if False:\n                return f"clean: waits'))
+mutant("clean on its own idle test", MS + "Clean.test_clean_granted_on_a_card_inspect_calls_idle",
+       PY, ("            idle, why = idle_card(reading, cfg)",
+            '            idle, why = reading["used"] <= cfg["idle_floor_mib"], "strict"'))
+mutant("a stuck clean head kept", MS + "Clean.test_clean_head_that_cannot_clear_ends_and_frees_the_queue",
+       PY, ("        if clean_stuck(t, st, reading, cfg):", "        if False:"))
+mutant("a stuck clean request kept", MS + "Clean.test_clean_request_on_a_non_idle_card_ends_at_once",
+       PY, ("        if clean_stuck(t, st, reading, cfg):", "        if False:"))
+mutant("clean ended with no settle time",
+       MS + "Clean.test_clean_waits_while_a_released_holds_memory_settles", PY,
+       ('            and reading["bt"] >= st.get("freed_bt", float("-inf")) + CLEAN_SETTLE_S\n',
+        ""))
+mutant("an ended clean waiter told unknown",
+       MS + "Clean.test_clean_head_that_cannot_clear_ends_and_frees_the_queue", PY,
+       ("            if t is None and ended_why(st, tid):", "            if False:"))
+mutant("state kept at its old format", MS + "Format.test_state_is_written_as_this_format", PY,
+       ('    st["format"] = FORMAT  # written back', '    pass  # written back'))
+mutant("unaccounted test ignores grants since",
+       MS + "Verify.test_unaccounted_test_allows_for_grants_since", PY,
+       ("        return U <= arg + slack + new,", "        return U <= arg + slack,"))
 mutant("clean on a shared slot", MS + "Clean.test_clean_needs_exclusive", PY,
        ('        if args.mode != "exclusive":\n            raise Fail(2, "--clean',
         '        if False:\n            raise Fail(2, "--clean'))
@@ -395,7 +416,7 @@ mutant("verify_timeout_s unbounded", MS + "Verify.test_verify_timeout_bounded_be
        PY, ('    "verify_timeout_s": (0, VERIFY_MAX_S, False),\n', ""))
 # --- inspect (F3)
 mutant("inspect: no slack in the memory test", IN + "Inspect.test_idle_within_the_slack", PY,
-       ("    quiet = used <= floor + slack", "    quiet = used <= floor"))
+       ("    if used > floor + slack:", "    if used > floor:"))
 mutant("inspect: attribution by the attached PID only",
        IN + "Inspect.test_grandchild_of_a_hold_is_its_and_busy", PY,
        ("for _ in range(ANCESTRY_STEPS):", "for _ in range(1):"))
@@ -408,15 +429,31 @@ mutant("inspect: a probe without pid_file covers every app",
         'if p["pid"] is None or p["pid"] in a["chain"]]'))
 mutant("inspect: blind memory ignored",
        IN + "Inspect.test_blind_high_memory_is_busy_and_says_what_it_cannot_see", PY,
-       ('        if quiet:\n            return "idle", [f"{used} MiB used, within the idle floor '
+       ('        if idle:\n            return "idle", [f"{used} MiB used, within the idle floor '
         '{floor} + slack {slack} "\n                            "MiB: memory only',
         '        if True:\n            return "idle", [f"{used} MiB used, within the idle floor '
         '{floor} + slack {slack} "\n                            "MiB: memory only'))
 mutant("inspect: a failed reading judged idle", IN + "Inspect.test_failed_reading_is_unknown", PY,
        ('        return "unknown", [reading["error"]]', '        return "idle", [reading["error"]]'))
-mutant("inspect: config permissions unchecked",
-       IN + "Inspect.test_group_writable_config_skips_probes", PY,
-       ("    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):", "    if False:"))
+mutant("config permissions unchecked",
+       IN + "Inspect.test_writable_config_refused_and_nothing_run_from_it", PY,
+       ('    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n        return f"{what} is group',
+        '    if False:\n        return f"{what} is group'))
+mutant("an untrusted config still loaded",
+       IN + "Inspect.test_writable_config_refused_and_nothing_run_from_it", PY,
+       ('                if bad:\n                    raise Fail(8, f"config refused: {bad}',
+        '                if False:\n                    raise Fail(8, f"config refused: {bad}'))
+mutant("state dir mode unchecked", IN + "Inspect.test_writable_state_dir_refused", PY,
+       ('    return bad and bad + ("; refused: chmod 700 it"',
+        '    return None and bad + ("; refused: chmod 700 it"'))
+mutant("a probe program others can write runs",
+       IN + "Inspect.test_probe_program_others_can_write_is_refused", PY,
+       ('    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n        return f"{path} is group',
+        '    if False:\n        return f"{path} is group'))
+mutant("a stale pid_file vouches", IN + "Inspect.test_stale_pid_file_vouches_for_nothing", PY,
+       ("    if info.st_mtime < began - 1:", "    if False:"))
+mutant("no total probe budget", IN + "Inspect.test_probes_share_one_time_budget", PY,
+       ("        elif left <= 0:", "        elif False:"))
 mutant("inspect takes the lock", IN + "Inspect.test_read_only_and_lock_free", PY,
        ("        return _inspect(args)",
         "        with locked(resolve_dir(args.dir)):\n            return _inspect(args)"))

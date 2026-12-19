@@ -38,7 +38,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" init
 
 The state dir is `--dir`, else `GPU_SHARING_DIR`, else
 `${XDG_STATE_HOME:-$HOME/.local/state}/gpu-sharing`, on a local filesystem of the GPU host
-(a network mount is refused). An optional `config.json` there sets the host's values;
+(a network mount is refused). The dir and its `config.json` must be the user's own and
+writable by no one else (`chmod 600 config.json` under a 002 umask), or every command
+refuses them. An optional `config.json` there sets the host's values;
 `assets/config.example.json` shows every key with its default. `config show` prints the
 values in force and where each came from. `status` prints the state dir and its instance
 id first, so sessions can check they share one protocol.
@@ -59,7 +61,7 @@ reading (its wait exits 5), so it never holds the queue.
 | Command | Does |
 |---|---|
 | `init` | makes the state dir, its lock file and an empty state, once |
-| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S] [--clean]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id; `--clean` (with `--mode exclusive`) is a clean-measurement slot, granted only while the card reads at its idle floor |
+| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S] [--clean]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id; `--clean` (with `--mode exclusive`) is a clean-measurement slot, granted only on a card `inspect` would call idle, and ended (exit 7) when no hold is left and the card still is not |
 | `wait --ticket T --timeout S [--poll S] [--ttl S]` | polls until the ticket is granted (exit 0), the timeout passes (exit 3, ticket kept) or `--max-wait` does (exit 4, ticket cancelled); asking again about a hold already granted to T exits 0 |
 | `acquire <request options> --timeout S [--poll S] [--keep-ticket]` | `request` then `wait`; at the timeout it cancels its ticket unless `--keep-ticket` |
 | `renew --id H \| --holder S` | the lease heartbeat; exit 12 when the hold is gone; it also claims a hold granted to you that no wait has claimed yet |
@@ -159,8 +161,10 @@ memory no hold accounts for, so free it at the app level. `run` ends its hold wi
 check, since its exit code is the command's.
 
 `--clean` asks for an exclusive slot in which the card starts empty, for a measurement
-another job's memory would spoil: it is granted only while the reading shows the card at
-its idle floor, and waits in the queue otherwise.
+another job's memory would spoil: it is granted only on a card that passes `inspect`'s idle
+test, and waits behind holds. When no hold is left and the card still is not idle (a
+resident app no hold owns), it ends at once with exit 7 rather than block the queue: free
+the resident app, then ask again.
 
 `inspect` tells you what is on the card and whether it is idle; it is information, never a
 grant — start GPU work only under a grant.

@@ -20,15 +20,20 @@ report: no grant, sweep or release reads its result.
   start is `unknown`, never idle.
 - Its first output line is shown as evidence: say what it saw, in a few words.
 - It answers within `timeout_s` (default 5 s, at most 60): past it, it is killed with its
-  process group. It reads nothing from stdin.
+  process group. All of one `inspect`'s probes share 60 s. It reads nothing from stdin.
 - `pid_file` names the file holding the app's own PID, as the GPU host sees it. The probe
   covers that process and every app below it; a probe with no `pid_file` covers nothing and
   is shown only as evidence. An app server whose PID file holds a PID from inside a
   container covers nothing when `inspect` runs on the host: point `pid_file` at a file with
   the host's PID, or leave the verdict `busy`.
 - `config.json` must belong to the user running the script and be neither group- nor
-  world-writable, or every probe is skipped and `inspect` says why: a probe runs as that
-  user, so only that user may name one.
+  world-writable, or every command refuses it (exit 8) and `inspect` runs nothing from it:
+  the config names commands run as that user, so only that user may write it. A umask of
+  002, the default on Fedora and some other distributions, makes a new file 664: run
+  `chmod 600 config.json` after writing it. The probe's program itself must belong to the
+  user or root and be writable by neither group nor others.
+- The `pid_file` must be no older than the process it names (written when the app started),
+  or it is taken as stale and covers nothing.
 
 **A generic example.** The host's `config.json`, with placeholders in angle brackets:
 

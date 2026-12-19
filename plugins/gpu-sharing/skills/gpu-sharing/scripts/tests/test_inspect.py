@@ -178,13 +178,69 @@ class Inspect(Case):
         self.assertEqual(data["probes_skipped"], "--no-probe")
         self.assertEqual(data["verdict"], "busy")
 
-    def test_group_writable_config_skips_probes(self):
-        self.config_with(probes=[probe("srv", 0, pid_file=self.server())])
-        os.chmod(Path(self.dir, "config.json"), 0o620)
+    def test_writable_config_refused_and_nothing_run_from_it(self):
+        """A config others can write could plant a reading command: refused whole, by
+        inspect (unknown, nothing run) and by every other command (exit 8)."""
+        for mode in (0o620, 0o602, 0o666):
+            with self.subTest(mode=oct(mode)):
+                self.config_with(probes=[probe("srv", 0, pid_file=self.server())])
+                os.chmod(Path(self.dir, "config.json"), mode)
+                before = self.host.readings
+                data = self.inspect()
+                self.assertEqual(data["verdict"], "unknown")
+                self.assertIn("group- or world-writable", data["evidence"][0])
+                self.assertNotIn("probes", data)
+                self.assertEqual(self.gs("status")[0], 8)
+                self.assertEqual(self.req("x", "exclusive")[0], 8)
+                self.assertEqual(self.host.readings, before)  # no reading command ran
+
+    def test_writable_state_dir_refused(self):
+        os.chmod(self.dir, 0o770)
+        self.addCleanup(os.chmod, self.dir, 0o700)
+        before = self.host.readings
+        self.assertEqual(self.gs("status")[0], 8)
         data = self.inspect()
-        self.assertEqual(data["probes"], [])
-        self.assertIn("group- or world-writable", data["probes_skipped"])
+        self.assertEqual(data["verdict"], "unknown")
+        self.assertIn("group- or world-writable", data["evidence"][0])
+        self.assertEqual(self.host.readings, before)
+
+    def script(self, name, mode, body="echo queue empty; exit 0"):
+        p = self.tmp / name
+        p.write_text("#!/bin/sh\n" + body + "\n")
+        os.chmod(p, mode)
+        return str(p)
+
+    def test_probe_program_others_can_write_is_refused(self):
+        pf = self.server()
+        self.config_with(probes=[{"name": "srv", "cmd": [self.script("ok", 0o755)],
+                                  "pid_file": pf}])
+        self.assertEqual(self.inspect()["verdict"], "idle-resident")
+        for mode in (0o775, 0o757):
+            with self.subTest(mode=oct(mode)):
+                self.config_with(probes=[{"name": "srv", "cmd": [self.script("w", mode)],
+                                          "pid_file": pf}])
+                data = self.inspect()
+                self.assertIn("refused, not run", data["probes"][0]["why"])
+                self.assertEqual(data["verdict"], "unknown")
+
+    def test_stale_pid_file_vouches_for_nothing(self):
+        pf = self.server()  # the server started 0.6 s after boot
+        os.utime(pf, (1000000000 - 100, 1000000000 - 100))
+        self.config_with(probes=[probe("srv", 0, pid_file=pf)])
+        data = self.inspect()
+        self.assertIsNone(data["probes"][0]["pid"])
+        self.assertIn("older than the process", data["probes"][0]["pid_why"])
         self.assertEqual(data["verdict"], "busy")
+
+    def test_probes_share_one_time_budget(self):
+        self.addCleanup(setattr, gs, "PROBES_BUDGET_S", gs.PROBES_BUDGET_S)
+        gs.PROBES_BUDGET_S = 1
+        self.config_with(probes=[probe(f"p{i}", 0, sleep=5, timeout=0.6) for i in range(3)])
+        t0 = time.monotonic()
+        data = self.inspect()
+        self.assertLess(time.monotonic() - t0, 3)
+        self.assertIn("timed out", data["probes"][1]["why"])
+        self.assertIn("for all probes is spent", data["probes"][2]["why"])
 
     def test_fifo_pid_file_never_blocks(self):
         self.server()

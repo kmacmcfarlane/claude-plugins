@@ -16,23 +16,66 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helpers import Case, driver, gs, real_dir  # noqa: E402
 
-STATE_KEYS = {"format", "boot_id", "instance", "seq", "holds", "tickets", "freed_bt"}
+STATE_KEYS = {"format", "boot_id", "instance", "seq", "holds", "tickets", "freed_bt",
+              "ended"}
 
 
 class Clean(Case):
-    def test_clean_waits_above_the_idle_floor(self):
-        self.host.used = 612  # 100 MiB above the floor: no other hold, yet not clean
-        code, data = self.req("m", "exclusive", 1000, 30, "--clean")
-        self.assertEqual(code, 3)
-        self.assertIn("clean: waits until the card is at its idle floor", " ".join(
-            self.gs("wait", "--ticket", data["ticket"]["id"], "--timeout", 0)[1:]))
-        self.host.used = 512
-        self.host.advance(1)
-        self.assertEqual(self.gs("wait", "--ticket", data["ticket"]["id"], "--timeout", 0)[0], 0)
+    def resident(self, mib=3000):
+        """An app no hold accounts for, sighted: the card is not idle."""
+        self.host.add_proc(1, 0, 1)
+        self.host.add_proc(500, 1, 80)
+        self.host.apps, self.host.used = [[500, mib]], 512 + mib
+
+    def test_clean_granted_on_a_card_inspect_calls_idle(self):
+        self.host.apps, self.host.used = [], 612  # within the slack, as inspect judges
+        self.assertEqual(self.j("inspect")[1]["verdict"], "idle")
+        self.assertEqual(self.req("m", "exclusive", 1000, 30, "--clean")[0], 0)
         self.assertTrue(self.holds()["m"]["clean"])
 
-    def test_plain_exclusive_is_granted_above_the_floor(self):
-        self.host.used = 612
+    def test_clean_waits_behind_a_hold_then_is_granted(self):
+        self.req("a", "exclusive", 8000)
+        code, data = self.req("m", "exclusive", 1000, 30, "--clean")
+        self.assertEqual(code, 3)
+        self.host.advance(1)
+        self.j("release", "--holder", "a", "--verify-timeout", 0)
+        self.host.advance(1)
+        self.assertEqual(self.gs("wait", "--ticket", data["ticket"]["id"], "--timeout", 0)[0], 0)
+
+    def test_clean_waits_while_a_released_holds_memory_settles(self):
+        """Just after a release the memory may still be leaving: the clean head waits (for
+        at most CLEAN_SETTLE_S), not ended."""
+        self.req("a", "exclusive", 8000)
+        tid = self.req("m", "exclusive", 1000, 30, "--clean")[1]["ticket"]["id"]
+        self.host.used = 8512
+        self.j("release", "--holder", "a", "--verify-timeout", 0)
+        self.host.advance(5)
+        code, out, _ = self.gs("wait", "--ticket", tid, "--timeout", 0)
+        self.assertEqual(code, 3)
+        self.assertIn("clean: waits until the card is idle", out)
+
+    def test_clean_head_that_cannot_clear_ends_and_frees_the_queue(self):
+        self.req("a", "exclusive", 8000)
+        tid = self.req("m", "exclusive", 1000, 30, "--clean")[1]["ticket"]["id"]
+        sid = self.req("s", "shared", 2000)[1]["ticket"]["id"]
+        self.resident()  # a's job is gone, but an app no hold owns stays resident
+        self.j("release", "--holder", "a", "--verify-timeout", 0)
+        self.host.advance(gs.CLEAN_SETTLE_S + 1)
+        self.assertEqual(self.gs("wait", "--ticket", sid, "--timeout", 0)[0], 0)
+        code, out, err = self.gs("wait", "--ticket", tid, "--timeout", 0)
+        self.assertEqual(code, 7)
+        self.assertIn("the card is not idle with no holds: free the resident app (see inspect)",
+                      out + err)
+
+    def test_clean_request_on_a_non_idle_card_ends_at_once(self):
+        self.resident()
+        code, data = self.req("m", "exclusive", 1000, 30, "--clean")
+        self.assertEqual(code, 7)
+        self.assertIn("free the resident app", data["ended"])
+        self.assertEqual(self.state()["tickets"], [])
+
+    def test_plain_exclusive_is_granted_on_a_non_idle_card(self):
+        self.resident()
         self.assertEqual(self.req("m", "exclusive", 1000)[0], 0)
         self.assertFalse(self.holds()["m"]["clean"])
 
@@ -59,6 +102,18 @@ class Clean(Case):
         st["holds"][0]["clean"] = "yes"
         Path(self.dir, "state.json").write_text(json.dumps(st))
         self.assertEqual(self.gs("status")[0], 8)
+
+
+class Format(Case):
+    def test_state_is_written_as_this_format(self):
+        """An older script refuses a state holding clean tickets rather than granting them
+        as plain ones: any command rewrites the state at this FORMAT."""
+        st = self.state()
+        st["format"] = 1
+        Path(self.dir, "state.json").write_text(json.dumps(st))
+        self.req("m", "exclusive", 1000, 30, "--clean")
+        self.assertEqual(self.state()["format"], gs.FORMAT)
+        self.assertGreaterEqual(gs.FORMAT, 2)
 
 
 class Measured(Case):
@@ -171,6 +226,25 @@ class Verify(Case):
         self.host.used = 8512
         self.frees_after(1, used=600)
         self.assertEqual(self.j("release", "--holder", "job")[0], 0)
+
+    def test_unaccounted_test_allows_for_grants_since(self):
+        """The server freed its render, but a hold granted during the poll loaded before
+        attaching its PID: its budget is allowed for, as in the blind test."""
+        self.pilot()
+        h = self.host
+        h.add_proc(600, 1, 90)
+        seen = {}
+
+        def hook(host):
+            if seen:
+                return
+            host.apps, host.used = [[102, 17000], [300, 300]], 17812
+            seen["c"] = self.req("c", "shared", 2000)[0]
+            host.apps, host.used = [[102, 17000], [300, 300], [600, 1900]], 19712
+        h.on_sleep = hook
+        code, data = self.j("release", "--holder", "sampler")
+        self.assertEqual(seen, {"c": 0})
+        self.assertEqual(code, 0, data)
 
     def test_grant_during_verification_is_allowed_for(self):
         """A hold granted and loaded while the poll runs does not turn a real drop into exit
