@@ -27,8 +27,9 @@ descriptor, never through a symlink; `state.json.tmp` is unlinked if left over (
 symlink included, never followed) and made again exclusively. `out/` and each tag's folder
 are opened the same way, each refused (exit 7) when it is a symlink, not a folder, another
 user's or writable by others; `fetch` walks a tag through descriptors only, packs folders
-and regular files (a symlink, FIFO or device is left out, never opened), and refuses a tag
-above its bounds before writing anything. Every command other than
+and regular files (a symlink, FIFO or device is left out, never opened), refuses a tag
+above its bounds when it starts, before writing anything, and cuts files that grow while it
+reads to the bounds; a failure part-way exits non-zero and may leave a truncated tar. Every command other than
 `init` and `inspect` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
 resolved absolute path; it never creates them, so two sessions cannot end up on two locks.
 An `init` that fails part-way removes what it made, so it can be run again. A state file that

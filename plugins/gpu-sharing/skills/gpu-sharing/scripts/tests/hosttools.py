@@ -59,13 +59,20 @@ class HostCase(unittest.TestCase):
         self.bin.mkdir()
         shutil.copy(TESTS / "fake_ssh.sh", self.bin / "ssh")
         os.chmod(self.bin / "ssh", 0o700)
-        self.dir = str(self.tmp / "state")
+        # the host's own home: ssh starts the host's command with the host's environment,
+        # so a remote command finds the state dir at its default under that home
+        self.home = self.tmp / "hosthome"
+        (self.home / ".local" / "state").mkdir(parents=True, mode=0o700)
+        os.chmod(self.home / ".local", 0o700)
+        os.chmod(self.home, 0o700)
+        self.dir = str(self.home / ".local" / "state" / "gpu-sharing")
         self.log = self.tmp / "ssh.log"
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("GS_", "GPU_SHAR", "FAKE_SSH"))}
         self.env.update(PATH=f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
                         PYTHONDONTWRITEBYTECODE="1", GPU_SHARING_DIR=self.dir,
-                        FAKE_SSH_HOST=HOST, FAKE_SSH_LOG=str(self.log))
+                        FAKE_SSH_HOST=HOST, FAKE_SSH_LOG=str(self.log),
+                        FAKE_SSH_HOME=str(self.home))
         self.procs = []
         self.addCleanup(self.reap)
         self.assertEqual(self.gs("init").returncode, 0)

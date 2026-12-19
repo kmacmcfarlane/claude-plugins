@@ -157,6 +157,32 @@ class Tunnels(HostCase):
         self.assertIsNone(other.poll(), "another process was signalled")
         self.assertTrue(alive(other.pid))
 
+    def test_a_folder_others_can_write_is_refused(self):
+        """Anyone who can write the tunnel dir can plant a PID with its own command line:
+        a 0777 folder is refused by the start (no ssh) and by the stop (no signal)."""
+        self.td.mkdir()
+        os.chmod(self.td, 0o777)
+        p = self.start()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("refused", p.stderr)
+        self.assertEqual(self.ssh_calls(), [])
+        victim = subprocess.Popen(["sleep", "30"])
+        self.procs.append(victim)
+        (self.td / "srv.pid").write_text(f"{victim.pid}\n")
+        (self.td / "srv.argv").write_bytes(Path(f"/proc/{victim.pid}/cmdline").read_bytes())
+        p = self.stop()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("refused", p.stderr)
+        self.assertIsNone(victim.poll(), "a planted PID was signalled")
+
+    def test_a_symlinked_folder_is_refused(self):
+        real = self.tmp / "real"
+        real.mkdir(mode=0o700)
+        self.td.symlink_to(real)
+        p = self.start()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(self.ssh_calls(), [])
+
 
 # ssh, its options (those that take a value with it), then the destination
 TOK = r"(?:<[^>\n]*>|[^\s<])+"  # a word; a <placeholder> may hold spaces

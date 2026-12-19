@@ -35,7 +35,11 @@ the shell that runs the commands:
 gpu_share_remote() { R="<plugin root>"; case $R in /*) ssh -o BatchMode=yes -o ConnectTimeout=30 <inference-host> "python3 -I - $(printf '%q ' "$@")" < "$R/skills/gpu-sharing/scripts/gpu_share.py";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
 ```
 
-Then every command in SKILL.md runs the same way, against the host's state dir:
+Then every command in SKILL.md runs the same way, against the host's state dir. ssh starts
+the command with the host's own environment, not the session's: the script finds the default
+state dir (`${XDG_STATE_HOME:-$HOME/.local/state}/gpu-sharing` on the host), and a host
+whose state dir is elsewhere needs `--dir <host state dir>` on every command (the host's
+notes say which):
 
 ```bash
 gpu_share_remote status
@@ -77,8 +81,11 @@ gpu_share_remote fetch --tag <tag> > "<local dir>/<tag>.tar" && tar -xf "<local 
 Fetch once the `EXIT` line is in the log; a fetch during the run returns what is there. The
 tar holds folders and regular files only: no symlink, device or FIFO is followed or packed,
 and it carries no owner names. It is bounded: at most 10000 files and folders, 32 folders
-deep, and 1024 MiB (`--max-mib`, up to 16384); a larger tag is refused before a byte is
-written. Every folder and file is opened relative to the state dir's descriptor, never
+deep, and 1024 MiB (`--max-mib`, up to 16384). A tag over the bounds when `fetch` starts is
+refused (exit 7) before any output; files that grow while they are read are cut to the
+bounds. A failure part-way (the host's disk, a dropped connection) can still leave a
+truncated `.tar` behind: it exits non-zero, so the `&&` above never unpacks it; delete it
+and fetch again. Every folder and file is opened relative to the state dir's descriptor, never
 through a symlink, and the tag is one plain name (letters, digits, `.`, `_`, `-`). `fetch`
 takes no lock. The script never deletes a tag; whoever owns the outputs removes the folder
 on the host once fetched.
@@ -90,7 +97,11 @@ from the session machine through a local forward. The tunnel runs in the backgro
 `ExitOnForwardFailure=yes`, so it exits at once when the forward cannot be set up (the local
 port is taken) instead of running without it, and `BatchMode=yes`, so it never waits on a
 prompt. Its PID and its exact command line are saved when it is up, in a folder only you
-can write (`<tunnel dir>`), and the tunnel is stopped only by that PID, after the PID's
+can write (`<tunnel dir>`, for example `$XDG_RUNTIME_DIR/gpu-sharing-tunnels`, under the
+per-user runtime folder; never a shared folder such as `/tmp` itself). Both recipes refuse
+a `<tunnel dir>` that is a symlink, not a folder, not yours, or writable by group or others,
+since anyone who could write there could plant a PID and a command line and have the stop
+signal one of your processes. The tunnel is stopped only by that PID, after the PID's
 command line is checked against the saved one byte for byte: a PID reused by another process
 is never signalled. These lines use `/proc`, so the session machine is Linux; `cmp` reads
 the live command line through a pipe, since it may judge two files by their sizes alone and a
@@ -98,24 +109,33 @@ the live command line through a pipe, since it may judge two files by their size
 
 <!-- recipe: tunnel-start -->
 ```bash
-t="<tunnel dir>"; mkdir -p -m 700 "$t"
-ssh -o ExitOnForwardFailure=yes -o BatchMode=yes -o ConnectTimeout=30 -N -L 127.0.0.1:<local port>:127.0.0.1:<remote port> <inference-host> </dev/null >/dev/null 2>"$t/<name>.err" & p=$!
-sleep 3
-if kill -0 "$p" 2>/dev/null; then
-  echo "$p" > "$t/<name>.pid"; cat "/proc/$p/cmdline" > "$t/<name>.argv"
+t="<tunnel dir>"; [ -e "$t" ] || [ -L "$t" ] || mkdir -m 700 "$t"
+if [ -L "$t" ] || [ ! -d "$t" ] || [ ! -O "$t" ] || [ -n "$(find "$t" -maxdepth 0 -perm /022)" ]; then
+  echo "tunnel dir $t refused: it must be a folder of yours that no one else can write" >&2; false
 else
-  wait "$p"; echo "tunnel <name> not up (exit $?): $(head -c 300 "$t/<name>.err")" >&2; false
+  ssh -o ExitOnForwardFailure=yes -o BatchMode=yes -o ConnectTimeout=30 -N -L 127.0.0.1:<local port>:127.0.0.1:<remote port> <inference-host> </dev/null >/dev/null 2>"$t/<name>.err" & p=$!
+  sleep 3
+  if kill -0 "$p" 2>/dev/null; then
+    echo "$p" > "$t/<name>.pid"; cat "/proc/$p/cmdline" > "$t/<name>.argv"
+  else
+    wait "$p"; echo "tunnel <name> not up (exit $?): $(head -c 300 "$t/<name>.err")" >&2; false
+  fi
 fi
 ```
 
 <!-- recipe: tunnel-stop -->
 ```bash
-t="<tunnel dir>"; p=$(head -c 16 "$t/<name>.pid")
-case $p in
-  ''|*[!0-9]*) echo "no saved PID for tunnel <name>" >&2 ;;
-  *) if cat "/proc/$p/cmdline" 2>/dev/null | cmp -s - "$t/<name>.argv"; then kill "$p"; else echo "PID $p is not the saved tunnel <name> (gone, or another process): nothing signalled" >&2; fi ;;
-esac
-rm -f "$t/<name>.pid" "$t/<name>.argv"
+t="<tunnel dir>"
+if [ -L "$t" ] || [ ! -d "$t" ] || [ ! -O "$t" ] || [ -n "$(find "$t" -maxdepth 0 -perm /022)" ]; then
+  echo "tunnel dir $t refused: it must be a folder of yours that no one else can write" >&2; false
+else
+  p=$(head -c 16 "$t/<name>.pid")
+  case $p in
+    ''|*[!0-9]*) echo "no saved PID for tunnel <name>" >&2 ;;
+    *) if cat "/proc/$p/cmdline" 2>/dev/null | cmp -s - "$t/<name>.argv"; then kill "$p"; else echo "PID $p is not the saved tunnel <name> (gone, or another process): nothing signalled" >&2; fi ;;
+  esac
+  rm -f "$t/<name>.pid" "$t/<name>.argv"
+fi
 ```
 
 Use the forward only once the server answers through it, and only under a grant: a tunnel
@@ -129,10 +149,11 @@ each plugin update, with one guarded line that streams the script into a new fil
 renames it over the old, so a running unit keeps the version it started with:
 
 ```bash
-R="<plugin root>"; case $R in /*) ssh -o BatchMode=yes <inference-host> "umask 077 && cat > <host copy path>.new && chmod 700 <host copy path>.new && mv <host copy path>.new <host copy path>" < "$R/skills/gpu-sharing/scripts/gpu_share.py";; *) echo "plugin root not absolute: $R" >&2; false;; esac
+R="<plugin root>"; case $R in /*) ssh -o BatchMode=yes -o ConnectTimeout=30 <inference-host> "umask 077 && cat > '<host copy path>.new' && chmod 700 '<host copy path>.new' && mv '<host copy path>.new' '<host copy path>'" < "$R/skills/gpu-sharing/scripts/gpu_share.py";; *) echo "plugin root not absolute: $R" >&2; false;; esac
 ```
 
-`<host copy path>` is an absolute path without spaces, in a folder only the operator's
+`<host copy path>` is an absolute path with no `'` in it (the host's shell reads it inside
+single quotes), in a folder only the operator's
 account can write. A stale copy is caught by the state's format: when a newer script has
 written the state in a newer format, the old copy refuses with exit 9 (update the plugin),
 and the refresh above is the fix. Between refreshes, a copy and the session's script on the

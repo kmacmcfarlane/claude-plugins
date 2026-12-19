@@ -549,12 +549,42 @@ mutant("tunnel stopped without the argv check", RM + "Tunnels.test_a_reused_pid_
        REM, ('if cat "/proc/$p/cmdline" 2>/dev/null | cmp -s - "$t/<name>.argv"; then kill',
              "if true; then kill"))
 mutant("another host named", RM + "OnlyTheInferenceHost.test_every_ssh_reaches_only_the_inference_host",
-       REM, ('ssh -o BatchMode=yes <inference-host> "umask 077',
-             'ssh -o BatchMode=yes <gpu-host> "umask 077'))
+       REM, ('ssh -o BatchMode=yes -o ConnectTimeout=30 <inference-host> "umask 077',
+             'ssh -o BatchMode=yes -o ConnectTimeout=30 <gpu-host> "umask 077'))
 mutant("host copy left as .new", RM + "Stream.test_host_copy_installed_whole_and_private", REM,
-       (" && mv <host copy path>.new <host copy path>", ""))
-mutant("watcher exit code unchecked", RC + "Watcher.test_backs_off_from_an_exclusive_hold", INT,
-       ('  if [ "$rc" -ne 0 ]; then\n    case $rc in', "  if false; then\n    case $rc in"))
+       (" && mv '<host copy path>.new' '<host copy path>'", ""))
+mutant("watcher stops after a job that ran", RC + "Watcher.test_runs_each_job_once_attached_when_free",
+       INT, ("""  grep -q '"ran": true' "$res" && continue""", "  :"))
+mutant("watcher releases by name at exit", RC + "Watcher.test_a_live_hold_of_the_same_name_is_left_alone",
+       INT, ("""trap 'rm -f "$res"' EXIT""",
+             """trap 'rm -f "$res"; gpu_share release --holder "$holder"' EXIT"""))
+SIGTRAP = ("""trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid"; """
+           """exit 143' TERM INT HUP\n""")
+mutant("watcher without its signal trap",
+       RC + "Watcher.test_signal_to_the_watcher_alone_ends_the_job_before_the_release", INT,
+       ("""trap 'rm -f "$res"' EXIT\n""" + SIGTRAP, """trap 'rm -f "$res"' EXIT\n"""))
+mutant("driver without its signal trap",
+       RC + "SeriesDriver.test_signal_to_the_driver_alone_ends_the_job_before_the_release", INT,
+       ("""release --id "$H" >/dev/null' EXIT\n""" + SIGTRAP,
+        """release --id "$H" >/dev/null' EXIT\n"""))
+mutant("driver's run not exec'd", RC + "SeriesDriver.test_signal_to_the_driver_alone_ends_the_job_before_the_release",
+       INT, ('/*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself\nholder="<series name>"',
+             '/*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself\nholder="<series name>"'))
+mutant("driver releases by name", RC + "SeriesDriver.test_a_second_driver_of_the_same_name_releases_nothing",
+       INT, ("""trap '[ -n "$H" ] && gpu_share release --id "$H" >/dev/null' EXIT""",
+             """trap 'gpu_share release --holder "$holder" >/dev/null' EXIT"""))
+CHECK = ('if [ -L "$t" ] || [ ! -d "$t" ] || [ ! -O "$t" ] || '
+         '[ -n "$(find "$t" -maxdepth 0 -perm /022)" ]; then')
+LAX = 'if [ -L "$t" ] || [ ! -d "$t" ] || [ ! -O "$t" ]; then'
+mutant("tunnel start in a folder others write", RM + "Tunnels.test_a_folder_others_can_write_is_refused",
+       REM, ('mkdir -m 700 "$t"\n' + CHECK, 'mkdir -m 700 "$t"\n' + LAX))
+mutant("tunnel stop in a folder others write", RM + "Tunnels.test_a_folder_others_can_write_is_refused",
+       REM, ('t="<tunnel dir>"\n' + CHECK, 't="<tunnel dir>"\n' + LAX))
+# a symlink is refused twice over: by `-L` and by find, which judges the link itself
+mutant("tunnel folder through a symlink", RM + "Tunnels.test_a_symlinked_folder_is_refused",
+       REM, ('mkdir -m 700 "$t"\n' + CHECK,
+             'mkdir -m 700 "$t"\nif [ ! -d "$t" ] || [ ! -O "$t" ] || '
+             '[ -n "$(find -L "$t" -maxdepth 0 -perm /022)" ]; then'))
 mutant("unit stop line by id", RC + "OneJobUnit.test_refused_start_then_stop_line", INT,
        ("ExecStopPost=-<host copy path> release --holder unit:%n",
         "ExecStopPost=-<host copy path> release --id unit:%n"))
@@ -562,15 +592,15 @@ mutant("attach without the holder lookup", RC + "OneJobUnit.test_start_attach_st
        ('    if getattr(args, "holder", None) is not None:\n        kind, h = entry_by_holder(',
         "    if False:\n        kind, h = entry_by_holder("))
 mutant("driver not attached", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit", INT,
-       ('  [ -n "$H" ] && gpu_share attach --id "$H" --pid $$ >/dev/null', '  [ -n "$H" ]'))
+       ('  gpu_share attach --id "$H" --pid $$ >/dev/null', '  true'))
 mutant("driver without its EXIT trap", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit",
        INT, ("trap '[ -n \"$H\" ] && gpu_share release --id \"$H\" >/dev/null' EXIT\n", ""))
 mutant("driver never yields", RC + "SeriesDriver.test_yield_at_a_break", INT,
        ('    10) gpu_share release --id "$H" >/dev/null; H=; take || exit 1 ;;  # yield at this break\n',
         ""))
 mutant("launcher without its signal trap", RC + "Launcher.test_holds_while_up_and_term_releases",
-       INT, ("trap '[ -n \"$pid\" ] && kill \"$pid\" 2>/dev/null; [ -n \"$pid\" ] && wait \"$pid\"; "
-             "exit 143' TERM INT HUP\n", ""))
+       INT, ("trap 'gpu_share release --holder \"$holder\" >/dev/null' EXIT\n" + SIGTRAP,
+             "trap 'gpu_share release --holder \"$holder\" >/dev/null' EXIT\n"))
 mutant("fetch follows symlinks", FE + "Fetch.test_symlinks_and_special_files_left_out_without_blocking",
        PY, ("info = os.stat(name, dir_fd=fd, follow_symlinks=False)",
             "info = os.stat(name, dir_fd=fd, follow_symlinks=True)"),

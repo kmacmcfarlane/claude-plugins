@@ -107,25 +107,32 @@ class SeriesUnit(HostCase):
         self.take("driver")
         hid = self.holds()["driver"]["id"]
         job = write_exec(self.tmp / "job", "#!/bin/sh\nexit 0\n")
-        cmd = (line.partition("=")[2].replace("<host copy path>", self.script)
+        copy = write_exec(self.tmp / "gpu_share.py", Path(self.script).read_text())
+        cmd = (line.partition("=")[2].replace("<host copy path>", copy)
                .replace("${GPU_SHARING_HOLD}", hid).replace("<job>", job)
                .replace("<args>", ""))
-        p = subprocess.run(["python3"] + shlex.split(cmd), env=self.env, capture_output=True,
-                           text=True, timeout=60)
+        p = subprocess.run(shlex.split(cmd), env=self.env, capture_output=True,
+                           text=True, timeout=60)  # the host copy, run directly
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.holds()["driver"]["id"], hid)  # the driver's hold stays
 
 
 class SeriesDriver(HostCase):
-    def driver(self, root=None):
-        # each run waits (bounded) until its wrapper has attached it, then keeps the state
+    def driver(self, root=None, slow=False):
+        # each run waits (bounded) until its wrapper has attached it, then keeps the state;
+        # a slow one then runs until signalled, and records whether the hold was still
+        # there when it ended
+        tail = f"""trap 'sleep 0.5; if python3 {self.script} status --json | grep -q series; then echo held; else echo free; fi > {self.tmp}/end.$1; exit 143' TERM
+echo up > {self.tmp}/up.$1
+for i in $(seq 600); do sleep 0.1; done
+""" if slow else ""
         job = write_exec(self.tmp / "run-job", f"""#!/bin/sh
 for i in $(seq 50); do
   python3 {self.script} status --json > {self.tmp}/status.$1.json
-  grep -q '"role": "job"' {self.tmp}/status.$1.json && exit 0
+  grep -q '"role": "job"' {self.tmp}/status.$1.json && break
   sleep 0.1
 done
-""")
+{tail}""")
         return fill(recipe("integration.md", "series-driver"),
                     {"<plugin root>": root or str(PLUGIN), "<series name>": "series",
                      "<series>": "a series", "<MiB>": 1000, "<minutes left in the series>": 30,
@@ -169,9 +176,26 @@ os.execv(sys.executable, [sys.executable, {self.script!r}] + sys.argv[1:])
         self.assertNotEqual(ids[0], ids[1], "a new hold after the yield")
         self.assertEqual(self.holds(), {})
 
+    def test_signal_to_the_driver_alone_ends_the_job_before_the_release(self):
+        p = self.start_bash(self.driver(slow=True))
+        self.until(lambda: (self.tmp / "up.1").exists(), within=20, what="the first run up")
+        p.send_signal(signal.SIGTERM)  # the driver's PID only, not its group
+        self.assertEqual(p.wait(timeout=60), 143)
+        self.until(lambda: (self.tmp / "end.1").exists(), within=10, what="the job ended")
+        self.assertEqual((self.tmp / "end.1").read_text().strip(), "held",
+                         "the hold went while the job still ran")
+        self.assertEqual(self.holds(), {})
+
+    def test_a_second_driver_of_the_same_name_releases_nothing(self):
+        self.take("series", "exclusive", 1000)
+        hid = self.holds()["series"]["id"]
+        p = self.bash(self.driver().replace("--timeout 5", "--timeout 0"))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(self.holds()["series"]["id"], hid, "another's hold released")
+
 
 class Watcher(HostCase):
-    def watcher(self, jobs, passes=3):
+    def prepare(self, jobs, passes, **env):
         wd = self.tmp / "watch"
         wd.mkdir(exist_ok=True)
         (wd / "pending").write_text("".join(f"{j}\n" for j in jobs))
@@ -179,13 +203,37 @@ class Watcher(HostCase):
                     dict(ROOT, **{"<watcher name>": "watcher", "<seconds>": 0.1,
                                   "<most passes>": passes, "<next job>": "next_job",
                                   "<job kind>": "render", "<MiB>": 1000, "<minutes>": 5,
-                                  "<run job>": "run_job"}))
+                                  "<run job>": f"bash {TESTS / 'watcher.sh'} job"}))
         path = self.tmp / "watcher-recipe.sh"
         path.write_text(text)
-        env = dict(self.env, WATCH_DIR=str(wd))
-        p = subprocess.run(["bash", str(TESTS / "watcher.sh"), str(path)], env=env,
-                           capture_output=True, text=True, timeout=60)
+        env = dict(self.env, WATCH_DIR=str(wd), WATCH_SCRIPT=self.script, **env)
+        return wd, ["bash", str(TESTS / "watcher.sh"), str(path)], env
+
+    def watcher(self, jobs, passes=3):
+        wd, argv, env = self.prepare(jobs, passes)
+        p = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
         return p, wd
+
+    def test_a_live_hold_of_the_same_name_is_left_alone(self):
+        self.take("watcher", "shared", 1000)
+        hid = self.holds()["watcher"]["id"]
+        p, wd = self.watcher(["a"])
+        self.assertEqual(p.returncode, 7, p.stdout + p.stderr)  # one entry per holder
+        self.assertFalse((wd / "ran.a").exists())
+        self.assertEqual(self.holds()["watcher"]["id"], hid, "another watcher's slot released")
+
+    def test_signal_to_the_watcher_alone_ends_the_job_before_the_release(self):
+        wd, argv, env = self.prepare(["a"], 3, WATCH_SLOW="1")
+        with open(self.tmp / "watcher.out", "wb") as out:
+            p = subprocess.Popen(argv, env=env, stdout=out, stderr=subprocess.STDOUT)
+        self.procs.append(p)
+        self.until(lambda: (wd / "ran.a").exists(), within=20, what="the job up")
+        p.send_signal(signal.SIGTERM)  # the watcher's PID only, not its group
+        self.assertEqual(p.wait(timeout=60), 143)
+        self.until(lambda: (wd / "end.a").exists(), within=10, what="the job ended")
+        self.assertEqual((wd / "end.a").read_text().strip(), "held",
+                         "the slot went while the job still ran")
+        self.assertEqual(self.holds(), {})
 
     def test_backs_off_from_an_exclusive_hold(self):
         self.take("trainer")
