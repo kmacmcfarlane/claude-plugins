@@ -18,7 +18,12 @@ The dir is `0700` and must belong to the user running the script, and neither it
 `config.json` may be group- or world-writable: the config names the commands the script
 runs (the reading commands, the probes), so a dir or config that others can write is
 refused whole (exit 8; `inspect` says `unknown` and runs nothing from it), judged on the
-descriptor actually opened. Every command other than
+descriptor actually opened. Every folder above the state dir, up to `/`, must belong to root
+or the user and be writable by neither group nor others, except a root-owned sticky folder
+such as `/tmp`, in which others cannot rename or replace an entry they do not own. Each
+command opens the dir once and opens `state.json`, `config.json` and `lock` relative to that
+descriptor, never through a symlink; `state.json.tmp` is unlinked if left over (a planted
+symlink included, never followed) and made again exclusively. Every command other than
 `init` and `inspect` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
 resolved absolute path; it never creates them, so two sessions cannot end up on two locks.
 An `init` that fails part-way removes what it made, so it can be run again. A state file that
@@ -251,12 +256,17 @@ timeout_s}`: `cmd` an argv list whose first word is an absolute path, run with n
 stdin from `/dev/null`, in its own session, killed with its group at `timeout_s` (default
 5, at most 60); exit 0 is `idle`, 1 `busy`, anything else, a timeout or a failed start
 `unknown`. All the probes of one `inspect` share 60 s: past it, the rest are not run and
-are `unknown`. A probe's program (`cmd[0]`) must be a regular file owned by the user or root
-and writable by neither group nor others, or it is refused, not run, and `unknown`. Its
+are `unknown`. A probe's program (`cmd[0]`) is resolved through every symlink, and the real
+file must be a regular file owned by the user or root and writable by neither group nor
+others, and so must every folder above it up to `/` (the sticky `/tmp` rule above);
+otherwise it is refused, not run, and `unknown`. The probe then runs that checked real
+file, never `cmd[0]` looked up again, so a symlink swapped after the check changes
+nothing. Its
 first output line (capped, control characters stripped) is shown; at most 4096 bytes of
 output are kept. A probe covers an app only through its `pid_file`: the PID it holds and
 every app below it, and only when the file is no older than that process (an older file is
-stale and vouches for nothing). A probe with no `pid_file`, or one that cannot be read,
+stale and vouches for nothing) and belongs to the user or root, writable by neither group
+nor others. A probe with no `pid_file`, or one that cannot be read,
 covers nothing and is shown as evidence only. Probes come only from an owner-only
 `config.json` (§ The state dir). `--no-probe` runs none. The contract and an example
 are in `integration.md` § Probes.

@@ -27,6 +27,7 @@ import time
 
 FORMAT = 2  # 2: clean tickets and ended records; an older script refuses it
 STATE, LOCK, CONFIG = "state.json", "lock", "config.json"
+TMP = STATE + ".tmp"
 INIT_PIDNS = "pid:[4026531836]"  # the kernel's initial PID namespace
 NETWORK_FS = ("nfs", "cifs", "smb", "fuse.sshfs")  # flock and the boot clock are per host
 LOCK_TIMEOUT_S = 10
@@ -152,15 +153,16 @@ class Host:
             raise subprocess.TimeoutExpired(argv, timeout)
         return p.returncode, out
 
-    def probe(self, argv, timeout):
+    def probe(self, argv, timeout, executable=None):
         """Run one inspect probe: no shell, stdin from /dev/null, its own session, a hard
         timeout, at most PROBE_READ_CAP bytes of output kept. (exit code or None on a
         timeout or a failed start, the output kept, why when there is no exit code)."""
         if LOCK_HELD:
             raise RuntimeError("a probe was started inside a locked section")
         try:
-            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, start_new_session=True)
+            p = subprocess.Popen(argv, executable=executable, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
         except (OSError, ValueError) as e:
             return None, b"", f"could not start ({e})"
         deadline, buf, why = time.monotonic() + timeout, b"", None
@@ -286,9 +288,7 @@ def open_dir(d):
     if missing:
         raise Fail(8, f"no gpu-sharing state at {d} (missing {', '.join(missing)}): run "
                       "`init` on the GPU host, once, as the operator's host notes say")
-    bad = dir_problem(d)
-    if bad:
-        raise Fail(8, bad)
+    dir_fd(d)  # opened and checked once for this command; every file is opened under it
     refuse_network_fs(os.path.realpath(d))
 
 
@@ -325,37 +325,103 @@ def owner_only(info, what):
     return None
 
 
-def dir_problem(d):
-    """Why the state dir is refused (another user's, or writable by others), or None."""
+_DIRFD = {}  # state dir -> its descriptor, opened and checked once per command
+
+
+def tree_problem(real, what):
+    """Why the folders above a real (symlink-free) path are not safe, or None: each, up to
+    /, must belong to root or this user and be writable by neither group nor others (as
+    OpenSSH's StrictModes asks), except a root-owned sticky folder such as /tmp, in which
+    others can neither rename nor replace an entry they do not own."""
+    p = os.path.dirname(real)
+    while True:
+        try:
+            info = os.lstat(p)
+        except OSError as e:
+            return f"{p}, above {what}, cannot be read ({e.strerror})"
+        if not stat.S_ISDIR(info.st_mode):
+            return f"{p}, above {what}, is not a folder (it changed while checked)"
+        if info.st_uid not in (os.getuid(), 0):
+            return f"{p}, above {what}, belongs to uid {info.st_uid}, neither this user nor root"
+        sticky_root = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+        if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not sticky_root:
+            return f"{p}, above {what}, is group- or world-writable"
+        if p == os.path.dirname(p):
+            return None
+        p = os.path.dirname(p)
+
+
+def fd_path(fd, fallback):
+    """The path the kernel holds for an open descriptor (the real one, whatever a symlink
+    said when it was opened)."""
+    try:
+        return os.readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        return os.path.realpath(fallback)
+
+
+def dir_fd(d):
+    """The state dir's descriptor: its owner and mode judged by fstat, the folders above
+    the folder it actually is judged by tree_problem. state.json, config.json and the lock
+    are opened relative to it. Raises Fail(8) when refused."""
+    if d in _DIRFD:
+        return _DIRFD[d]
     try:
         fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     except OSError as e:
-        return f"the state dir {d} cannot be opened ({e.strerror}); refused"
-    try:
-        bad = owner_only(os.fstat(fd), f"the state dir {d}")
-    finally:
+        raise Fail(8, f"the state dir {d} cannot be opened ({e.strerror}); refused")
+    bad = owner_only(os.fstat(fd), f"the state dir {d}")
+    if bad:
+        bad += "; refused: chmod 700 it" if "writable" in bad else "; refused"
+    else:
+        bad = tree_problem(fd_path(fd, d), f"the state dir {d}")
+        bad = bad and bad + "; refused: the state dir must sit where only you or root can write"
+    if bad:
         os.close(fd)
-    return bad and bad + ("; refused: chmod 700 it" if "writable" in bad else "; refused")
+        raise Fail(8, bad)
+    _DIRFD[d] = fd
+    return fd
 
 
-def exec_problem(path):
-    """Why a probe's program may not run, or None: a regular file owned by this user or
-    root and writable by neither group nor others, judged on the file opened."""
+def close_dirs():
+    for fd in _DIRFD.values():
+        with contextlib.suppress(OSError):
+            os.close(fd)
+    _DIRFD.clear()
+
+
+def dir_problem(d):
+    """Why the state dir is refused (another user's, writable by others, or below a folder
+    others can write), or None."""
     try:
-        fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        dir_fd(d)
+    except Fail as e:
+        return e.msg
+    return None
+
+
+def trusted_exec(path):
+    """(the real path to run, None), or (None, why): a probe's program is resolved through
+    every symlink, and that real file must be a regular file owned by this user or root and
+    writable by neither group nor others, and so must every folder above it (tree_problem).
+    The probe then runs that checked path, never the name it was given."""
+    real = os.path.realpath(path)
+    try:
+        fd = os.open(real, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError as e:
-        return f"{path} cannot be opened ({e.strerror})"
+        return None, f"{path} cannot be opened ({e.strerror})"
     try:
         info = os.fstat(fd)
     finally:
         os.close(fd)
     if not stat.S_ISREG(info.st_mode):
-        return f"{path} is not a regular file"
+        return None, f"{real} is not a regular file"
     if info.st_uid not in (os.getuid(), 0):
-        return f"{path} belongs to uid {info.st_uid}, neither this user nor root"
+        return None, f"{real} belongs to uid {info.st_uid}, neither this user nor root"
     if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        return f"{path} is group- or world-writable"
-    return None
+        return None, f"{real} is group- or world-writable"
+    bad = tree_problem(real, real)
+    return (None, bad) if bad else (real, None)
 
 
 def probes_problem(v):
@@ -387,11 +453,18 @@ def probes_problem(v):
 def load_config(d):
     cfg, origin, ignored = dict(DEFAULTS), {k: "default" for k in DEFAULTS}, []
     path = os.path.join(d, CONFIG)
-    if os.path.lexists(path):
+    try:
+        # under the dir's descriptor, never through a symlink, without blocking, judged on
+        # the descriptor read: the config names the commands this script runs
+        fd = os.open(CONFIG, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     dir_fd=dir_fd(d))
+    except FileNotFoundError:
+        fd = None
+    except OSError as e:
+        raise Fail(8, f"config refused: {path} cannot be opened ({e.strerror}; a symlink is "
+                      "refused)")
+    if fd is not None:
         try:
-            # a regular file, opened without blocking, judged on the descriptor read: the
-            # config names the commands this script runs, so only this user may write it
-            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
             with os.fdopen(fd, encoding="utf-8") as f:
                 info = os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode):
@@ -438,7 +511,8 @@ def load_config(d):
 def load_state(d):
     path = os.path.join(d, STATE)
     try:
-        with open(path, encoding="utf-8") as f:
+        fd = os.open(STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd(d))
+        with os.fdopen(fd, encoding="utf-8") as f:
             st = json.load(f)
     except (OSError, ValueError, RecursionError) as e:
         raise Fail(8, f"the state file {path} is unreadable ({type(e).__name__}); "
@@ -524,27 +598,29 @@ def serialize(st):
 
 def save_state(d, st):
     """Temp file, fsync, rename: a reader sees the old state or the new, never a torn one."""
-    path = os.path.join(d, STATE)
-    tmp = path + ".tmp"
+    dfd = dir_fd(d)
+    tmp = TMP
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        # a stale temp (or a planted symlink) is unlinked, never followed; the new one is
+        # made exclusively, so nothing written here lands outside the dir
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp, dir_fd=dfd)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=dfd)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(serialize(st))
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        os.replace(tmp, STATE, src_dir_fd=dfd, dst_dir_fd=dfd)
     except BaseException as e:
-        if tmp != path:
+        if tmp != STATE:
             with contextlib.suppress(OSError):
-                os.unlink(tmp)
+                os.unlink(tmp, dir_fd=dfd)
         if isinstance(e, OSError):
             raise Fail(8, f"the state could not be written ({e}); the old state stands")
         raise
     with contextlib.suppress(OSError):
-        fd = os.open(d, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        os.fsync(dfd)
 
 
 @contextlib.contextmanager
@@ -555,7 +631,7 @@ def locked(d):
     fd = -1
     try:
         try:
-            fd = os.open(os.path.join(d, LOCK), os.O_RDONLY | os.O_CLOEXEC)
+            fd = os.open(LOCK, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd(d))
         except OSError as e:
             raise Fail(8, f"the lock file in {d} cannot be opened ({e}); run `init` once")
         deadline = time.monotonic() + LOCK_TIMEOUT_S
@@ -1459,12 +1535,15 @@ def _init(args):
     made = []
     try:
         os.chmod(d, 0o700)
-        os.close(os.open(os.path.join(d, LOCK), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        dfd = dir_fd(d)  # refuses a dir below a folder others can write
+        os.close(os.open(LOCK, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
+                         dir_fd=dfd))
         made.append(os.path.join(d, LOCK))
         with locked(d):
             save_state(d, st)
     except BaseException:
         # a half-made dir would refuse the next init: take back what this one made
+        close_dirs()
         for f in made + [os.path.join(d, STATE)]:
             with contextlib.suppress(OSError):
                 os.unlink(f)
@@ -1737,6 +1816,9 @@ def read_pid_file(path):
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             return None, "pid_file is not a regular file"
+        if info.st_uid not in (os.getuid(), 0) or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return None, ("pid_file belongs to another user, or others can write it: it "
+                          "vouches for nothing")
         raw = os.read(fd, 64)
     except OSError as e:
         return None, f"pid_file cannot be read ({e.strerror})"
@@ -1777,14 +1859,14 @@ def run_probes(cfg):
     out, end = [], time.monotonic() + PROBES_BUDGET_S
     for p in cfg["probes"]:
         left = end - time.monotonic()
-        refused = exec_problem(p["cmd"][0])
+        real, refused = trusted_exec(p["cmd"][0])
         if refused:
             rc, raw, why = None, b"", f"refused, not run: {refused}"
         elif left <= 0:
             rc, raw, why = None, b"", f"not run: the {PROBES_BUDGET_S} s for all probes is spent"
-        else:
+        else:  # the checked real file runs, never cmd[0] looked up again
             rc, raw, why = HOST.probe(list(p["cmd"]), min(p.get("timeout_s", PROBE_TIMEOUT_S),
-                                                          left))
+                                                          left), executable=real)
         result = {0: "idle", 1: "busy"}.get(rc, "unknown") if why is None else "unknown"
         text = raw.decode("utf-8", "replace").splitlines()
         line = clean(text[0]) if text else ""
@@ -2560,6 +2642,8 @@ def run(argv):
         return (*fn(d, cfg, args), js)
     except Fail as e:
         return e.code, [e.msg], dict(e.data, error=e.msg), js
+    finally:
+        close_dirs()
 
 
 def main(argv=None):

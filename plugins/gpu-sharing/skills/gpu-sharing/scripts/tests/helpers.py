@@ -141,6 +141,7 @@ class Case(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.host = FakeHost(self.tmp)
         self.real_host = gs.HOST
+        self.addCleanup(gs.close_dirs)
         gs.HOST = self.host
         self.addCleanup(setattr, gs, "HOST", self.real_host)
         self.dir = str(self.tmp / "state")

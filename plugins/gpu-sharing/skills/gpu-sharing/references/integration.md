@@ -29,11 +29,17 @@ report: no grant, sweep or release reads its result.
 - `config.json` must belong to the user running the script and be neither group- nor
   world-writable, or every command refuses it (exit 8) and `inspect` runs nothing from it:
   the config names commands run as that user, so only that user may write it. A umask of
-  002, the default on Fedora and some other distributions, makes a new file 664: run
-  `chmod 600 config.json` after writing it. The probe's program itself must belong to the
-  user or root and be writable by neither group nor others.
+  002, the default on Fedora and some other distributions, makes a new file 664, and a file
+  written and then chmod'ed is open to others in between: write it under `umask 077`, or
+  write a new file with mode 600 beside it and rename it over `config.json`.
+- The probe's program is resolved through every symlink; the real file must belong to the
+  user or root and be writable by neither group nor others, and so must every folder above
+  it up to `/` (a root-owned sticky folder such as `/tmp` excepted). That checked real file
+  is what runs. Keep probes in a folder only you or root can write, such as one in your
+  home that is `0700` or `0755`.
 - The `pid_file` must be no older than the process it names (written when the app started),
-  or it is taken as stale and covers nothing.
+  and belong to the user or root, writable by neither group nor others, or it covers
+  nothing.
 
 **A generic example.** The host's `config.json`, with placeholders in angle brackets:
 

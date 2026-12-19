@@ -104,6 +104,35 @@ class Clean(Case):
         self.assertEqual(self.gs("status")[0], 8)
 
 
+class StateDir(Case):
+    def test_planted_tmp_symlink_never_followed(self):
+        victim = self.tmp / "victim"
+        victim.write_text("untouched\n")
+        os.symlink(victim, Path(self.dir, "state.json.tmp"))
+        self.assertEqual(self.req("a", "exclusive")[0], 0)
+        self.assertEqual(victim.read_text(), "untouched\n")
+        self.assertFalse(Path(self.dir, "state.json").is_symlink())
+        self.assertIn("a", self.holds())
+
+    def test_state_dir_below_a_writable_folder_refused(self):
+        os.chmod(self.tmp, 0o777)
+        self.addCleanup(os.chmod, self.tmp, 0o700)
+        code, out, err = self.gs("status")
+        self.assertEqual(code, 8)
+        self.assertIn("group- or world-writable", out + err)
+        self.assertEqual(self.j("inspect")[1]["verdict"], "unknown")
+
+    def test_init_below_a_writable_folder_refused(self):
+        open_dir = self.tmp / "open"
+        open_dir.mkdir()
+        os.chmod(open_dir, 0o777)
+        self.addCleanup(os.chmod, open_dir, 0o700)
+        d = open_dir / "state"
+        code = gs.main(["init", "--dir", str(d)])
+        self.assertEqual(code, 8)
+        self.assertFalse(d.exists())
+
+
 class Format(Case):
     def test_state_is_written_as_this_format(self):
         """An older script refuses a state holding clean tickets rather than granting them

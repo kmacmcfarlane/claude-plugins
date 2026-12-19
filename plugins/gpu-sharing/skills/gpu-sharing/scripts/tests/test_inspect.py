@@ -223,6 +223,75 @@ class Inspect(Case):
                 self.assertIn("refused, not run", data["probes"][0]["why"])
                 self.assertEqual(data["verdict"], "unknown")
 
+    def bin_dir(self, mode=0o700, name="bin"):
+        b = self.tmp / name
+        b.mkdir()
+        os.chmod(b, mode)
+        self.addCleanup(os.chmod, b, 0o700)
+        return b
+
+    def test_symlinked_probe_program_runs_its_real_file(self):
+        pf = self.server()
+        b = self.bin_dir()
+        real = self.script("bin/ok", 0o755)
+        link = self.tmp / "probe-link"
+        os.symlink(real, link)
+        self.config_with(probes=[{"name": "srv", "cmd": [str(link)], "pid_file": pf}])
+        data = self.inspect()
+        self.assertEqual(data["verdict"], "idle-resident", data["probes"])
+        self.assertTrue(b.is_dir())
+
+    def test_symlink_to_a_program_in_a_writable_folder_refused(self):
+        pf = self.server()
+        self.bin_dir(0o777, "open")
+        real = self.script("open/ok", 0o755)
+        link = self.tmp / "probe-link"
+        os.symlink(real, link)
+        self.config_with(probes=[{"name": "srv", "cmd": [str(link)], "pid_file": pf}])
+        data = self.inspect()
+        self.assertIn("is group- or world-writable", data["probes"][0]["why"])
+        self.assertIn("refused, not run", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+
+    def test_program_in_a_writable_folder_refused(self):
+        pf = self.server()
+        self.bin_dir(0o777, "open")
+        prog = self.script("open/ok", 0o755)
+        self.config_with(probes=[{"name": "srv", "cmd": [prog], "pid_file": pf}])
+        data = self.inspect()
+        self.assertIn("above", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+
+    def test_a_swap_after_the_check_runs_the_checked_file(self):
+        """cmd[0] is a symlink swapped to another program between the check and the run:
+        the checked real file runs, never the name looked up again."""
+        pf = self.server()
+        self.bin_dir()
+        good = self.script("bin/good", 0o755)
+        bad = self.script("bin/bad", 0o755, "echo SWAPPED; exit 1")
+        link = self.tmp / "probe-link"
+        os.symlink(good, link)
+        self.config_with(probes=[{"name": "srv", "cmd": [str(link)], "pid_file": pf}])
+        real_probe = self.host.probe
+
+        def swapping(argv, timeout, executable=None):
+            os.unlink(link)
+            os.symlink(bad, link)
+            return real_probe(argv, timeout, executable=executable)
+        self.host.probe = swapping
+        data = self.inspect()
+        self.assertEqual(data["probes"][0]["line"], "queue empty")
+        self.assertEqual(data["verdict"], "idle-resident")
+
+    def test_pid_file_others_can_write_vouches_for_nothing(self):
+        pf = self.server()
+        os.chmod(pf, 0o666)
+        self.config_with(probes=[probe("srv", 0, pid_file=pf)])
+        data = self.inspect()
+        self.assertIsNone(data["probes"][0]["pid"])
+        self.assertIn("others can write it", data["probes"][0]["pid_why"])
+        self.assertEqual(data["verdict"], "busy")
+
     def test_stale_pid_file_vouches_for_nothing(self):
         pf = self.server()  # the server started 0.6 s after boot
         os.utime(pf, (1000000000 - 100, 1000000000 - 100))

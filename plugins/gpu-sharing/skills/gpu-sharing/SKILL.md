@@ -39,8 +39,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" init
 The state dir is `--dir`, else `GPU_SHARING_DIR`, else
 `${XDG_STATE_HOME:-$HOME/.local/state}/gpu-sharing`, on a local filesystem of the GPU host
 (a network mount is refused). The dir and its `config.json` must be the user's own and
-writable by no one else (`chmod 600 config.json` under a 002 umask), or every command
-refuses them. An optional `config.json` there sets the host's values;
+writable by no one else, and so must every folder above the dir, or every command
+refuses them: write `config.json` under `umask 077`, or as a new file renamed into place,
+never written and then chmod'ed. An optional `config.json` there sets the host's values;
 `assets/config.example.json` shows every key with its default. `config show` prints the
 values in force and where each came from. `status` prints the state dir and its instance
 id first, so sessions can check they share one protocol.

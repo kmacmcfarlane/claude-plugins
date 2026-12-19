@@ -51,7 +51,7 @@ T = "test_text."
 mutant("no flock", C + "Race.test_exclusive_race", PY,
        ("fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)", "None"))
 mutant("in-place write", E + "Atomic.test_failed_save_leaves_state", PY,
-       ('tmp = path + ".tmp"', "tmp = path"))
+       ("    tmp = TMP\n", "    tmp = STATE\n"))
 mutant("no signal mask", E + "Atomic.test_signals_masked_in_locked_section", PY,
        ("    global LOCK_HELD\n    old = signal.pthread_sigmask(signal.SIG_BLOCK, MASKED)",
         "    global LOCK_HELD\n    old = signal.pthread_sigmask(signal.SIG_BLOCK, [])"))
@@ -255,7 +255,8 @@ mutant("an unreadable host process ignored",
 mutant("dead records kept", P + "Sweep2.test_dead_records_dropped_beside_a_live_one", PY,
        ('h["pids"] = [r for r, s in zip(h["pids"], states) if s != "dead"]', "pass"))
 mutant("a run log opened blocking", P + "RunLogs.test_status_skips_a_fifo", PY,
-       ("os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW", "os.O_RDONLY | os.O_NOFOLLOW"))
+       ("fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW",
+        "fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW"))
 mutant("break reads run logs under the lock", P + "RunLogs.test_break_reads_no_log_under_the_lock",
        PY, ("pid_views(d, h, Procs(), logs=False)", "pid_views(d, h, Procs())"))
 mutant("an unlistable /proc proves death",
@@ -444,12 +445,11 @@ mutant("an untrusted config still loaded",
        ('                if bad:\n                    raise Fail(8, f"config refused: {bad}',
         '                if False:\n                    raise Fail(8, f"config refused: {bad}'))
 mutant("state dir mode unchecked", IN + "Inspect.test_writable_state_dir_refused", PY,
-       ('    return bad and bad + ("; refused: chmod 700 it"',
-        '    return None and bad + ("; refused: chmod 700 it"'))
+       ('    bad = owner_only(os.fstat(fd), f"the state dir {d}")', "    bad = None"))
 mutant("a probe program others can write runs",
        IN + "Inspect.test_probe_program_others_can_write_is_refused", PY,
-       ('    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n        return f"{path} is group',
-        '    if False:\n        return f"{path} is group'))
+       ('    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n        return None, f"{real} is group',
+        '    if False:\n        return None, f"{real} is group'))
 mutant("a stale pid_file vouches", IN + "Inspect.test_stale_pid_file_vouches_for_nothing", PY,
        ("    if info.st_mtime < began - 1:", "    if False:"))
 mutant("no total probe budget", IN + "Inspect.test_probes_share_one_time_budget", PY,
@@ -465,6 +465,30 @@ mutant("inspect exits 1 on busy", IN + "Inspect.test_exit_0_for_every_verdict", 
         '    return (1 if verdict == "busy" else 0), lines, dict(data, reading='))
 mutant("inspect: a pid_file that is not a file read", IN + "Inspect.test_fifo_pid_file_never_blocks",
        PY, ('            return None, "pid_file is not a regular file"', "            pass"))
+mutant("a probe's name run, not its real file",
+       IN + "Inspect.test_symlinked_probe_program_runs_its_real_file", PY,
+       ("    real = os.path.realpath(path)\n", "    real = path\n"))
+mutant("folders above a probe program unchecked",
+       IN + "Inspect.test_program_in_a_writable_folder_refused", PY,
+       ("    bad = tree_problem(real, real)\n    return (None, bad) if bad else (real, None)",
+        "    return real, None"))
+mutant("a symlinked probe program judged by its link's folder",
+       IN + "Inspect.test_symlink_to_a_program_in_a_writable_folder_refused", PY,
+       ("    bad = tree_problem(real, real)\n", "    bad = tree_problem(path, path)\n"))
+mutant("a probe run by its name again", IN + "Inspect.test_a_swap_after_the_check_runs_the_checked_file",
+       PY, ("left), executable=real)", "left), executable=None)"))
+mutant("a pid_file others can write vouches",
+       IN + "Inspect.test_pid_file_others_can_write_vouches_for_nothing", PY,
+       ("        if info.st_uid not in (os.getuid(), 0) or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n"
+        "            return None, (\"pid_file",
+        "        if False:\n            return None, (\"pid_file"))
+mutant("a planted temp file followed", MS + "StateDir.test_planted_tmp_symlink_never_followed", PY,
+       ("        with contextlib.suppress(FileNotFoundError):\n            os.unlink(tmp, dir_fd=dfd)\n", ""),
+       ("os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC",
+        "os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC"))
+mutant("folders above the state dir unchecked",
+       MS + "StateDir.test_state_dir_below_a_writable_folder_refused", PY,
+       ('        bad = tree_problem(fd_path(fd, d), f"the state dir {d}")\n', "        bad = None\n"))
 mutant("probes unchecked in the config", IN + "Inspect.test_probes_bounded_in_config", PY,
        ('    bad = probes_problem(cfg["probes"])\n    if bad:',
         '    bad = probes_problem(cfg["probes"])\n    if False:'))
