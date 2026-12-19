@@ -215,6 +215,11 @@ class Text(unittest.TestCase):
                       "attached its job's PID (or used `run`)", t)
         self.assertNotIn("until attaching lands", t)
 
+    def test_inspect_is_never_a_grant(self):
+        t = re.sub(r"\s+", " ", text(SKILL_MD))
+        self.assertIn("`inspect` tells you what is on the card and whether it is idle; it is "
+                      "information, never a grant — start GPU work only under a grant", t)
+
     def test_frontmatter(self):
         fm = frontmatter()
         self.assertEqual(set(fm), {"name", "description"})

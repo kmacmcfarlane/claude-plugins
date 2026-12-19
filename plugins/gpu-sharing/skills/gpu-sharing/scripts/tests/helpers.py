@@ -45,8 +45,12 @@ class FakeHost(gs.Host):
         self.bt, self.wall, self.boot = 5000.0, 1_700_000_000.0, "boot-a"
         self.used, self.total, self.apps, self.smi_rc = 512, 24000, None, 0
         self.slept = 0.0
+        self.on_sleep = None  # a test's hook, called after each sleep with the host
+        self.readings = 0
         self.set_ns(INIT)
         self.mounts("ext4")
+        # the boot time in wall seconds: a fake process started at tick N began N/100 s after
+        Path(self.proc, "stat").write_text("cpu  0 0 0 0\nbtime 1000000000\n")
 
     def set_ns(self, ns):
         p = Path(self.proc, "self", "ns")
@@ -99,6 +103,8 @@ class FakeHost(gs.Host):
 
     def sleep(self, s):
         self.advance(s)
+        if self.on_sleep:
+            self.on_sleep(self)
         if self.slept > 1e6:
             raise AssertionError("a wait ran away: over 1e6 fake seconds slept")
 
@@ -109,7 +115,11 @@ class FakeHost(gs.Host):
 
     def run(self, argv, timeout):
         assert not gs.LOCK_HELD, "a subprocess under the lock"
+        if argv[0] == "nvidia-smi":  # the defaults, when no config.json names the fakes
+            argv = ["fake-smi" if "--query-gpu=memory.used,memory.total" in argv
+                    else "fake-apps"]
         if argv[0] == "fake-smi":
+            self.readings += 1
             return self.smi_rc, f"{self.used}, {self.total}\n"
         if argv[0] == "fake-apps":
             if self.apps is None:
@@ -131,6 +141,7 @@ class Case(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.host = FakeHost(self.tmp)
         self.real_host = gs.HOST
+        self.addCleanup(gs.close_dirs)
         gs.HOST = self.host
         self.addCleanup(setattr, gs, "HOST", self.real_host)
         self.dir = str(self.tmp / "state")
@@ -140,7 +151,9 @@ class Case(unittest.TestCase):
     def write_config(self, extra):
         cfg = dict(FAKE_CONFIG, **self.config)
         cfg.update(extra)
-        Path(self.dir, "config.json").write_text(json.dumps(cfg))
+        path = Path(self.dir, "config.json")
+        path.write_text(json.dumps(cfg))
+        os.chmod(path, 0o600)  # owner-only, whatever the umask (a 002 umask makes it 664)
 
     def gs(self, *args):
         """Run a command in-process: (exit, stdout, stderr)."""
@@ -195,4 +208,5 @@ def real_dir(tmp, config=None):
     assert p.returncode == 0
     cfg = dict(FAKE_CONFIG, **(config or {}))
     Path(d, "config.json").write_text(json.dumps(cfg))
+    os.chmod(Path(d, "config.json"), 0o600)
     return d

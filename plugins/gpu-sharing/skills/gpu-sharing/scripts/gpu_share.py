@@ -25,8 +25,9 @@ import subprocess
 import sys
 import time
 
-FORMAT = 1
+FORMAT = 2  # 2: clean tickets and ended records; an older script refuses it
 STATE, LOCK, CONFIG = "state.json", "lock", "config.json"
+TMP = STATE + ".tmp"
 INIT_PIDNS = "pid:[4026531836]"  # the kernel's initial PID namespace
 NETWORK_FS = ("nfs", "cifs", "smb", "fuse.sshfs")  # flock and the boot clock are per host
 LOCK_TIMEOUT_S = 10
@@ -52,6 +53,20 @@ NSPID_MAX = 33  # PID namespaces nest at most 32 deep
 KILL_WAIT_MAX_S = 30
 OVERTIME_MIN_S = 600  # a hold is breakable this long past its expected end, or 25 % of its estimate
 REPORT_WAIT_S = 2 * READ_TIMEOUT_S + LOCK_TIMEOUT_S + 15  # a detached wrapper's attach report
+VERIFY_MAX_S = 3600  # the longest release verification
+VERIFY_POLL_S = 2  # how often a release verification reads again
+PROBES_MAX = 16  # probes in config.json
+PROBE_ARGS_MAX = 64  # words in one probe's argv
+PROBE_ARG_LEN = 4096  # characters in one argv word or path
+PROBE_TIMEOUT_MAX_S = 60
+PROBE_TIMEOUT_S = 5  # a probe's default timeout
+PROBE_READ_CAP = 4096  # bytes of a probe's output kept; the rest is read and dropped
+APPS_SHOWN_MAX = 64  # apps inspect lists one by one
+PROBES_BUDGET_S = 60  # every probe of one inspect together
+CLEAN_SETTLE_S = 60  # after a hold ends, how long its memory may take to leave
+ENDED_MAX = 32  # ended-ticket records kept for their waiters
+NOT_IDLE = ("the card is not idle with no holds: free the resident app (see inspect); a "
+            "clean slot is never granted beside it")
 SIGNALS_BY_NAME = {"TERM": signal.SIGTERM, "KILL": signal.SIGKILL}
 MASKED = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
@@ -68,6 +83,8 @@ EXIT = {
     7: ("refused by a rule", "the rule's sentence"),
     8: ("state dir missing, unusable or not writable, config refused, or the lock not taken in 10 s",
         "fail closed; the operator"),
+    6: ("released, but the memory did not drop (report only: the release stands, nothing "
+        "recorded)", "free it at the app level; the operator if it stays"),
     9: ("the state was written by a newer format", "update the plugin"),
     12: ("renew: your hold is gone", "stop starting GPU work under it; it was reclaimed or released"),
 }
@@ -87,6 +104,8 @@ DEFAULTS = {
     "ticket_ttl_s": 120,
     "poll_s": 10,
     "max_wait_min": 60,
+    "verify_timeout_s": 60,
+    "probes": [],
 }
 
 
@@ -133,6 +152,45 @@ class Host:
                 p.communicate(timeout=KILL_WAIT_S)
             raise subprocess.TimeoutExpired(argv, timeout)
         return p.returncode, out
+
+    def probe(self, argv, timeout, executable=None):
+        """Run one inspect probe: no shell, stdin from /dev/null, its own session, a hard
+        timeout, at most PROBE_READ_CAP bytes of output kept. (exit code or None on a
+        timeout or a failed start, the output kept, why when there is no exit code)."""
+        if LOCK_HELD:
+            raise RuntimeError("a probe was started inside a locked section")
+        try:
+            p = subprocess.Popen(argv, executable=executable, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+        except (OSError, ValueError) as e:
+            return None, b"", f"could not start ({e})"
+        deadline, buf, why = time.monotonic() + timeout, b"", None
+        fd = p.stdout.fileno()
+        try:
+            while True:
+                left = deadline - time.monotonic()
+                ready = select.select([fd], [], [], left)[0] if left > 0 else []
+                if not ready:
+                    why = f"timed out after {timeout:g} s"
+                    break
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                buf += chunk[:max(0, PROBE_READ_CAP - len(buf))]  # the rest is dropped
+            if why is None:
+                try:
+                    p.wait(timeout=max(0.0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    why = f"timed out after {timeout:g} s"
+        finally:
+            if p.returncode is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    p.wait(timeout=KILL_WAIT_S)
+            p.stdout.close()
+        return (None if why else p.returncode), buf, why
 
 
 HOST = Host()
@@ -230,8 +288,7 @@ def open_dir(d):
     if missing:
         raise Fail(8, f"no gpu-sharing state at {d} (missing {', '.join(missing)}): run "
                       "`init` on the GPU host, once, as the operator's host notes say")
-    if os.stat(d).st_uid != os.getuid():
-        raise Fail(8, f"the state dir {d} is owned by another user; refused")
+    dir_fd(d)  # opened and checked once for this command; every file is opened under it
     refuse_network_fs(os.path.realpath(d))
 
 
@@ -252,15 +309,170 @@ CONFIG_BOUNDS = {
     "ticket_ttl_s": (TTL_MIN_S, TTL_MAX_S, True),
     "poll_s": (POLL_MIN_S, POLL_MAX_S, False),
     "max_wait_min": (1, WEEK_MIN, True),
+    "verify_timeout_s": (0, VERIFY_MAX_S, False),
 }
+
+
+def owner_only(info, what):
+    """Why a file or dir that names commands this script runs (config.json: the reading
+    commands and the probes; the state dir that holds it) may not be trusted, or None: it
+    must belong to this user and be neither group- nor world-writable. info is the fstat of
+    the descriptor actually opened, never a re-stat of the path."""
+    if info.st_uid != os.getuid():
+        return f"{what} belongs to uid {info.st_uid}, not to this user"
+    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        return f"{what} is group- or world-writable"
+    return None
+
+
+_DIRFD = {}  # state dir -> its descriptor, opened and checked once per command
+
+
+def tree_problem(real, what):
+    """Why the folders above a real (symlink-free) path are not safe, or None: each, up to
+    /, must belong to root or this user and be writable by neither group nor others (as
+    OpenSSH's StrictModes asks), except a root-owned sticky folder such as /tmp, in which
+    others can neither rename nor replace an entry they do not own."""
+    p = os.path.dirname(real)
+    while True:
+        try:
+            info = os.lstat(p)
+        except OSError as e:
+            return f"{p}, above {what}, cannot be read ({e.strerror})"
+        if not stat.S_ISDIR(info.st_mode):
+            return f"{p}, above {what}, is not a folder (it changed while checked)"
+        if info.st_uid not in (os.getuid(), 0):
+            return f"{p}, above {what}, belongs to uid {info.st_uid}, neither this user nor root"
+        sticky_root = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+        if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not sticky_root:
+            return f"{p}, above {what}, is group- or world-writable"
+        if p == os.path.dirname(p):
+            return None
+        p = os.path.dirname(p)
+
+
+def fd_path(fd, fallback):
+    """The path the kernel holds for an open descriptor (the real one, whatever a symlink
+    said when it was opened)."""
+    try:
+        return os.readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        return os.path.realpath(fallback)
+
+
+def dir_fd(d):
+    """The state dir's descriptor: its owner and mode judged by fstat, the folders above
+    the folder it actually is judged by tree_problem. state.json, config.json and the lock
+    are opened relative to it. Raises Fail(8) when refused."""
+    if d in _DIRFD:
+        return _DIRFD[d]
+    try:
+        fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError as e:
+        raise Fail(8, f"the state dir {d} cannot be opened ({e.strerror}); refused")
+    bad = owner_only(os.fstat(fd), f"the state dir {d}")
+    if bad:
+        bad += "; refused: chmod 700 it" if "writable" in bad else "; refused"
+    else:
+        bad = tree_problem(fd_path(fd, d), f"the state dir {d}")
+        bad = bad and bad + "; refused: the state dir must sit where only you or root can write"
+    if bad:
+        os.close(fd)
+        raise Fail(8, bad)
+    _DIRFD[d] = fd
+    return fd
+
+
+def close_dirs():
+    for fd in _DIRFD.values():
+        with contextlib.suppress(OSError):
+            os.close(fd)
+    _DIRFD.clear()
+
+
+def dir_problem(d):
+    """Why the state dir is refused (another user's, writable by others, or below a folder
+    others can write), or None."""
+    try:
+        dir_fd(d)
+    except Fail as e:
+        return e.msg
+    return None
+
+
+def trusted_exec(path):
+    """(the real path to run, None), or (None, why): a probe's program is resolved through
+    every symlink, and that real file must be a regular file owned by this user or root and
+    writable by neither group nor others, and so must every folder above it (tree_problem).
+    The probe then runs that checked path, never the name it was given."""
+    real = os.path.realpath(path)
+    try:
+        fd = os.open(real, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as e:
+        return None, f"{path} cannot be opened ({e.strerror})"
+    try:
+        info = os.fstat(fd)
+    finally:
+        os.close(fd)
+    if not stat.S_ISREG(info.st_mode):
+        return None, f"{real} is not a regular file"
+    if info.st_uid not in (os.getuid(), 0):
+        return None, f"{real} belongs to uid {info.st_uid}, neither this user nor root"
+    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        return None, f"{real} is group- or world-writable"
+    bad = tree_problem(real, real)
+    return (None, bad) if bad else (real, None)
+
+
+def probes_problem(v):
+    """The first malformed probe entry, as a sentence; None when every one fits."""
+    if not isinstance(v, list) or len(v) > PROBES_MAX:
+        return f"probes must be a list of at most {PROBES_MAX}"
+    for i, p in enumerate(v):
+        at = f"probes[{i}]"
+        if not isinstance(p, dict) or set(p) - {"name", "cmd", "pid_file", "timeout_s"}:
+            return f"{at} must be an object with name, cmd, and optionally pid_file, timeout_s"
+        name = p.get("name")
+        if not (isinstance(name, str) and name.strip() and len(name) <= STR_CAP):
+            return f"{at}.name must be a string of 1 to {STR_CAP} characters"
+        cmd = p.get("cmd")
+        if not (isinstance(cmd, list) and 0 < len(cmd) <= PROBE_ARGS_MAX
+                and all(isinstance(a, str) and len(a) <= PROBE_ARG_LEN and "\0" not in a
+                        for a in cmd) and os.path.isabs(cmd[0])):
+            return (f"{at}.cmd must be an argv list of 1 to {PROBE_ARGS_MAX} strings, its "
+                    "first an absolute path (no shell runs it)")
+        pf = p.get("pid_file")
+        if pf is not None and not (isinstance(pf, str) and os.path.isabs(pf)
+                                   and len(pf) <= PROBE_ARG_LEN and "\0" not in pf):
+            return f"{at}.pid_file must be an absolute path"
+        if not number(p.get("timeout_s", PROBE_TIMEOUT_S), 0, PROBE_TIMEOUT_MAX_S, lo_open=True):
+            return f"{at}.timeout_s must be a finite number above 0 and at most {PROBE_TIMEOUT_MAX_S}"
+    return None
 
 
 def load_config(d):
     cfg, origin, ignored = dict(DEFAULTS), {k: "default" for k in DEFAULTS}, []
     path = os.path.join(d, CONFIG)
-    if os.path.exists(path):
+    try:
+        # under the dir's descriptor, never through a symlink, without blocking, judged on
+        # the descriptor read: the config names the commands this script runs
+        fd = os.open(CONFIG, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     dir_fd=dir_fd(d))
+    except FileNotFoundError:
+        fd = None
+    except OSError as e:
+        raise Fail(8, f"config refused: {path} cannot be opened ({e.strerror}; a symlink is "
+                      "refused)")
+    if fd is not None:
         try:
-            with open(path, encoding="utf-8") as f:
+            with os.fdopen(fd, encoding="utf-8") as f:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise Fail(8, f"config refused: {path} is not a regular file")
+                bad = owner_only(info, path)
+                if bad:
+                    raise Fail(8, f"config refused: {bad}; nothing from it is run (chmod 600 "
+                                  "it, as its owner)")
                 raw = json.load(f)
             if not isinstance(raw, dict):
                 raise ValueError("not a JSON object")
@@ -283,6 +495,9 @@ def load_config(d):
             raise Fail(8, f"config refused: {k} must be a list of strings (an argv)")
     if not isinstance(cfg["measure"], bool):
         raise Fail(8, "config refused: measure must be true or false")
+    bad = probes_problem(cfg["probes"])
+    if bad:
+        raise Fail(8, f"config refused: {bad}")
     if cfg["reserve_mib"] < cfg["idle_floor_mib"]:
         raise Fail(8, "config refused: reserve_mib must be at least idle_floor_mib "
                       "(the reserve covers the idle floor's own memory)")
@@ -296,7 +511,8 @@ def load_config(d):
 def load_state(d):
     path = os.path.join(d, STATE)
     try:
-        with open(path, encoding="utf-8") as f:
+        fd = os.open(STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd(d))
+        with os.fdopen(fd, encoding="utf-8") as f:
             st = json.load(f)
     except (OSError, ValueError, RecursionError) as e:
         raise Fail(8, f"the state file {path} is unreadable ({type(e).__name__}); "
@@ -311,6 +527,7 @@ def load_state(d):
     for k in ("holds", "tickets"):
         st.setdefault(k, [])
     st.setdefault("seq", 0)
+    st["format"] = FORMAT  # written back as this format: older scripts then refuse it
     bad = shape_problem(st)
     if bad:
         raise Fail(8, f"the state file {path} is malformed at {bad}; left untouched: fix "
@@ -340,6 +557,13 @@ def shape_problem(st):
             return k
     if "freed_bt" in st and not _is(st["freed_bt"], NUM):
         return "freed_bt"
+    ended = st.get("ended", [])
+    if not isinstance(ended, list) or len(ended) > ENDED_MAX:
+        return "ended"
+    for i, e in enumerate(ended):
+        if not (isinstance(e, dict) and _is(e.get("id"), str) and _is(e.get("why"), str)
+                and _is(e.get("bt"), NUM)):
+            return f"ended[{i}]"
     for name, fields in (("holds", HOLD), ("tickets", TICKET)):
         for i, x in enumerate(st[name]):
             if not isinstance(x, dict):
@@ -349,6 +573,8 @@ def shape_problem(st):
                     return f"{name}[{i}].{k}"
             if x["mode"] not in ("shared", "exclusive"):
                 return f"{name}[{i}].mode"
+            if "clean" in x and not isinstance(x["clean"], bool):
+                return f"{name}[{i}].clean"
             for j, rec in enumerate(x.get("pids") or []):
                 if not (isinstance(rec, dict) and _is(rec.get("pid"), int)
                         and _is(rec.get("start_ticks"), int)):
@@ -372,27 +598,29 @@ def serialize(st):
 
 def save_state(d, st):
     """Temp file, fsync, rename: a reader sees the old state or the new, never a torn one."""
-    path = os.path.join(d, STATE)
-    tmp = path + ".tmp"
+    dfd = dir_fd(d)
+    tmp = TMP
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        # a stale temp (or a planted symlink) is unlinked, never followed; the new one is
+        # made exclusively, so nothing written here lands outside the dir
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp, dir_fd=dfd)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=dfd)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(serialize(st))
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        os.replace(tmp, STATE, src_dir_fd=dfd, dst_dir_fd=dfd)
     except BaseException as e:
-        if tmp != path:
+        if tmp != STATE:
             with contextlib.suppress(OSError):
-                os.unlink(tmp)
+                os.unlink(tmp, dir_fd=dfd)
         if isinstance(e, OSError):
             raise Fail(8, f"the state could not be written ({e}); the old state stands")
         raise
     with contextlib.suppress(OSError):
-        fd = os.open(d, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        os.fsync(dfd)
 
 
 @contextlib.contextmanager
@@ -403,7 +631,7 @@ def locked(d):
     fd = -1
     try:
         try:
-            fd = os.open(os.path.join(d, LOCK), os.O_RDONLY | os.O_CLOEXEC)
+            fd = os.open(LOCK, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd(d))
         except OSError as e:
             raise Fail(8, f"the lock file in {d} cannot be opened ({e}); run `init` once")
         deadline = time.monotonic() + LOCK_TIMEOUT_S
@@ -831,6 +1059,44 @@ def queue_order(tickets):
     return sorted(tickets, key=lambda t: (-t["priority"], t["seq"]))
 
 
+def idle_card(reading, cfg):
+    """The one idle test, shared by inspect's verdict and clean slots: used ≤ idle_floor +
+    slack_card and, on a sighted reading, no listed app above 256 MiB. (idle, why not)."""
+    if not (reading["measured"] and reading["ok"]):
+        return False, "no reading"
+    floor, slack, used = cfg["idle_floor_mib"], slack_card(reading["total"]), reading["used"]
+    if used > floor + slack:
+        return False, f"{used} MiB used, above the idle floor {floor} + slack {slack} MiB"
+    big = [(p, m) for p, m in reading["apps"] or [] if m > APP_MIN_MIB] if reading["sighted"] else []
+    if big:
+        return False, "listed apps above {} MiB: {}".format(
+            APP_MIN_MIB, ", ".join(f"pid {p} {m} MiB" for p, m in big[:8]))
+    return True, None
+
+
+def clean_stuck(t, st, reading, cfg):
+    """A clean head ticket that nothing in the protocol can clear: no hold is left, the
+    last hold ended at least CLEAN_SETTLE_S before the reading, and the card still fails
+    the idle test."""
+    return (t.get("clean") and not st["holds"] and reading["measured"] and reading["ok"]
+            and reading["bt"] >= st.get("freed_bt", float("-inf")) + CLEAN_SETTLE_S
+            and not idle_card(reading, cfg)[0])
+
+
+def end_ticket(st, t, why, now):
+    """Drop a ticket and keep why for its waiter (the newest ENDED_MAX, an hour at most)."""
+    st["tickets"].remove(t)
+    kept = [e for e in st.get("ended", []) if now["bt"] - e["bt"] < TTL_MAX_S * 2]
+    st["ended"] = (kept + [{"id": t["id"], "why": why, "bt": now["bt"]}])[-ENDED_MAX:]
+
+
+def ended_why(st, tid):
+    for e in st.get("ended", []):
+        if e["id"] == tid:
+            return e["why"]
+    return None
+
+
 def why_not(t, holds, U, passed, reading, cfg):
     """Why ticket t cannot be granted now; None when it can."""
     if reading["measured"] and not reading["ok"]:
@@ -838,6 +1104,10 @@ def why_not(t, holds, U, passed, reading, cfg):
     if t["mode"] == "exclusive":
         if holds:
             return "exclusive: waits until no hold is left"
+        if t.get("clean"):
+            idle, why = idle_card(reading, cfg)
+            if not idle:
+                return f"clean: waits until the card is idle ({why})"
     elif any(h["mode"] == "exclusive" for h in holds):
         return "an exclusive hold is in place"
     cap = cap_of(reading, cfg)
@@ -868,6 +1138,10 @@ def grant_pass(st, reading, cfg, now):
             continue
         if t["holder"] in {h["holder"] for h in st["holds"]}:
             ev.append(("skipped", t["id"], t["holder"], "its holder already has a hold"))
+            continue
+        if clean_stuck(t, st, reading, cfg):
+            end_ticket(st, t, NOT_IDLE, now)  # it must not hold the head for its max-wait
+            ev.append(("dropped", t["id"], t["holder"], "not-idle: " + NOT_IDLE))
             continue
         if why_not(t, st["holds"], U, passed, reading, cfg) is not None:
             break  # strict head-of-line: nothing passes the head
@@ -986,7 +1260,8 @@ def overtime_text(h, now):
 
 
 def hold_line(h, now):
-    s = (f"hold {h['id']} {h['holder']} {h['mode']} {h['vram_mib']} MiB "
+    s = (f"hold {h['id']} {h['holder']} {h['mode']}{' clean' if h.get('clean') else ''} "
+         f"{h['vram_mib']} MiB "
          f"purpose \"{h['purpose']}\", expected end "
          f"{host_time(now, h['granted_bt'] + h['est_min'] * 60)}")
     if h["pids"]:
@@ -1002,7 +1277,8 @@ def hold_line(h, now):
 
 
 def ticket_line(t, pos, now):
-    return (f"ticket {t['id']} #{pos} {t['holder']} {t['mode']} {t['vram_mib']} MiB "
+    return (f"ticket {t['id']} #{pos} {t['holder']} {t['mode']}"
+            f"{' clean' if t.get('clean') else ''} {t['vram_mib']} MiB "
             f"purpose \"{t['purpose']}\", waiting {round((now['bt'] - t['requested_bt']) / 60)} min")
 
 
@@ -1055,13 +1331,20 @@ def ticket_from(args, cfg, st, now):
     holder = clean(args.holder)
     if not holder:
         raise Fail(2, "--holder must name you")
+    if getattr(args, "clean", False):
+        if args.mode != "exclusive":
+            raise Fail(2, "--clean is a clean-measurement exclusive slot: pass --mode exclusive")
+        if not cfg["measure"]:
+            raise Fail(7, "--clean needs a VRAM reading to see the card at its idle floor, and "
+                          "measure is false on this host")
     st["seq"] += 1
     return {"id": new_id("g-"), "holder": holder, "purpose": clean(args.purpose),
             "job": clean(args.job or ""), "mode": args.mode, "vram_mib": args.vram,
             "priority": args.priority, "est_min": args.est_min,
             "lease_s": cfg["lease_s"] if args.lease is None else args.lease,
             "ttl_s": ttl, "max_wait_s": max_wait * 60, "seq": st["seq"],
-            "requested_bt": now["bt"], "requested_wall": now["wall"], "polled_bt": now["bt"]}
+            "requested_bt": now["bt"], "requested_wall": now["wall"], "polled_bt": now["bt"],
+            "clean": bool(getattr(args, "clean", False))}
 
 
 def do_request(d, cfg, args, reading):
@@ -1078,6 +1361,8 @@ def do_request(d, cfg, args, reading):
         if granted is not None:
             granted["claimed"] = True
             return 0, granted, None
+        if ended_why(st, t["id"]):
+            return 7, t, {"ended": ended_why(st, t["id"])}
         warn = None
         est = clear_estimate(st, now, t)
         if t["max_wait_s"] < est:
@@ -1148,6 +1433,8 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
                 h["claimed"] = True
                 return "granted", h, fresh
             t = find(st["tickets"], "id", tid)
+            if t is None and ended_why(st, tid):
+                return "ended", None, ended_why(st, tid)
             if t is None:
                 raise Fail(5, f"no ticket or hold {tid}: it expired, was reclaimed, released "
                               "or cancelled; do not start GPU work under it")
@@ -1168,6 +1455,8 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
             return "waiting", t, {"ttl_s": t["ttl_s"]}
 
         (kind, x, extra), _ = transact(d, cfg, reading, body)
+        if kind == "ended":
+            return 7, [f"ticket {tid} ended: {extra}"], {"ticket": tid, "ended": extra}
         if kind == "granted":
             if _SIGNALS:
                 return on_signal(d, cfg, tid, ours=extra)
@@ -1246,12 +1535,15 @@ def _init(args):
     made = []
     try:
         os.chmod(d, 0o700)
-        os.close(os.open(os.path.join(d, LOCK), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        dfd = dir_fd(d)  # refuses a dir below a folder others can write
+        os.close(os.open(LOCK, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
+                         dir_fd=dfd))
         made.append(os.path.join(d, LOCK))
         with locked(d):
             save_state(d, st)
     except BaseException:
         # a half-made dir would refuse the next init: take back what this one made
+        close_dirs()
         for f in made + [os.path.join(d, STATE)]:
             with contextlib.suppress(OSError):
                 os.unlink(f)
@@ -1271,7 +1563,14 @@ def cmd_request(d, cfg, args):
             return on_signal(d, cfg, x["id"], ours=(code == 0))
     if code == 0:
         return granted_out(d, x, reading)
+    if code == 7:
+        return ended_out(x, extra)
     return 3, queued_out(x, extra), {"ticket": x, "warning": extra["warning"]}
+
+
+def ended_out(t, extra):
+    return 7, [f"ticket {t['id']} ended: {extra['ended']}"], {"ticket": t,
+                                                              "ended": extra["ended"]}
 
 
 def cmd_acquire(d, cfg, args):
@@ -1287,6 +1586,8 @@ def _acquire(d, cfg, args):
         if _SIGNALS:
             return on_signal(d, cfg, x["id"], ours=True)
         return granted_out(d, x, reading)
+    if code == 7:
+        return ended_out(x, extra)
     code, lines, data = wait_loop(d, cfg, x["id"], args.timeout, poll_of(args, cfg),
                                   None, cancel=not getattr(args, "keep_ticket", False))
     if code == 3 and extra.get("warning"):
@@ -1302,14 +1603,16 @@ def cmd_wait(d, cfg, args):
 
 
 def cmd_release(d, cfg, args):
-    reading = take_reading(cfg)
+    timeout_s = cfg["verify_timeout_s"] if args.verify_timeout is None else args.verify_timeout
+    bounded("--verify-timeout", timeout_s, 0, VERIFY_MAX_S)
+    reading = take_reading(cfg)  # the reading before the release: verification's baseline
 
     def body(ctx):
         st = ctx.st
         if args.holder is not None:
             kind, x = entry_by_holder(st, clean(args.holder))
             if kind is None:
-                return 0, [f"no entry for {clean(args.holder)}; nothing to release"], {}
+                return (0, [f"no entry for {clean(args.holder)}; nothing to release"], {}), None
         else:
             key = args.id or args.ticket
             kind, x = "hold", find(st["holds"], "id", key)
@@ -1318,12 +1621,112 @@ def cmd_release(d, cfg, args):
             if x is None:
                 raise Fail(5, f"no {'hold' if args.id else 'ticket or hold'} {key}: it "
                               "expired, was reclaimed, released or cancelled")
+        # the hold set as it was, for verification after the lock is closed
+        before = copy.deepcopy(st["holds"]) if kind == "hold" else None
         (st["holds"] if kind == "hold" else st["tickets"]).remove(x)
         ctx.grant()
         verb = "released" if kind == "hold" else "cancelled"
-        return 0, [f"{verb} {x['id']} ({x['holder']})"], {kind: x}
-    out, _ = transact(d, cfg, reading, body)
-    return out
+        return (0, [f"{verb} {x['id']} ({x['holder']})"], {kind: x}), before
+    (out, before), _ = transact(d, cfg, reading, body)
+    if before is None:
+        return out
+    # the lock is closed: every reading and poll below runs outside it
+    code, lines, data = out
+    ok, more, info = verify_release(d, cfg, reading, data["hold"]["id"], before, timeout_s)
+    return (0 if ok else 6), lines + more, dict(data, verify=info)
+
+
+def slack_hold(vram):
+    return max(SLACK_MIN_MIB, vram * 5 // 100)
+
+
+def app_name(pid):
+    try:
+        raw = _read_bytes(pid, "cmdline")
+    except Unreadable:
+        return "?"
+    first = (raw or b"").split(b"\0", 1)[0].decode("utf-8", "replace")
+    return clean(os.path.basename(first)) or "?"
+
+
+def verify_plan(cfg, before, hid, holds):
+    """How a release of hid is verified, from the reading taken just before it and the hold
+    set then: ('per-pid', the hold's apps), ('unaccounted', U at grant), ('blind', the
+    expected drop), or ('unverified', why). Reads /proc; never under the lock."""
+    h = find(holds, "id", hid)
+    if not before["measured"]:
+        return "unverified", "measure is false on this host: no reading to verify against"
+    if not before["ok"]:
+        return "unverified", "the reading before the release failed: " + before["error"]
+    slack = slack_hold(h["vram_mib"])
+    if before["sighted"]:
+        keys = attribution_keys(holds, Procs())
+        mine = [(pid, mib, start_ticks(pid)) for pid, mib in before["apps"]
+                if attributed(pid, keys) == hid]
+        if sum(m for _, m, _ in mine) > slack:
+            return "per-pid", mine
+        if _is(h.get("u_at_grant"), NUM):
+            return "unaccounted", h["u_at_grant"]
+    others = sum(o["vram_mib"] for o in holds if o["id"] != hid)
+    return "blind", min(h["vram_mib"], max(0, before["used"] - others - cfg["idle_floor_mib"]))
+
+
+def freed_now(cfg, before, branch, arg, slack, known, now):
+    """(freed, what is still seen) for one poll's reading, now."""
+    if not now["ok"]:
+        return False, [f"reading: {now['error']}"]
+    if branch == "per-pid":
+        if now["apps"] is None:
+            return False, ["the apps list cannot be read now"]
+        listed = dict((p, m) for p, m in now["apps"])
+        left = [(p, listed[p]) for p, _, start in arg
+                if listed.get(p, 0) > slack and start is not None and start_ticks(p) == start]
+        return not left, [f"pid {p} {app_name(p)} still lists {m} MiB" for p, m in left]
+    try:
+        holds = load_state(known["dir"])["holds"]  # read-only: a rename is atomic
+    except Fail:
+        holds = None
+    # holds granted after the release may have loaded since (with no PIDs attached yet,
+    # unattributed): allow for their budgets in both tests below
+    new = sum(o["vram_mib"] for o in holds or [] if o["id"] not in known["ids"])
+    if branch == "unaccounted":
+        if not now["sighted"] or holds is None:
+            return False, ["this reading is not sighted, or the state cannot be read"]
+        U, un, _ = memory_view(now, holds, cfg)
+        lines = [f"pid {p} {app_name(p)} lists {m} MiB, unattributed" for p, m in un]
+        return U <= arg + slack + new, [f"unaccounted {U} MiB > {arg} MiB at grant + {slack} "
+                                        f"MiB + {new} MiB granted since"] + lines
+    target = before["used"] - 0.9 * arg + new
+    return now["used"] <= target, [f"{now['used']} MiB used > {round(target)} MiB expected "
+                                   f"after the release ({before['used']} before)"]
+
+
+def verify_release(d, cfg, before, hid, holds, timeout_s):
+    """Report-only: poll the reading, outside the lock, until the released hold's memory has
+    left the card or timeout_s passes. Nothing is recorded either way: the next reading's U
+    counts whatever is still there. (ok, lines, data)."""
+    branch, arg = verify_plan(cfg, before, hid, holds)
+    if branch == "unverified":
+        return True, [f"not verified: {arg}"], {"result": "unverified", "why": arg}
+    h = find(holds, "id", hid)
+    slack = slack_hold(h["vram_mib"])
+    known = {"dir": d, "ids": {o["id"] for o in holds}}
+    deadline = HOST.boottime() + timeout_s
+    while True:
+        now = take_reading(cfg)
+        ok, seen = freed_now(cfg, before, branch, arg, slack, known, now)
+        if ok:
+            return True, [f"verified: its memory has left the card ({branch})"], {
+                "result": "freed", "branch": branch}
+        left = deadline - HOST.boottime()
+        if left <= 0:
+            break
+        HOST.sleep(min(VERIFY_POLL_S, left))
+    return False, ([f"NOT FREED after {timeout_s:g} s ({branch}): the release stands and "
+                    "nothing is recorded, but the memory is still on the card"] + seen
+                   + ["free it at the app level (unload the model, the server's free call, or "
+                      "stop the app); the next reading counts whatever is still there"]), {
+        "result": "not-freed", "branch": branch, "seen": seen}
 
 
 def cmd_renew(d, cfg, args):
@@ -1392,7 +1795,264 @@ def cmd_config(d, cfg, args, origin, ignored):
     lines = [f"{k} = {json.dumps(cfg[k])} ({origin[k]})" for k in DEFAULTS]
     if ignored:
         lines.append("ignored keys in config.json: " + ", ".join(sorted(ignored)))
-    return 0, lines, {"config": cfg, "origin": origin, "ignored": ignored}
+    return 0, lines, {"config": {k: cfg[k] for k in DEFAULTS}, "origin": origin,
+                      "ignored": ignored}
+
+
+# ---------------------------------------------------------------- inspect
+
+NOT_A_GRANT = ("inspect is information, never a grant: start GPU work only under a grant "
+               "(exit 0 from request, wait or acquire, or inside run)")
+
+
+def read_pid_file(path):
+    """(PID, None) from a probe's pid_file, or (None, why). A regular file only, opened
+    without blocking, its first 64 bytes read."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as e:
+        return None, f"pid_file cannot be read ({e.strerror})"
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return None, "pid_file is not a regular file"
+        if info.st_uid not in (os.getuid(), 0) or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return None, ("pid_file belongs to another user, or others can write it: it "
+                          "vouches for nothing")
+        raw = os.read(fd, 64)
+    except OSError as e:
+        return None, f"pid_file cannot be read ({e.strerror})"
+    finally:
+        os.close(fd)
+    try:
+        pid = int(raw.split()[0])
+    except (ValueError, IndexError):
+        return None, "pid_file holds no PID"
+    if not 1 < pid <= PID_MAX:
+        return None, "pid_file holds no usable PID"
+    began = started_wall(pid)
+    if began is None:
+        return None, f"the process {pid} in pid_file is not running, or its start is unknown"
+    if info.st_mtime < began - 1:  # btime has whole-second granularity
+        return None, (f"pid_file is older than the process {pid} it names: a stale file, "
+                      "so it vouches for nothing")
+    return pid, None
+
+
+def started_wall(pid):
+    """When a process started, in wall-clock seconds (the boot time from /proc/stat plus its
+    start ticks), or None when that cannot be read."""
+    ticks = start_ticks(pid)
+    if ticks is None:
+        return None
+    try:
+        with open(os.path.join(HOST.proc, "stat")) as f:
+            btime = next(int(ln.split()[1]) for ln in f if ln.startswith("btime "))
+        return btime + ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def run_probes(cfg):
+    """Each probe's result: idle (exit 0), busy (exit 1), or unknown (anything else, a
+    timeout, a failed start). Runs with no lock open."""
+    out, end = [], time.monotonic() + PROBES_BUDGET_S
+    for p in cfg["probes"]:
+        left = end - time.monotonic()
+        real, refused = trusted_exec(p["cmd"][0])
+        if refused:
+            rc, raw, why = None, b"", f"refused, not run: {refused}"
+        elif left <= 0:
+            rc, raw, why = None, b"", f"not run: the {PROBES_BUDGET_S} s for all probes is spent"
+        else:  # the checked real file runs, never cmd[0] looked up again
+            rc, raw, why = HOST.probe(list(p["cmd"]), min(p.get("timeout_s", PROBE_TIMEOUT_S),
+                                                          left), executable=real)
+        result = {0: "idle", 1: "busy"}.get(rc, "unknown") if why is None else "unknown"
+        text = raw.decode("utf-8", "replace").splitlines()
+        line = clean(text[0]) if text else ""
+        pid, pid_why = read_pid_file(p["pid_file"]) if p.get("pid_file") else (None, None)
+        out.append({"name": clean(p["name"]), "result": result, "line": line,
+                    "why": why or (None if result != "unknown" else f"exit {rc}"),
+                    "pid": pid, "pid_why": pid_why})
+    return out
+
+
+def judge(reading, cfg, apps, probes):
+    """(verdict, evidence lines): idle, idle-resident, busy or unknown, from memory and the
+    probes only (how busy the cores read is never evidence). apps: dicts with pid, argv0,
+    mib and the PIDs of its ancestry (chain, for resident apps on sighted readings)."""
+    if not reading["measured"]:
+        return "unknown", ["measure is false in the host config: there is no reading"]
+    if not reading["ok"]:
+        return "unknown", [reading["error"]]
+    floor, slack, used = cfg["idle_floor_mib"], slack_card(reading["total"]), reading["used"]
+    idle, _ = idle_card(reading, cfg)  # the same test a clean slot is granted on
+    busy = [f"probe {p['name']} reports busy" for p in probes if p["result"] == "busy"]
+    if not reading["sighted"]:
+        if busy:
+            return "busy", busy
+        if idle:
+            return "idle", [f"{used} MiB used, within the idle floor {floor} + slack {slack} "
+                            "MiB: memory only; processes not visible"]
+        return "busy", [f"{used} MiB used, above the idle floor {floor} + slack {slack} MiB: "
+                        "memory in use; owner not visible"]
+    if busy:
+        return "busy", busy
+    resident = [a for a in apps if a["mib"] > APP_MIN_MIB]
+    if idle:
+        return "idle", [f"{used} MiB used, within the idle floor {floor} + slack {slack} MiB; "
+                        f"no listed app above {APP_MIN_MIB} MiB"]
+    uncovered, unsure, covered = [], [], []
+    for a in resident:
+        cov = [p for p in probes if p["pid"] is not None and p["pid"] in a["chain"]]
+        idle = [p for p in cov if p["result"] == "idle"]
+        if idle:
+            covered.append(f"app pid {a['pid']} {a['argv0']} {a['mib']} MiB: probe "
+                           f"{idle[0]['name']} reports idle")
+        elif cov:
+            unsure.append(f"app pid {a['pid']} {a['argv0']} {a['mib']} MiB: probe "
+                          f"{cov[0]['name']} {cov[0]['why'] or 'failed'}; never counted idle")
+        else:
+            uncovered.append(f"app pid {a['pid']} {a['argv0']} {a['mib']} MiB, no idle probe "
+                             "covers it")
+    if uncovered:
+        return "busy", uncovered
+    if unsure:
+        return "unknown", unsure
+    rest = used - floor - sum(a["mib"] for a in resident)
+    if not resident or rest > slack:
+        return "busy", [f"{max(0, rest)} MiB above the idle floor is not on an app an idle "
+                        f"probe covers (slack {slack} MiB)"]
+    return "idle-resident", covered + [f"{max(0, rest)} MiB else above the idle floor, within "
+                                       f"slack {slack} MiB"]
+
+
+def blind_reason(reading, cfg):
+    if own_pidns() != INIT_PIDNS:
+        return "not in the host's initial PID namespace"
+    if reading["apps"] is None:
+        return "the apps list is not readable"
+    return "the apps listed cover less than used - idle_floor - slack_card"
+
+
+def inspect_sources(d):
+    """(config or None, state or None, view lines, notes): read only, never created."""
+    view, notes, cfg, st = [], [], None, None
+    if not os.path.isdir(d):
+        view.append(f"no protocol state at {d}: attribution to holds unavailable")
+        cfg = dict(DEFAULTS)
+        return cfg, st, view, notes
+    bad = dir_problem(d)
+    if bad:
+        view.append(f"{bad}: nothing read from it")
+        return None, None, view, [bad]
+    try:
+        cfg = load_config(d)[0]
+    except Fail as e:
+        notes.append(e.msg)
+    if os.path.exists(os.path.join(d, STATE)):
+        try:
+            st = load_state(d)  # no lock: a rename is atomic
+            view.append(f"state dir {d} (instance {st.get('instance', '?')})")
+        except Fail as e:
+            view.append(f"state dir {d}: {e.msg}; attribution to holds unavailable")
+    else:
+        view.append(f"no protocol state at {d}: attribution to holds unavailable")
+    return cfg, st, view, notes
+
+
+def cmd_inspect(args):
+    """What is on the card, whose it is, and whether it is idle. Read-only: no lock, no
+    write, nothing created; exit 0 whatever the verdict."""
+    try:
+        return _inspect(args)
+    except (Fail, OSError) as e:
+        msg = e.msg if isinstance(e, Fail) else str(e)
+        return 0, [msg, "verdict: unknown", "  " + msg, NOT_A_GRANT], {
+            "verdict": "unknown", "evidence": [msg]}
+
+
+def _inspect(args):
+    d = resolve_dir(args.dir)
+    cfg, st, lines, notes = inspect_sources(d)
+    data = {"dir": d, "instance": (st or {}).get("instance"), "notes": notes}
+    if cfg is None:
+        lines += notes + ["verdict: unknown"] + ["  " + n for n in notes] + [NOT_A_GRANT]
+        return 0, lines, dict(data, verdict="unknown", evidence=notes)
+    reading = take_reading(cfg)
+    holds = (st or {}).get("holds", [])
+    floor = cfg["idle_floor_mib"]
+    if not reading["measured"]:
+        mode = "unmeasured"
+    elif not reading["ok"]:
+        mode = "failed"
+    else:
+        mode = "sighted" if reading["sighted"] else "blind"
+    why_blind = blind_reason(reading, cfg) if mode == "blind" else None
+    lines.append(f"reading: {mode}" + (f" ({why_blind})" if why_blind else "")
+                 + (f", {reading['used']} of {reading['total']} MiB used, idle floor {floor} "
+                    "MiB" if reading["ok"] and reading["measured"] else
+                    (f": {reading['error']}" if mode == "failed" else "")))
+    apps = []
+    if reading["ok"] and reading["measured"] and reading["apps"] is not None:
+        keys = attribution_keys(holds, Procs()) if mode == "sighted" else {}
+        by_id, here = {h["id"]: h for h in holds}, own_pidns() == INIT_PIDNS
+        for pid, mib in reading["apps"]:
+            # listed PIDs are the host's: a name is read only in the host's PID namespace
+            a = {"pid": pid, "mib": mib, "argv0": app_name(pid) if here else "?", "hold": None,
+                 "chain": ([p for p, _ in ancestry(pid)]
+                           if mode == "sighted" and mib > APP_MIN_MIB else [])}
+            hid = attributed(pid, keys) if mode == "sighted" else None
+            if hid is not None:
+                h = by_id[hid]
+                a.update(hold=hid, holder=h["holder"], purpose=h["purpose"])
+            apps.append(a)
+        lines.append(f"loaded: {len(apps)} listed app{'' if len(apps) == 1 else 's'}")
+        for a in apps[:APPS_SHOWN_MAX]:
+            owner = (f"hold {a['hold']} ({a['holder']}, {a['purpose']})" if a["hold"] else
+                     "unattributed" if mode == "sighted" else "owner not visible (blind)")
+            lines.append(f"  pid {a['pid']} {a['argv0']} {a['mib']} MiB: {owner}")
+        if len(apps) > APPS_SHOWN_MAX:
+            lines.append(f"  ... and {len(apps) - APPS_SHOWN_MAX} more (--json lists every one)")
+    unlisted = None
+    if reading["ok"] and reading["measured"]:
+        unlisted = max(0, reading["used"] - floor - sum(a["mib"] for a in apps))
+        if unlisted:
+            lines.append(f"unlisted: {unlisted} MiB in use above the idle floor that no listed "
+                         "app shows")
+    if mode == "blind":
+        lines.append("not visible from here: apps on this card cannot be seen; memory in use "
+                     "cannot be assigned to a process or a hold; run inspect in the GPU host's "
+                     "PID namespace (on the host itself) to see them")
+    procs = Procs()
+    for h in holds:
+        lines.append(hold_line(h, clock()))
+        lines += ["  " + v["line"] for v in pid_views(d, h, procs)]
+    for pos, t in enumerate(queue_order((st or {}).get("tickets", [])), 1):
+        lines.append(ticket_line(t, pos, clock()))
+    if holds:
+        lines.append("note: a granted hold may load at any time, whatever the card shows now")
+    probes, skipped = [], None
+    if cfg["probes"]:
+        skipped = "--no-probe" if args.no_probe else None
+        if skipped:
+            lines.append(f"probes skipped: {skipped}")
+        else:
+            probes = run_probes(cfg)  # no lock is open: inspect takes none
+    for p in probes:
+        lines.append(f"probe {p['name']}: {p['result']}"
+                     + (f" ({p['why']})" if p["why"] else "")
+                     + (f": {p['line']}" if p["line"] else "")
+                     + ("" if p["pid"] is not None else
+                        f"; covers no app ({p['pid_why'] or 'no pid_file'})"))
+    verdict, evidence = judge(reading, cfg, apps, probes)
+    lines += notes + [f"verdict: {verdict}"] + ["  " + e for e in evidence] + [NOT_A_GRANT]
+    return 0, lines, dict(data, reading={k: reading[k] for k in ("used", "total", "ok", "error")},
+                          mode=mode, blind_reason=why_blind, idle_floor_mib=floor,
+                          apps=apps, unlisted_mib=unlisted,
+                          holds=holds, queue=queue_order((st or {}).get("tickets", [])),
+                          probes=probes, probes_skipped=skipped, verdict=verdict,
+                          evidence=evidence)
 
 
 # ---------------------------------------------------------------- processes
@@ -1667,7 +2327,7 @@ def cmd_run(d, cfg, args):
         raise Fail(2, "run needs the command after --")
     if args.id is not None:
         extra = [k for k in RUN_ACQUIRE if getattr(args, k) is not None]
-        if extra or args.priority:
+        if extra or args.priority or args.clean:
             raise Fail(2, "run --id uses a hold you have: no request options with it")
     else:
         missing = [k for k in RUN_REQUIRED if getattr(args, k) is None]
@@ -1898,6 +2558,8 @@ def parser():
         sp.add_argument("--priority", type=int, default=0)
         sp.add_argument("--max-wait", type=float, help="total wait in minutes")
         sp.add_argument("--ttl", type=int, help="ticket TTL in seconds, at most 1800")
+        sp.add_argument("--clean", action="store_true",
+                        help="exclusive, granted only with the card at its idle floor")
 
     req(sub.add_parser("request", parents=[common], help="queue a ticket"))
     a = sub.add_parser("acquire", parents=[common], help="request, then wait")
@@ -1917,6 +2579,8 @@ def parser():
         g.add_argument("--holder")
         if name == "release":
             g.add_argument("--ticket")
+            sp.add_argument("--verify-timeout", type=float,
+                            help="seconds to watch the memory leave the card (report only)")
     def target(sp):
         g = sp.add_mutually_exclusive_group(required=True)
         g.add_argument("--id")
@@ -1947,6 +2611,9 @@ def parser():
     r.add_argument("command", nargs=argparse.REMAINDER)
     s = sub.add_parser("status", parents=[common])
     s.add_argument("--id")
+    i = sub.add_parser("inspect", parents=[common],
+                       help="what is on the card and whether it is idle; read-only")
+    i.add_argument("--no-probe", action="store_true", help="run no probe from config.json")
     c = sub.add_parser("config", parents=[common])
     c.add_argument("what", choices=("show",))
     return p
@@ -1961,6 +2628,8 @@ def run(argv):
     try:
         if args.cmd == "init":
             return (*cmd_init(args), js)
+        if args.cmd == "inspect":  # read-only, before any state-dir check: runs before init
+            return (*cmd_inspect(args), js)
         d = resolve_dir(args.dir)
         open_dir(d)
         cfg, origin, ignored = load_config(d)
@@ -1973,6 +2642,8 @@ def run(argv):
         return (*fn(d, cfg, args), js)
     except Fail as e:
         return e.code, [e.msg], dict(e.data, error=e.msg), js
+    finally:
+        close_dirs()
 
 
 def main(argv=None):

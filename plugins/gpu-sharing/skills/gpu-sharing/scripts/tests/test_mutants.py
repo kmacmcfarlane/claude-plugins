@@ -51,7 +51,7 @@ T = "test_text."
 mutant("no flock", C + "Race.test_exclusive_race", PY,
        ("fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)", "None"))
 mutant("in-place write", E + "Atomic.test_failed_save_leaves_state", PY,
-       ('tmp = path + ".tmp"', "tmp = path"))
+       ("    tmp = TMP\n", "    tmp = STATE\n"))
 mutant("no signal mask", E + "Atomic.test_signals_masked_in_locked_section", PY,
        ("    global LOCK_HELD\n    old = signal.pthread_sigmask(signal.SIG_BLOCK, MASKED)",
         "    global LOCK_HELD\n    old = signal.pthread_sigmask(signal.SIG_BLOCK, [])"))
@@ -255,7 +255,8 @@ mutant("an unreadable host process ignored",
 mutant("dead records kept", P + "Sweep2.test_dead_records_dropped_beside_a_live_one", PY,
        ('h["pids"] = [r for r, s in zip(h["pids"], states) if s != "dead"]', "pass"))
 mutant("a run log opened blocking", P + "RunLogs.test_status_skips_a_fifo", PY,
-       ("os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW", "os.O_RDONLY | os.O_NOFOLLOW"))
+       ("fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW",
+        "fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW"))
 mutant("break reads run logs under the lock", P + "RunLogs.test_break_reads_no_log_under_the_lock",
        PY, ("pid_views(d, h, Procs(), logs=False)", "pid_views(d, h, Procs())"))
 mutant("an unlistable /proc proves death",
@@ -361,6 +362,142 @@ mutant("fork under the lock", R + "Detach.test_others_never_wait_on_a_detached_j
         "        detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n",
         "    with locked(d):\n        pid = os.fork()\n        if pid == 0:\n"
         "            detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n"))
+# --- clean slots and release verification (F3)
+MS = "test_measure."
+IN = "test_inspect."
+mutant("clean ignores the idle test",
+       MS + "Clean.test_clean_waits_while_a_released_holds_memory_settles", PY,
+       ('            if not idle:\n                return f"clean: waits',
+        '            if False:\n                return f"clean: waits'))
+mutant("clean on its own idle test", MS + "Clean.test_clean_granted_on_a_card_inspect_calls_idle",
+       PY, ("            idle, why = idle_card(reading, cfg)",
+            '            idle, why = reading["used"] <= cfg["idle_floor_mib"], "strict"'))
+mutant("a stuck clean head kept", MS + "Clean.test_clean_head_that_cannot_clear_ends_and_frees_the_queue",
+       PY, ("        if clean_stuck(t, st, reading, cfg):", "        if False:"))
+mutant("a stuck clean request kept", MS + "Clean.test_clean_request_on_a_non_idle_card_ends_at_once",
+       PY, ("        if clean_stuck(t, st, reading, cfg):", "        if False:"))
+mutant("clean ended with no settle time",
+       MS + "Clean.test_clean_waits_while_a_released_holds_memory_settles", PY,
+       ('            and reading["bt"] >= st.get("freed_bt", float("-inf")) + CLEAN_SETTLE_S\n',
+        ""))
+mutant("an ended clean waiter told unknown",
+       MS + "Clean.test_clean_head_that_cannot_clear_ends_and_frees_the_queue", PY,
+       ("            if t is None and ended_why(st, tid):", "            if False:"))
+mutant("state kept at its old format", MS + "Format.test_state_is_written_as_this_format", PY,
+       ('    st["format"] = FORMAT  # written back', '    pass  # written back'))
+mutant("unaccounted test ignores grants since",
+       MS + "Verify.test_unaccounted_test_allows_for_grants_since", PY,
+       ("        return U <= arg + slack + new,", "        return U <= arg + slack,"))
+mutant("clean on a shared slot", MS + "Clean.test_clean_needs_exclusive", PY,
+       ('        if args.mode != "exclusive":\n            raise Fail(2, "--clean',
+        '        if False:\n            raise Fail(2, "--clean'))
+mutant("clean without a reading", MS + "Clean.test_clean_refused_without_a_reading", PY,
+       ('        if not cfg["measure"]:\n            raise Fail(7, "--clean',
+        '        if False:\n            raise Fail(7, "--clean'))
+mutant("verification passes at once", MS + "Verify.test_blind_never_drops_exits_6_at_its_timeout",
+       PY, ("        if ok:\n            return True, [f\"verified",
+            "        if True:\n            return True, [f\"verified"))
+mutant("per-PID branch whenever PIDs are attached",
+       MS + "Verify.test_app_server_not_freed_exits_6_and_records_nothing", PY,
+       ("if sum(m for _, m, _ in mine) > slack:", 'if h["pids"]:'))
+mutant("per-PID branch without ancestry", MS + "Verify.test_per_pid_release_by_ancestry", PY,
+       ("if attributed(pid, keys) == hid]", "if keys.get((pid, start_ticks(pid))) == hid]"))
+mutant("grants during verification left out",
+       MS + "Verify.test_grant_during_verification_is_allowed_for", PY,
+       ('new = sum(o["vram_mib"] for o in holds or [] if o["id"] not in known["ids"])',
+        "new = 0"))
+mutant("verification under the lock", MS + "Verify.test_grant_during_verification_is_allowed_for",
+       PY, ('    ok, more, info = verify_release(d, cfg, reading, data["hold"]["id"], before, '
+            'timeout_s)',
+            '    with locked(d):\n        ok, more, info = verify_release(d, cfg, reading, '
+            'data["hold"]["id"], before, timeout_s)'))
+mutant("--verify-timeout unbounded", MS + "Verify.test_verify_timeout_bounded_before_anything_ends",
+       PY, ('    bounded("--verify-timeout", timeout_s, 0, VERIFY_MAX_S)\n', ""))
+mutant("verify_timeout_s unbounded", MS + "Verify.test_verify_timeout_bounded_before_anything_ends",
+       PY, ('    "verify_timeout_s": (0, VERIFY_MAX_S, False),\n', ""))
+# --- inspect (F3)
+mutant("inspect: no slack in the memory test", IN + "Inspect.test_idle_within_the_slack", PY,
+       ("    if used > floor + slack:", "    if used > floor:"))
+mutant("inspect: attribution by the attached PID only",
+       IN + "Inspect.test_grandchild_of_a_hold_is_its_and_busy", PY,
+       ("for _ in range(ANCESTRY_STEPS):", "for _ in range(1):"))
+mutant("inspect: a timed-out probe counted idle", IN + "Inspect.test_timed_out_probe_is_unknown",
+       PY, ('.get(rc, "unknown") if why is None else "unknown"',
+            '.get(rc, "unknown") if why is None else "idle"'))
+mutant("inspect: a probe without pid_file covers every app",
+       IN + "Inspect.test_probe_without_pid_file_covers_nothing", PY,
+       ('if p["pid"] is not None and p["pid"] in a["chain"]]',
+        'if p["pid"] is None or p["pid"] in a["chain"]]'))
+mutant("inspect: blind memory ignored",
+       IN + "Inspect.test_blind_high_memory_is_busy_and_says_what_it_cannot_see", PY,
+       ('        if idle:\n            return "idle", [f"{used} MiB used, within the idle floor '
+        '{floor} + slack {slack} "\n                            "MiB: memory only',
+        '        if True:\n            return "idle", [f"{used} MiB used, within the idle floor '
+        '{floor} + slack {slack} "\n                            "MiB: memory only'))
+mutant("inspect: a failed reading judged idle", IN + "Inspect.test_failed_reading_is_unknown", PY,
+       ('        return "unknown", [reading["error"]]', '        return "idle", [reading["error"]]'))
+mutant("config permissions unchecked",
+       IN + "Inspect.test_writable_config_refused_and_nothing_run_from_it", PY,
+       ('    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n        return f"{what} is group',
+        '    if False:\n        return f"{what} is group'))
+mutant("an untrusted config still loaded",
+       IN + "Inspect.test_writable_config_refused_and_nothing_run_from_it", PY,
+       ('                if bad:\n                    raise Fail(8, f"config refused: {bad}',
+        '                if False:\n                    raise Fail(8, f"config refused: {bad}'))
+mutant("state dir mode unchecked", IN + "Inspect.test_writable_state_dir_refused", PY,
+       ('    bad = owner_only(os.fstat(fd), f"the state dir {d}")', "    bad = None"))
+mutant("a probe program others can write runs",
+       IN + "Inspect.test_probe_program_others_can_write_is_refused", PY,
+       ('    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n        return None, f"{real} is group',
+        '    if False:\n        return None, f"{real} is group'))
+mutant("a stale pid_file vouches", IN + "Inspect.test_stale_pid_file_vouches_for_nothing", PY,
+       ("    if info.st_mtime < began - 1:", "    if False:"))
+mutant("no total probe budget", IN + "Inspect.test_probes_share_one_time_budget", PY,
+       ("        elif left <= 0:", "        elif False:"))
+mutant("inspect takes the lock", IN + "Inspect.test_read_only_and_lock_free", PY,
+       ("        return _inspect(args)",
+        "        with locked(resolve_dir(args.dir)):\n            return _inspect(args)"))
+mutant("inspect makes the dir", IN + "Inspect.test_runs_before_init_and_creates_nothing", PY,
+       ("    view, notes, cfg, st = [], [], None, None\n",
+        "    view, notes, cfg, st = [], [], None, None\n    os.makedirs(d, exist_ok=True)\n"))
+mutant("inspect exits 1 on busy", IN + "Inspect.test_exit_0_for_every_verdict", PY,
+       ("    return 0, lines, dict(data, reading=",
+        '    return (1 if verdict == "busy" else 0), lines, dict(data, reading='))
+mutant("inspect: a pid_file that is not a file read", IN + "Inspect.test_fifo_pid_file_never_blocks",
+       PY, ('            return None, "pid_file is not a regular file"', "            pass"))
+mutant("a probe's name run, not its real file",
+       IN + "Inspect.test_symlinked_probe_program_runs_its_real_file", PY,
+       ("    real = os.path.realpath(path)\n", "    real = path\n"))
+mutant("folders above a probe program unchecked",
+       IN + "Inspect.test_program_in_a_writable_folder_refused", PY,
+       ("    bad = tree_problem(real, real)\n    return (None, bad) if bad else (real, None)",
+        "    return real, None"))
+mutant("a symlinked probe program judged by its link's folder",
+       IN + "Inspect.test_symlink_to_a_program_in_a_writable_folder_refused", PY,
+       ("    bad = tree_problem(real, real)\n", "    bad = tree_problem(path, path)\n"))
+mutant("a probe run by its name again", IN + "Inspect.test_a_swap_after_the_check_runs_the_checked_file",
+       PY, ("left), executable=real)", "left), executable=None)"))
+mutant("a pid_file others can write vouches",
+       IN + "Inspect.test_pid_file_others_can_write_vouches_for_nothing", PY,
+       ("        if info.st_uid not in (os.getuid(), 0) or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):\n"
+        "            return None, (\"pid_file",
+        "        if False:\n            return None, (\"pid_file"))
+mutant("a planted temp file followed", MS + "StateDir.test_planted_tmp_symlink_never_followed", PY,
+       ("        with contextlib.suppress(FileNotFoundError):\n            os.unlink(tmp, dir_fd=dfd)\n", ""),
+       ("os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC",
+        "os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC"))
+mutant("folders above the state dir unchecked",
+       MS + "StateDir.test_state_dir_below_a_writable_folder_refused", PY,
+       ('        bad = tree_problem(fd_path(fd, d), f"the state dir {d}")\n', "        bad = None\n"))
+mutant("probes unchecked in the config", IN + "Inspect.test_probes_bounded_in_config", PY,
+       ('    bad = probes_problem(cfg["probes"])\n    if bad:',
+        '    bad = probes_problem(cfg["probes"])\n    if False:'))
+mutant("probe output uncapped", IN + "Inspect.test_probe_keeps_at_most_the_cap", PY,
+       ("buf += chunk[:max(0, PROBE_READ_CAP - len(buf))]", "buf += chunk"))
+mutant("probe wait unbounded", IN + "Inspect.test_probe_child_holding_the_pipe_is_bounded", PY,
+       ("ready = select.select([fd], [], [], left)[0] if left > 0 else []", "ready = [fd]"))
+mutant("never-a-grant line cut", T + "Text.test_inspect_is_never_a_grant", MD,
+       ("; it is information, never a\ngrant", "; it is a\ngrant"))
 # --- text
 mutant("rule 5 cut", T + "Text.test_rules_present", MD,
        ("5. Kills and breaks of someone else's hold are the operator's decision; ", "5. "))
