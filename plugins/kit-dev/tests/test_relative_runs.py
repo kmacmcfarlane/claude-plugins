@@ -116,7 +116,8 @@ SITES = [
     site("operator-interaction/skills/decision-page/SKILL.md", "node", CC, 2, kind="var"),
     site("ownership/skills/claim-md/SKILL.md", "python3", CL, 4, kind="var"),
     site("gpu-sharing/skills/gpu-sharing/SKILL.md", "python3", GS, 6, kind="var"),
-    site("gpu-sharing/skills/gpu-sharing/references/integration.md", "python3", GS, 6),
+    # 6 plain runs and 3 background ones (`exec python3`, so $! is the script)
+    site("gpu-sharing/skills/gpu-sharing/references/integration.md", "python3", GS, 9),
     site("gpu-sharing/skills/gpu-sharing/references/remote.md", "python3", GS, 1),
 ]
 # Prose that names the quota sense points at budget.md § Running it: (file, pointers).
@@ -137,12 +138,13 @@ def flat(text):
     return re.sub(r"\s+", " ", text)
 
 
-def guard_re(s):
-    """A guarded command of site s; group 1 is its arguments."""
+def guard_re(s, exec_ok=True):
+    """A guarded command of site s; group 1 is its arguments. The interpreter may be run
+    with `exec` (a background form whose $! must be the script itself)."""
     v = re.escape("$" + s["var"])
     return re.compile(
         re.escape(f'{s["var"]}="{s["ph"]}"; case ') + v + r" in /\*\) "
-        + re.escape(s["interp"]) + ' "' + v + re.escape("/" + s["rel"]) + '"'
+        + ("(?:exec )?" if exec_ok else "") + re.escape(s["interp"]) + ' "' + v + re.escape("/" + s["rel"]) + '"'
         + r"([^;`]*);; \*\) echo " + re.escape(f'"{s["what"]} not absolute: ') + v
         + re.escape('" >&2; false;; esac'))
 
@@ -155,7 +157,7 @@ def unguarded(s, root=None):
     return f'{s["interp"]} "{s["ph"] if root is None else root}/{s["rel"]}"'
 
 
-def text_problems(path, text):
+def text_problems(path, text, exec_ok=True):
     """Every way a fixed file's text can bring back a run from the working directory."""
     out = []
     t = flat(text)
@@ -173,7 +175,8 @@ def text_problems(path, text):
     for s in SITES:
         if s["path"] != path:
             continue
-        got = (len(guard_re(s).findall(t)) if s["kind"] == "guard" else t.count(var_cmd(s)))
+        got = (len(guard_re(s, exec_ok).findall(t)) if s["kind"] == "guard"
+               else t.count(var_cmd(s)))
         if got < s["n"]:
             out.append(f"{path}: {s['rel']} run {got} times, not {s['n']}")
     if path in POINTERS:
@@ -243,6 +246,16 @@ class TextTest(unittest.TestCase):
                 mutant = t.replace(var_cmd(s), s["old"], 1)
                 with self.subTest(site=s["path"], rel=s["rel"], mutant="old"):
                     self.assertNotEqual(text_problems(s["path"], mutant), [])
+
+    def test_mutant_exec_form_not_recognised(self):
+        """Without the exec form, integration.md's background runs go uncounted (and unrun
+        by RunTest): its count check fails."""
+        path = "gpu-sharing/skills/gpu-sharing/references/integration.md"
+        self.assertNotEqual(text_problems(path, read(path), exec_ok=False), [])
+
+    def test_exec_form_unguarded_is_flagged(self):
+        line = f'exec python3 "{PH}/{GS}" "$@"'
+        self.assertNotEqual(text_problems("gpu-sharing/skills/x/references/y.md", line), [])
 
     def test_mutant_pointer_runs_the_script(self):
         old = 'python3 "<plugin root>/skills/librarian-mode/scripts/quota_budget.py" --read-only'

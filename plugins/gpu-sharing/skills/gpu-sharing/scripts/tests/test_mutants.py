@@ -556,23 +556,32 @@ mutant("host copy left as .new", RM + "Stream.test_host_copy_installed_whole_and
 mutant("watcher stops after a job that ran", RC + "Watcher.test_runs_each_job_once_attached_when_free",
        INT, ("""  grep -q '"ran": true' "$res" && continue""", "  :"))
 mutant("watcher releases by name at exit", RC + "Watcher.test_a_live_hold_of_the_same_name_is_left_alone",
-       INT, ("""trap 'rm -f "$res"' EXIT""",
-             """trap 'rm -f "$res"; gpu_share release --holder "$holder"' EXIT"""))
-SIGTRAP = ("""trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid"; """
-           """exit 143' TERM INT HUP\n""")
-mutant("watcher without its signal trap",
+       INT, ("""rm -f "$res"' EXIT\ntrap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP\nfor ((i""",
+             """rm -f "$res"; gpu_share release --holder "$holder"' EXIT\ntrap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP\nfor ((i"""))
+STOP = """[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; """
+TAKE = "take() {  # acquire in the background"
+mutant("watcher does not stop its run at exit",
        RC + "Watcher.test_signal_to_the_watcher_alone_ends_the_job_before_the_release", INT,
-       ("""trap 'rm -f "$res"' EXIT\n""" + SIGTRAP, """trap 'rm -f "$res"' EXIT\n"""))
-mutant("driver without its signal trap",
-       RC + "SeriesDriver.test_signal_to_the_driver_alone_ends_the_job_before_the_release", INT,
-       ("""release --id "$H" >/dev/null' EXIT\n""" + SIGTRAP,
-        """release --id "$H" >/dev/null' EXIT\n"""))
+       ("trap '" + STOP + """rm -f "$res"' EXIT""", """trap 'rm -f "$res"' EXIT"""))
+mutant("driver releases under a live run",
+       RC + "SeriesDriver.test_an_untrapped_fatal_signal_ends_the_job_before_the_release", INT,
+       (TAKE, """trap '[ -n "$H" ] && gpu_share release --id "$H" >/dev/null' EXIT\n""" + TAKE))
+mutant("driver acquires in the foreground",
+       RC + "SeriesDriver.test_term_during_a_blocked_acquire_leaves_nothing", INT,
+       ('  gpu_share_bg acquire --json --holder "$holder" --purpose "<series>"',
+        '  gpu_share acquire --json --holder "$holder" --purpose "<series>"'))
+mutant("launcher acquires in the foreground",
+       RC + "Launcher.test_term_during_a_blocked_acquire_leaves_nothing", INT,
+       ('gpu_share_bg acquire --json --holder "$holder" --purpose "<server> up"',
+        'gpu_share acquire --json --holder "$holder" --purpose "<server> up"'))
+LSIG = "trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP\ngpu_share_bg acquire"
+mutant("one exit code for every signal", RC + "Launcher.test_hup_exits_129", INT,
+       (LSIG, LSIG.replace("'exit 129' HUP", "'exit 143' HUP")))
 mutant("driver's run not exec'd", RC + "SeriesDriver.test_signal_to_the_driver_alone_ends_the_job_before_the_release",
-       INT, ('/*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself\nholder="<series name>"',
-             '/*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself\nholder="<series name>"'))
+       INT, ('  gpu_share_bg run --id "$H" -- <run command> "$run" & pid=$!',
+             '  gpu_share run --id "$H" -- <run command> "$run" & pid=$!'))
 mutant("driver releases by name", RC + "SeriesDriver.test_a_second_driver_of_the_same_name_releases_nothing",
-       INT, ("""trap '[ -n "$H" ] && gpu_share release --id "$H" >/dev/null' EXIT""",
-             """trap 'gpu_share release --holder "$holder" >/dev/null' EXIT"""))
+       INT, (TAKE, """trap 'gpu_share release --holder "$holder" >/dev/null' EXIT\n""" + TAKE))
 CHECK = ('if [ -L "$t" ] || [ ! -d "$t" ] || [ ! -O "$t" ] || '
          '[ -n "$(find "$t" -maxdepth 0 -perm /022)" ]; then')
 LAX = 'if [ -L "$t" ] || [ ! -d "$t" ] || [ ! -O "$t" ]; then'
@@ -592,15 +601,16 @@ mutant("attach without the holder lookup", RC + "OneJobUnit.test_start_attach_st
        ('    if getattr(args, "holder", None) is not None:\n        kind, h = entry_by_holder(',
         "    if False:\n        kind, h = entry_by_holder("))
 mutant("driver not attached", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit", INT,
-       ('  gpu_share attach --id "$H" --pid $$ >/dev/null', '  true'))
+       (' && gpu_share attach --id "$H" --pid $$ >/dev/null\n}', "\n}"))
 mutant("driver without its EXIT trap", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit",
-       INT, ("trap '[ -n \"$H\" ] && gpu_share release --id \"$H\" >/dev/null' EXIT\n", ""))
+       INT, ('holder="<series name>"; H=; pid=\nres=$(mktemp) || exit 1\ntrap ',
+             'holder="<series name>"; H=; pid=\nres=$(mktemp) || exit 1\n: '))
 mutant("driver never yields", RC + "SeriesDriver.test_yield_at_a_break", INT,
        ('    10) gpu_share release --id "$H" >/dev/null; H=; take || exit 1 ;;  # yield at this break\n',
         ""))
-mutant("launcher without its signal trap", RC + "Launcher.test_holds_while_up_and_term_releases",
-       INT, ("trap 'gpu_share release --holder \"$holder\" >/dev/null' EXIT\n" + SIGTRAP,
-             "trap 'gpu_share release --holder \"$holder\" >/dev/null' EXIT\n"))
+mutant("launcher does not stop its server at exit", RC + "Launcher.test_holds_while_up_and_term_releases",
+       INT, (LSIG, LSIG.replace("\ngpu_share_bg acquire",
+                                """\ntrap 'gpu_share release --id "$H" >/dev/null' EXIT\ngpu_share_bg acquire""")))
 mutant("fetch follows symlinks", FE + "Fetch.test_symlinks_and_special_files_left_out_without_blocking",
        PY, ("info = os.stat(name, dir_fd=fd, follow_symlinks=False)",
             "info = os.stat(name, dir_fd=fd, follow_symlinks=True)"),

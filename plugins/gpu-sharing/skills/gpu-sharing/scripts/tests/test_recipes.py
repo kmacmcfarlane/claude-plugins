@@ -186,6 +186,26 @@ os.execv(sys.executable, [sys.executable, {self.script!r}] + sys.argv[1:])
                          "the hold went while the job still ran")
         self.assertEqual(self.holds(), {})
 
+    def test_term_during_a_blocked_acquire_leaves_nothing(self):
+        self.take("trainer")
+        p = self.start_bash(self.driver().replace("--timeout 5", "--timeout 60"))
+        self.until(lambda: "series" in self.tickets(), what="the driver queued")
+        p.send_signal(signal.SIGTERM)  # the driver's PID only
+        self.assertEqual(p.wait(timeout=15), 143)
+        self.assertFalse(self.entry("series"), "a hold or ticket left behind")
+        self.gs("release", "--holder", "trainer")
+        self.assertFalse(self.entry("series"), "the orphaned acquire was granted later")
+
+    def test_an_untrapped_fatal_signal_ends_the_job_before_the_release(self):
+        p = self.start_bash(self.driver(slow=True))
+        self.until(lambda: (self.tmp / "up.1").exists(), within=20, what="the first run up")
+        p.send_signal(signal.SIGUSR1)  # no trap names it: bash dies, its EXIT trap runs
+        self.assertEqual(p.wait(timeout=60), -signal.SIGUSR1)
+        self.until(lambda: (self.tmp / "end.1").exists(), within=10, what="the job ended")
+        self.assertEqual((self.tmp / "end.1").read_text().strip(), "held",
+                         "the hold went while the job still ran")
+        self.assertEqual(self.holds(), {})
+
     def test_a_second_driver_of_the_same_name_releases_nothing(self):
         self.take("series", "exclusive", 1000)
         hid = self.holds()["series"]["id"]
@@ -278,7 +298,27 @@ class Launcher(HostCase):
         p.send_signal(signal.SIGTERM)
         self.assertEqual(p.wait(timeout=60), 143)
         self.assertFalse(alive(server), "the server outlived its launcher")
-        self.assertEqual(self.holds(), {})
+        self.assertEqual(self.swept(), {})
+
+    def test_hup_exits_129(self):
+        p = self.start_bash(self.launcher("sleep 30"))
+        self.until(lambda: (self.holds().get("server") or {}).get("pids"),
+                   what="the server attached")
+        p.send_signal(signal.SIGHUP)
+        self.assertEqual(p.wait(timeout=60), 129)
+        self.assertEqual(self.swept(), {})
+
+    def test_term_during_a_blocked_acquire_leaves_nothing(self):
+        self.take("trainer")
+        mark = self.tmp / "started"
+        p = self.start_bash(self.launcher(f"touch {mark}").replace("--timeout 0", "--timeout 60"))
+        self.until(lambda: "server" in self.tickets(), what="the launcher queued")
+        p.send_signal(signal.SIGTERM)  # the launcher's PID only
+        self.assertEqual(p.wait(timeout=15), 143)
+        self.assertFalse(self.entry("server"), "a hold or ticket left behind")
+        self.assertFalse(mark.exists())
+        self.gs("release", "--holder", "trainer")
+        self.assertFalse(self.entry("server"), "the orphaned acquire was granted later")
 
     def test_refused_starts_nothing(self):
         self.take("trainer")

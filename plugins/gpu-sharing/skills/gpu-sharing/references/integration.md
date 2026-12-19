@@ -93,19 +93,24 @@ EXIT trap, whatever ends it. While the driver lives the hold cannot be reclaimed
 runs; if the driver is killed, its PID dies and the next command reclaims the hold. It runs
 on the GPU host: a driver on another machine cannot attach itself.
 
-Three details keep the hold from going while a job still uses the card, or going to the
-wrong owner:
+Three details keep the hold from going while a job still uses the card, from being left
+behind, or from going to the wrong owner (the launcher below uses the same ones):
 
-- Each run starts in the background and the driver `wait`s for it, so a TERM, INT or HUP
-  sent to the driver alone runs its signal trap: the trap passes the signal to the run's
-  wrapper (which passes it to the job), waits for it to end, and only then exits, and the
-  EXIT trap releases after that. Run in the foreground, the job would still be on the card
-  when the EXIT trap released. `gpu_share_bg` `exec`s the script in the background child,
-  so `$!` is the wrapper itself, not a shell around it that a signal would end alone.
-- `H` is set only from the driver's own grant, read from `acquire --json`, never parsed from
-  text. A second driver with the same name is refused at `acquire` (one entry per holder),
-  its `H` stays empty, and its EXIT trap releases nothing.
-- The driver releases by hold id, so it never ends a hold that is not its own.
+- Every step that can take long, the `acquire` and each run, starts in the background and
+  the driver `wait`s for it, and `pid` names it. `gpu_share_bg` `exec`s the script in the
+  background child, so `$!` is the script itself, not a shell around it that a signal would
+  end alone. The traps are set before the first `acquire`.
+- A TERM, INT or HUP sent to the driver alone ends it with 128 plus the signal's number
+  (143, 130, 129), and its EXIT trap, which also runs on a fatal signal no trap names (USR1,
+  ALRM, PIPE), first signals the step in flight and waits for it, then releases. An
+  `acquire` signalled while it waits cancels its ticket, and one signalled after its grant
+  releases the grant it has not reported; a run passes the signal to its job and ends only
+  when the job has. So the hold never goes while a job still runs, and a hold granted just
+  as the driver is stopped is never left behind.
+- The hold id comes from `acquire --json` (written to a file the driver alone uses), never
+  from text; the EXIT trap reads it from that file too when the signal came before `H` was
+  set. The driver releases by that id, so a second driver of the same name, refused at
+  `acquire` (one entry per holder), releases nothing.
 
 <!-- recipe: series-driver -->
 ```bash
@@ -113,15 +118,16 @@ wrong owner:
 # One hold across a series of runs, owned by this driver, released on any exit.
 gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
 gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
+hold_id() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)["hold"]["id"])' 2>/dev/null; }  # the hold id in a --json answer, or nothing
 holder="<series name>"; H=; pid=
-take() {  # acquire the series' hold, its id from --json, and attach this driver to it
-  local out
-  out=$(gpu_share acquire --json --holder "$holder" --purpose "<series>" --mode exclusive --vram <MiB> --est-min <minutes left in the series> --timeout <seconds>) || { printf '%s\n' "$out" >&2; return 1; }
-  H=$(printf '%s' "$out" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["hold"]["id"])') || return 1
-  gpu_share attach --id "$H" --pid $$ >/dev/null
+res=$(mktemp) || exit 1
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "$res"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; rm -f "$res"' EXIT
+trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
+take() {  # acquire in the background (a signal reaches it), then attach this driver
+  gpu_share_bg acquire --json --holder "$holder" --purpose "<series>" --mode exclusive --vram <MiB> --est-min <minutes left in the series> --timeout <seconds> > "$res" & pid=$!
+  wait "$pid" || { cat "$res" >&2; pid=; return 1; }
+  pid=; H=$(hold_id < "$res") && [ -n "$H" ] && gpu_share attach --id "$H" --pid $$ >/dev/null
 }
-trap '[ -n "$H" ] && gpu_share release --id "$H" >/dev/null' EXIT
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid"; exit 143' TERM INT HUP
 take || exit 1
 for run in <runs>; do
   gpu_share_bg run --id "$H" -- <run command> "$run" & pid=$!
@@ -165,8 +171,8 @@ gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/s
 gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
 holder="<watcher name>"; backoff=<seconds>; passes=<most passes>; pid=
 res=$(mktemp) || exit 1
-trap 'rm -f "$res"' EXIT
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid"; exit 143' TERM INT HUP
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; rm -f "$res"' EXIT
+trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 for ((i = 0; i < passes; i++)); do
   job=$(<next job>) || break
   [ -n "$job" ] || break
@@ -185,15 +191,17 @@ executable that runs one. `"ran": true` in `run`'s JSON tells a job that ran (it
 is then the job's own, whatever it is) from a slot not granted. The job is attached, so its
 memory counts against its own budget, and a shared request beside it from another session
 is judged correctly. The job runs in the background and the watcher `wait`s for it, so a
-signal sent to the watcher alone is passed to `run`, which stops the job before it
-releases. A second watcher with the same name is refused by `run` (exit 7, one entry per
+signal sent to the watcher alone (a fatal one no trap names included) is passed to `run`
+from its EXIT trap, and `run` stops the job before it releases. A second watcher with the same name is refused by `run` (exit 7, one entry per
 holder) and leaves the first one's slot alone.
 
 ## A server launcher
 
 An app server (an LLM server, an image server) holds the card while it is up. Its launcher
 takes the hold first, starts the server, attaches it, and releases when the server stops;
-stopping the server is how the card is given back. A server that reserves most of the card
+stopping the server is how the card is given back. It is built like the series driver:
+traps set before the `acquire`, the `acquire` and the server in the background, the hold
+released by the id from `acquire --json`, never by name. A server that reserves most of the card
 when it starts declares that whole reservation as its `--vram`, not what one request uses.
 
 <!-- recipe: launcher -->
@@ -201,17 +209,22 @@ when it starts declares that whole reservation as its `--vram`, not what one req
 #!/usr/bin/env bash
 # A server that holds the GPU while it is up; stopping it releases the hold.
 gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
-holder="<server name>"; pid=
-gpu_share acquire --holder "$holder" --purpose "<server> up" --mode exclusive --vram <MiB of its whole reservation> --est-min <minutes up> --timeout <seconds> >/dev/null || exit $?
-trap 'gpu_share release --holder "$holder" >/dev/null' EXIT
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid"; exit 143' TERM INT HUP
+gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
+hold_id() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)["hold"]["id"])' 2>/dev/null; }  # the hold id in a --json answer, or nothing
+holder="<server name>"; H=; pid=
+res=$(mktemp) || exit 1
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "$res"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; rm -f "$res"' EXIT
+trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
+gpu_share_bg acquire --json --holder "$holder" --purpose "<server> up" --mode exclusive --vram <MiB of its whole reservation> --est-min <minutes up> --timeout <seconds> > "$res" & pid=$!
+wait "$pid" || { rc=$?; pid=; exit "$rc"; }
+pid=; H=$(hold_id < "$res") && [ -n "$H" ] || exit 1
 <server command> & pid=$!
-gpu_share attach --holder "$holder" --pid "$pid" >/dev/null || { kill "$pid"; wait "$pid"; exit 1; }
+gpu_share attach --id "$H" --pid "$pid" >/dev/null || exit 1
 wait "$pid"
 ```
 
 Stop the server with TERM to the launcher (or `systemctl stop` when the launcher is a
-unit's main process): it stops the server, waits for it, and its EXIT trap releases. Before
+unit's main process): its EXIT trap stops the server, waits for it, and releases. Before
 stopping a server someone may be using, ask whether it is idle by its own signal, the probe
 the host declares (§ Probes), which `inspect` runs:
 

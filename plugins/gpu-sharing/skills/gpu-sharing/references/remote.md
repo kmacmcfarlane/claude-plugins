@@ -98,7 +98,9 @@ from the session machine through a local forward. The tunnel runs in the backgro
 port is taken) instead of running without it, and `BatchMode=yes`, so it never waits on a
 prompt. Its PID and its exact command line are saved when it is up, in a folder only you
 can write (`<tunnel dir>`, for example `$XDG_RUNTIME_DIR/gpu-sharing-tunnels`, under the
-per-user runtime folder; never a shared folder such as `/tmp` itself). Both recipes refuse
+per-user runtime folder; never a shared folder such as `/tmp` itself). Its parent must not
+be writable by others either, or someone could rename the folder away and put their own in
+its place between the check and its use. Both recipes refuse
 a `<tunnel dir>` that is a symlink, not a folder, not yours, or writable by group or others,
 since anyone who could write there could plant a PID and a command line and have the stop
 signal one of your processes. The tunnel is stopped only by that PID, after the PID's

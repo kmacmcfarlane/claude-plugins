@@ -123,6 +123,15 @@ class HostCase(unittest.TestCase):
     def tickets(self):
         return {t["holder"]: t for t in self.state()["tickets"]}
 
+    def swept(self):
+        """The holds after a sweep: a command that changes nothing else (a release by a
+        name with no entry) reclaims every hold whose PIDs are all dead, and saves."""
+        self.assertEqual(self.gs("release", "--holder", "nobody").returncode, 0)
+        return self.holds()
+
+    def entry(self, holder):
+        return holder in self.holds() or holder in self.tickets()
+
     def until(self, cond, within=10.0, what="the condition"):
         end = time.monotonic() + within
         while time.monotonic() < end:
