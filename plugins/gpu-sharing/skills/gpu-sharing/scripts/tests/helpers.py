@@ -45,6 +45,8 @@ class FakeHost(gs.Host):
         self.bt, self.wall, self.boot = 5000.0, 1_700_000_000.0, "boot-a"
         self.used, self.total, self.apps, self.smi_rc = 512, 24000, None, 0
         self.slept = 0.0
+        self.on_sleep = None  # a test's hook, called after each sleep with the host
+        self.readings = 0
         self.set_ns(INIT)
         self.mounts("ext4")
 
@@ -99,6 +101,8 @@ class FakeHost(gs.Host):
 
     def sleep(self, s):
         self.advance(s)
+        if self.on_sleep:
+            self.on_sleep(self)
         if self.slept > 1e6:
             raise AssertionError("a wait ran away: over 1e6 fake seconds slept")
 
@@ -109,7 +113,11 @@ class FakeHost(gs.Host):
 
     def run(self, argv, timeout):
         assert not gs.LOCK_HELD, "a subprocess under the lock"
+        if argv[0] == "nvidia-smi":  # the defaults, when no config.json names the fakes
+            argv = ["fake-smi" if "--query-gpu=memory.used,memory.total" in argv
+                    else "fake-apps"]
         if argv[0] == "fake-smi":
+            self.readings += 1
             return self.smi_rc, f"{self.used}, {self.total}\n"
         if argv[0] == "fake-apps":
             if self.apps is None:

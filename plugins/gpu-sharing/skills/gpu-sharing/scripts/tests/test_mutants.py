@@ -361,6 +361,82 @@ mutant("fork under the lock", R + "Detach.test_others_never_wait_on_a_detached_j
         "        detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n",
         "    with locked(d):\n        pid = os.fork()\n        if pid == 0:\n"
         "            detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n"))
+# --- clean slots and release verification (F3)
+MS = "test_measure."
+IN = "test_inspect."
+mutant("clean floor removed", MS + "Clean.test_clean_waits_above_the_idle_floor", PY,
+       ('if t.get("clean") and not (reading["measured"]', 'if False and not (reading["measured"]'))
+mutant("clean on a shared slot", MS + "Clean.test_clean_needs_exclusive", PY,
+       ('        if args.mode != "exclusive":\n            raise Fail(2, "--clean',
+        '        if False:\n            raise Fail(2, "--clean'))
+mutant("clean without a reading", MS + "Clean.test_clean_refused_without_a_reading", PY,
+       ('        if not cfg["measure"]:\n            raise Fail(7, "--clean',
+        '        if False:\n            raise Fail(7, "--clean'))
+mutant("verification passes at once", MS + "Verify.test_blind_never_drops_exits_6_at_its_timeout",
+       PY, ("        if ok:\n            return True, [f\"verified",
+            "        if True:\n            return True, [f\"verified"))
+mutant("per-PID branch whenever PIDs are attached",
+       MS + "Verify.test_app_server_not_freed_exits_6_and_records_nothing", PY,
+       ("if sum(m for _, m, _ in mine) > slack:", 'if h["pids"]:'))
+mutant("per-PID branch without ancestry", MS + "Verify.test_per_pid_release_by_ancestry", PY,
+       ("if attributed(pid, keys) == hid]", "if keys.get((pid, start_ticks(pid))) == hid]"))
+mutant("grants during verification left out",
+       MS + "Verify.test_grant_during_verification_is_allowed_for", PY,
+       ('new = sum(o["vram_mib"] for o in holds or [] if o["id"] not in known["ids"])',
+        "new = 0"))
+mutant("verification under the lock", MS + "Verify.test_grant_during_verification_is_allowed_for",
+       PY, ('    ok, more, info = verify_release(d, cfg, reading, data["hold"]["id"], before, '
+            'timeout_s)',
+            '    with locked(d):\n        ok, more, info = verify_release(d, cfg, reading, '
+            'data["hold"]["id"], before, timeout_s)'))
+mutant("--verify-timeout unbounded", MS + "Verify.test_verify_timeout_bounded_before_anything_ends",
+       PY, ('    bounded("--verify-timeout", timeout_s, 0, VERIFY_MAX_S)\n', ""))
+mutant("verify_timeout_s unbounded", MS + "Verify.test_verify_timeout_bounded_before_anything_ends",
+       PY, ('    "verify_timeout_s": (0, VERIFY_MAX_S, False),\n', ""))
+# --- inspect (F3)
+mutant("inspect: no slack in the memory test", IN + "Inspect.test_idle_within_the_slack", PY,
+       ("    quiet = used <= floor + slack", "    quiet = used <= floor"))
+mutant("inspect: attribution by the attached PID only",
+       IN + "Inspect.test_grandchild_of_a_hold_is_its_and_busy", PY,
+       ("for _ in range(ANCESTRY_STEPS):", "for _ in range(1):"))
+mutant("inspect: a timed-out probe counted idle", IN + "Inspect.test_timed_out_probe_is_unknown",
+       PY, ('.get(rc, "unknown") if why is None else "unknown"',
+            '.get(rc, "unknown") if why is None else "idle"'))
+mutant("inspect: a probe without pid_file covers every app",
+       IN + "Inspect.test_probe_without_pid_file_covers_nothing", PY,
+       ('if p["pid"] is not None and p["pid"] in a["chain"]]',
+        'if p["pid"] is None or p["pid"] in a["chain"]]'))
+mutant("inspect: blind memory ignored",
+       IN + "Inspect.test_blind_high_memory_is_busy_and_says_what_it_cannot_see", PY,
+       ('        if quiet:\n            return "idle", [f"{used} MiB used, within the idle floor '
+        '{floor} + slack {slack} "\n                            "MiB: memory only',
+        '        if True:\n            return "idle", [f"{used} MiB used, within the idle floor '
+        '{floor} + slack {slack} "\n                            "MiB: memory only'))
+mutant("inspect: a failed reading judged idle", IN + "Inspect.test_failed_reading_is_unknown", PY,
+       ('        return "unknown", [reading["error"]]', '        return "idle", [reading["error"]]'))
+mutant("inspect: config permissions unchecked",
+       IN + "Inspect.test_group_writable_config_skips_probes", PY,
+       ("    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):", "    if False:"))
+mutant("inspect takes the lock", IN + "Inspect.test_read_only_and_lock_free", PY,
+       ("        return _inspect(args)",
+        "        with locked(resolve_dir(args.dir)):\n            return _inspect(args)"))
+mutant("inspect makes the dir", IN + "Inspect.test_runs_before_init_and_creates_nothing", PY,
+       ("    view, notes, cfg, st = [], [], None, None\n",
+        "    view, notes, cfg, st = [], [], None, None\n    os.makedirs(d, exist_ok=True)\n"))
+mutant("inspect exits 1 on busy", IN + "Inspect.test_exit_0_for_every_verdict", PY,
+       ("    return 0, lines, dict(data, reading=",
+        '    return (1 if verdict == "busy" else 0), lines, dict(data, reading='))
+mutant("inspect: a pid_file that is not a file read", IN + "Inspect.test_fifo_pid_file_never_blocks",
+       PY, ('            return None, "pid_file is not a regular file"', "            pass"))
+mutant("probes unchecked in the config", IN + "Inspect.test_probes_bounded_in_config", PY,
+       ('    bad = probes_problem(cfg["probes"])\n    if bad:',
+        '    bad = probes_problem(cfg["probes"])\n    if False:'))
+mutant("probe output uncapped", IN + "Inspect.test_probe_keeps_at_most_the_cap", PY,
+       ("buf += chunk[:max(0, PROBE_READ_CAP - len(buf))]", "buf += chunk"))
+mutant("probe wait unbounded", IN + "Inspect.test_probe_child_holding_the_pipe_is_bounded", PY,
+       ("ready = select.select([fd], [], [], left)[0] if left > 0 else []", "ready = [fd]"))
+mutant("never-a-grant line cut", T + "Text.test_inspect_is_never_a_grant", MD,
+       ("; it is information, never a\ngrant", "; it is a\ngrant"))
 # --- text
 mutant("rule 5 cut", T + "Text.test_rules_present", MD,
        ("5. Kills and breaks of someone else's hold are the operator's decision; ", "5. "))

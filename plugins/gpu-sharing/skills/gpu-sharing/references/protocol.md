@@ -15,7 +15,7 @@ One state dir per GPU device, on a local filesystem of the GPU host, made once b
 | `runs/` | made by the first `run`: one log per run, `<hold>.<wrapper PID>.log`, the command's output between a `START` line and an `EXIT <code>` line |
 
 The dir is `0700` and must belong to the user running the script. Every command other than
-`init` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
+`init` and `inspect` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
 resolved absolute path; it never creates them, so two sessions cannot end up on two locks.
 An `init` that fails part-way removes what it made, so it can be run again. A state file that
 cannot be parsed, or whose fields do not have their types, is refused (exit 8) with the
@@ -59,7 +59,8 @@ would otherwise inherit the lock and hold it for the job's life. The lock file i
 opened close-on-exec. `kill` signals and waits with no lock at all.
 
 `status` is read-only: it reads `state.json` without the lock (a rename is atomic) and
-reports what the next sweep would do, without doing it.
+reports what the next sweep would do, without doing it. `inspect` is read-only the same way and takes no
+lock at all (§ Inspect).
 
 ## Sweep: reclaim needs proof
 
@@ -94,7 +95,8 @@ Tickets in order of priority (higher first), then arrival. Walk from the head an
 the first ticket that cannot be granted: nothing passes the head, so nothing starves within
 a priority.
 
-- an *exclusive* ticket needs no hold at all;
+- an *exclusive* ticket needs no hold at all, and a *clean* one (`--clean`) also a reading
+  at the idle floor: `used ≤ idle_floor`;
 - a *shared* ticket needs no exclusive hold;
 - both need the accounting: `Σ(holds' vram) + U + vram_T ≤ total − reserve`, and the
   measured guard: `max(0, used − idle_floor) + Σ(this pass's grants) + vram_T ≤ total −
@@ -167,6 +169,89 @@ length of the hold.
 
 The reading is taken before the lock, so it is up to 10 s old when a grant uses it. There is
 no leak state in any mode: each reading's `U` counts whatever is on the card now.
+
+## Clean slots
+
+`--clean` is a clean-measurement exclusive slot (it needs `--mode exclusive`): besides
+having no hold beside it, it is granted only on a reading with `used ≤ idle_floor`, so a
+measurement starts on an empty card. Above the floor it waits at the head of the queue like
+any exclusive ticket, bounded by its `--max-wait`. With `measure: false` there is no reading
+to show the floor, and `request` refuses it (exit 7). The hold carries `clean: true`, which
+`status` shows.
+
+## Release verification
+
+Report-only, in every mode. `release` takes a reading just before its locked section, ends
+the hold there, closes the lock, and only then polls, every 2 s up to `--verify-timeout`
+(default `verify_timeout_s`, 60 s), re-reading the card and the state on each poll, with no
+lock. Which test applies is fixed from the reading before the release and the hold set
+then:
+
+- **sighted, and the apps attributed to H (by ancestry) listed more than `slack_H`:** freed
+  when each of those apps, by PID and start time, lists at most `slack_H` or is gone;
+  `slack_H = max(256 MiB, 5 % of H's vram)`;
+- **sighted otherwise** (H rendered through an app server, or its job ran outside its
+  attached PIDs): freed when a sighted reading's `U ≤ u_at_grant + slack_H`, `u_at_grant`
+  being H's `U` at its grant on a sighted reading; with none, the blind rule;
+- **blind:** `expected = min(vram_H, max(0, used_before − Σ(other holds' vram) −
+  idle_floor))`; freed when `used_now ≤ used_before − 0.9·expected + Σ(vram of holds granted
+  after the release)`, so a hold granted while the poll runs does not turn a real drop into
+  a failure.
+
+Exit 0 when freed; exit 6 otherwise, with what it still sees (sighted: PID, name, MiB) and
+"free it at the app level". **Nothing is recorded** either way: the next reading's `U`
+counts whatever is still on the card. With measurement off, or when the reading before the
+release failed, the release says it was not verified and exits 0. The exit code is advice:
+when other apps grow or shrink during the poll it can be wrong either way, and no grant
+depends on it. `run` ends its hold without verification: its exit code is the command's.
+
+## Inspect
+
+`inspect` reports what is on the card and whether it is idle. It takes one reading,
+reads `state.json` without the lock when it exists, runs the host's probes, and prints:
+the view (state dir and instance, or that there is none; the reading's mode and, when
+blind, why: outside the host's initial PID namespace, the apps list unreadable, or the
+listed memory below `used − idle_floor − slack_card`); each listed app with its PID, name,
+MiB and the hold it belongs to by ancestry, or `unattributed`; the memory the list does not
+show; when blind, what cannot be seen; the holds with their PIDs (alive, dead, unknown) and
+the tickets, with a note that a granted hold may load at any time; each probe's result; and
+the verdict with its evidence. It never takes the lock, writes nothing, creates nothing (it
+runs before `init` and says there is no state), and exits 0 whatever the verdict: no script
+should branch on idleness, since only a grant lets GPU work start.
+
+**Verdicts.** An app *holds memory* above 256 MiB; `slack_card = max(256 MiB, 5 % of
+total)`.
+
+- **`idle`:** `used ≤ idle_floor + slack_card` and, on a sighted reading, no listed app
+  above 256 MiB. Blind, the same memory test, with the evidence "memory only; processes not
+  visible".
+- **`idle-resident`** (sighted only): every listed app above 256 MiB is covered by a probe
+  that reported `idle`, and the memory above the floor outside those apps is at most
+  `slack_card`. The evidence names each app and its probe.
+- **`busy`:** a probe reported `busy`; or a listed app above 256 MiB that no probe covers;
+  or memory above the floor that no idle-probed app holds beyond `slack_card`; or, blind,
+  `used` above `idle_floor + slack_card` ("memory in use; owner not visible").
+- **`unknown`:** the reading failed, `measure` is false, or the config or state dir cannot
+  be used; or a probe covering a resident app timed out or failed: it never counts as idle.
+
+**Probes.** Declared in `config.json` as `probes`, at most 16, each `{name, cmd, pid_file,
+timeout_s}`: `cmd` an argv list whose first word is an absolute path, run with no shell,
+stdin from `/dev/null`, in its own session, killed with its group at `timeout_s` (default
+5, at most 60); exit 0 is `idle`, 1 `busy`, anything else, a timeout or a failed start
+`unknown`. Its first output line (capped, control characters stripped) is shown; at most
+4096 bytes of output are kept. A probe covers an app only through its `pid_file`: the PID it
+holds and every app below it. A probe with no `pid_file`, or one that cannot be read, covers
+nothing and is shown as evidence only. Probes run only when `config.json` belongs to the
+user and is neither group- nor world-writable, judged on the file as it is read; otherwise
+they are skipped and `inspect` says why. `--no-probe` runs none. The contract and an example
+are in `integration.md` § Probes.
+
+Utilisation is not read, not shown and not evidence: an idle card has been seen reading full
+utilisation at low memory.
+
+**Blind limits, stated.** Inside a container the apps on the card cannot be seen, so memory
+in use cannot be assigned to a process or a hold; the output says so and names the fix: run
+`inspect` in the GPU host's PID namespace, on the host itself.
 
 ## Soundness
 
@@ -302,6 +387,8 @@ number in its range, or every command refuses the config (exit 8).
 | `measure` | true | take readings; false needs `total_mib` |
 | `total_mib` | from the reading | pins the card's size (above `reserve_mib`, up to 16777216) |
 | `device` | 0 | the device index the reading commands query (0 to 1023) |
+| `verify_timeout_s` | 60 | how long `release` watches the memory leave (0 to 3600) |
+| `probes` | none | `inspect`'s probes (§ Inspect): at most 16, each timeout above 0 and at most 60 s |
 | `smi_cmd`, `apps_cmd` | `nvidia-smi` memory queries | argv lists; `{device}` is filled in |
 
 Out of scope: several GPUs in one state dir (one dir per device), a state dir shared

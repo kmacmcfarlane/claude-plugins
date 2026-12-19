@@ -10,5 +10,7 @@
   "grace_s": 300,
   "ticket_ttl_s": 120,
   "poll_s": 10,
-  "max_wait_min": 60
+  "max_wait_min": 60,
+  "verify_timeout_s": 60,
+  "probes": []
 }

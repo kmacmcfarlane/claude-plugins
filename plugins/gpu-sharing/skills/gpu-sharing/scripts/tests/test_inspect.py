@@ -1,0 +1,279 @@
+"""inspect: what is on the card, whose it is, whether it is idle; read-only.
+
+A fake reading, apps list and /proc (helpers.FakeHost); probes are real small commands run
+by the real probe runner, with real timeouts. Each check has a mutant in test_mutants.py.
+Invented figures, card of 24000 MiB, idle floor 512 MiB (slack_card 1200 MiB).
+"""
+import contextlib
+import fcntl
+import io
+import json
+import os
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helpers import Case, gs  # noqa: E402
+
+PY = sys.executable
+
+
+def probe(name, code=0, line="queue empty", pid_file=None, sleep=0, timeout=None):
+    src = f"import sys, time; print({line!r}); sys.stdout.flush(); time.sleep({sleep}); sys.exit({code})"
+    p = {"name": name, "cmd": [PY, "-I", "-c", src]}
+    if pid_file:
+        p["pid_file"] = pid_file
+    if timeout is not None:
+        p["timeout_s"] = timeout
+    return p
+
+
+class Inspect(Case):
+    def setUp(self):
+        super().setUp()
+        h = self.host
+        h.add_proc(1, 0, 1)
+        h.apps, h.used = [], 512
+
+    def config_with(self, **extra):
+        self.write_config(extra)
+        os.chmod(Path(self.dir, "config.json"), 0o600)
+
+    def inspect(self, *extra):
+        code, data = self.j("inspect", *extra)
+        self.assertEqual(code, 0, data)
+        return data
+
+    def text(self, *extra):
+        code, out, err = self.gs("inspect", *extra)
+        self.assertEqual(code, 0)
+        return out
+
+    def server(self, mib=6000):
+        """A resident app server, PID 300, whose worker 301 lists the memory."""
+        self.host.add_proc(300, 1, 60, cmdline=b"/opt/srv/server\0--port\0")
+        self.host.add_proc(301, 300, 61)
+        self.host.apps, self.host.used = [[301, mib]], 512 + mib
+        pf = self.tmp / "server.pid"
+        pf.write_text("300\n")
+        return str(pf)
+
+    # --- the memory test
+
+    def test_idle_at_the_floor(self):
+        data = self.inspect()
+        self.assertEqual(data["mode"], "sighted")
+        self.assertEqual(data["verdict"], "idle")
+
+    def test_idle_within_the_slack(self):
+        self.host.used = 612
+        self.assertEqual(self.inspect()["verdict"], "idle")
+
+    def test_failed_reading_is_unknown(self):
+        self.host.smi_rc = 1
+        data = self.inspect()
+        self.assertEqual(data["verdict"], "unknown")
+        self.assertIn("reading failed", data["evidence"][0])
+
+    def test_measure_false_is_unknown(self):
+        self.config_with(measure=False, total_mib=24000)
+        self.assertEqual(self.inspect()["verdict"], "unknown")
+
+    # --- what is loaded and whose it is
+
+    def test_grandchild_of_a_hold_is_its_and_busy(self):
+        h = self.host
+        h.add_proc(100, 1, 50)
+        h.add_proc(101, 100, 51)
+        h.add_proc(102, 101, 52)
+        self.req("trainer", "exclusive", 9000)
+        self.j("attach", "--holder", "trainer", "--pid", 100)
+        hid = self.holds()["trainer"]["id"]
+        h.apps, h.used = [[102, 8000]], 8512
+        out = self.text()
+        self.assertIn(f"pid 102 job 8000 MiB: hold {hid} (trainer, test)", out)
+        self.assertIn("verdict: busy", out)
+        self.assertIn("a granted hold may load at any time", out)
+
+    def test_unrelated_app_is_unattributed_and_busy(self):
+        self.host.add_proc(500, 1, 80)
+        self.host.apps, self.host.used = [[500, 3000]], 3512
+        out = self.text()
+        self.assertIn("pid 500 job 3000 MiB: unattributed", out)
+        self.assertIn("verdict: busy", out)
+
+    def test_unlisted_memory_shown(self):
+        self.host.add_proc(500, 1, 80)
+        self.host.apps, self.host.used = [[500, 3000]], 4000
+        self.assertEqual(self.inspect()["unlisted_mib"], 488)
+        self.assertIn("unlisted: 488 MiB", self.text())
+
+    def test_holds_and_tickets_listed(self):
+        self.req("a", "exclusive")
+        self.req("b", "exclusive")
+        out = self.text()
+        self.assertIn("hold ", out)
+        self.assertIn("ticket ", out)
+
+    # --- blind
+
+    def test_blind_high_memory_is_busy_and_says_what_it_cannot_see(self):
+        self.host.apps, self.host.used = [], 9000
+        data = self.inspect()
+        self.assertEqual(data["mode"], "blind")
+        self.assertEqual(data["verdict"], "busy")
+        self.assertIn("owner not visible", data["evidence"][0])
+        self.assertIn("apps on this card cannot be seen", self.text())
+
+    def test_blind_at_the_floor_is_idle_by_memory_only(self):
+        self.host.apps = None
+        data = self.inspect()
+        self.assertEqual(data["mode"], "blind")
+        self.assertEqual(data["blind_reason"], "the apps list is not readable")
+        self.assertEqual(data["verdict"], "idle")
+        self.assertIn("memory only; processes not visible", data["evidence"][0])
+
+    def test_blind_outside_the_host_namespace(self):
+        self.host.set_ns("pid:[4026539999]")
+        self.assertEqual(self.inspect()["blind_reason"],
+                         "not in the host's initial PID namespace")
+
+    # --- probes
+
+    def test_idle_probe_on_the_resident_server(self):
+        self.config_with(probes=[probe("srv", 0, pid_file=self.server())])
+        data = self.inspect()
+        self.assertEqual(data["verdict"], "idle-resident", data["evidence"])
+        self.assertIn("probe srv: idle: queue empty", self.text())
+
+    def test_busy_probe_on_the_resident_server(self):
+        self.config_with(probes=[probe("srv", 1, "3 pending", pid_file=self.server())])
+        self.assertEqual(self.inspect()["verdict"], "busy")
+
+    def test_timed_out_probe_is_unknown(self):
+        self.config_with(probes=[probe("srv", 0, pid_file=self.server(), sleep=30,
+                                       timeout=0.5)])
+        t0 = time.monotonic()
+        data = self.inspect()
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(data["verdict"], "unknown")
+        self.assertIn("timed out", data["probes"][0]["why"])
+
+    def test_probe_exit_2_is_unknown(self):
+        self.config_with(probes=[probe("srv", 2, pid_file=self.server())])
+        self.assertEqual(self.inspect()["verdict"], "unknown")
+
+    def test_probe_without_pid_file_covers_nothing(self):
+        self.server()
+        self.config_with(probes=[probe("srv", 0)])
+        data = self.inspect()
+        self.assertEqual(data["verdict"], "busy")
+        self.assertIn("covers no app (no pid_file)", self.text())
+
+    def test_no_probe_flag(self):
+        self.config_with(probes=[probe("srv", 0, pid_file=self.server())])
+        data = self.inspect("--no-probe")
+        self.assertEqual(data["probes_skipped"], "--no-probe")
+        self.assertEqual(data["verdict"], "busy")
+
+    def test_group_writable_config_skips_probes(self):
+        self.config_with(probes=[probe("srv", 0, pid_file=self.server())])
+        os.chmod(Path(self.dir, "config.json"), 0o620)
+        data = self.inspect()
+        self.assertEqual(data["probes"], [])
+        self.assertIn("group- or world-writable", data["probes_skipped"])
+        self.assertEqual(data["verdict"], "busy")
+
+    def test_fifo_pid_file_never_blocks(self):
+        self.server()
+        fifo = self.tmp / "planted.pid"
+        os.mkfifo(fifo)
+        self.config_with(probes=[probe("srv", 0, pid_file=str(fifo))])
+        data = self.inspect()
+        self.assertEqual(data["probes"][0]["pid_why"], "pid_file is not a regular file")
+        self.assertEqual(data["verdict"], "busy")
+
+    def test_probe_output_capped(self):
+        src = "import sys; sys.stdout.write('x' * 1000000 + '\\n' + 'y' * 1000000); sys.exit(0)"
+        pf = self.server()
+        self.config_with(probes=[{"name": "srv", "cmd": [PY, "-I", "-c", src],
+                                  "pid_file": pf}])
+        data = self.inspect()
+        self.assertEqual(data["probes"][0]["line"], "x" * gs.STR_CAP)
+        self.assertEqual(data["verdict"], "idle-resident")
+
+    def test_probe_keeps_at_most_the_cap(self):
+        src = "import sys; sys.stdout.write('z' * 300000); sys.exit(1)"
+        rc, raw, why = gs.HOST.probe([PY, "-I", "-c", src], 10)
+        self.assertEqual((rc, why), (1, None))
+        self.assertEqual(len(raw), gs.PROBE_READ_CAP)
+
+    def test_probe_child_holding_the_pipe_is_bounded(self):
+        """The probe exits but leaves a child holding its output open: the timeout still
+        ends the wait, and the group is killed."""
+        src = ("import subprocess, sys; subprocess.Popen([sys.executable, '-c', "
+               "'import time; time.sleep(30)']); print('started'); sys.exit(0)")
+        t0 = time.monotonic()
+        rc, raw, why = gs.HOST.probe([PY, "-I", "-c", src], 1)
+        self.assertLess(time.monotonic() - t0, 4)
+        self.assertIsNone(rc)
+        self.assertIn("timed out", why)
+
+    def test_probes_bounded_in_config(self):
+        ok = probe("srv", 0)
+        bad = [[ok] * 17, [dict(ok, timeout_s=0)], [dict(ok, timeout_s=61)],
+               [dict(ok, timeout_s=float("nan"))], [dict(ok, cmd=["python3", "-c", "1"])],
+               [dict(ok, cmd=[])], [dict(ok, pid_file="x.pid")], [dict(ok, extra=1)],
+               [dict(ok, name="")], "not a list"]
+        for v in bad:
+            with self.subTest(v=str(v)[:60]):
+                self.config_with(probes=v)
+                self.assertEqual(self.gs("status")[0], 8)
+                self.assertEqual(self.inspect()["verdict"], "unknown")
+
+    # --- read-only
+
+    def test_read_only_and_lock_free(self):
+        self.req("a", "exclusive")
+        path = Path(self.dir, "state.json")
+        before = (path.read_bytes(), path.stat().st_mtime_ns, sorted(os.listdir(self.dir)))
+        fd = os.open(os.path.join(self.dir, "lock"), os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)  # another holder of the lock
+        t0 = time.monotonic()
+        self.inspect()
+        self.assertLess(time.monotonic() - t0, 2)
+        self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns,
+                          sorted(os.listdir(self.dir))), before)
+
+    def test_runs_before_init_and_creates_nothing(self):
+        d = self.tmp / "never-made"
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = gs.main(["inspect", "--dir", str(d)])
+        self.assertEqual(code, 0)
+        self.assertIn(f"no protocol state at {d}", out.getvalue())
+        self.assertIn("verdict: idle", out.getvalue())
+        self.assertFalse(d.exists())
+
+    def test_exit_0_for_every_verdict(self):
+        seen = set()
+        self.host.smi_rc = 1
+        seen.add(self.inspect()["verdict"])
+        self.host.smi_rc = 0
+        seen.add(self.inspect()["verdict"])
+        pf = self.server()
+        seen.add(self.inspect()["verdict"])
+        self.config_with(probes=[probe("srv", 0, pid_file=pf)])
+        seen.add(self.inspect()["verdict"])
+        self.assertEqual(seen, {"unknown", "idle", "busy", "idle-resident"})
+        self.assertEqual(self.gs("inspect")[0], 0)
+
+    def test_says_it_is_never_a_grant(self):
+        self.assertIn("information, never a grant", self.text())
+
+
+if __name__ == "__main__":
+    unittest.main()

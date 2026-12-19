@@ -1,6 +1,6 @@
 ---
 name: gpu-sharing
-description: Share one GPU host between agent sessions through a leased lock and a strict-order queue — request, wait for, renew and release shared or exclusive GPU slots with VRAM budgets and bounded waits, run on the GPU host, never handed over by chat. Use before starting GPU work on a host other sessions also use (a training run, an LLM server, image renders), when the user says "GPU slot", "wait for the GPU", "is the GPU free", "take the GPU", "release the GPU", "gpu-sharing", or when a peer offers the card in a message. Not for picking hardware, or for a GPU only this session uses.
+description: Share one GPU host between agent sessions through a leased lock and a strict-order queue — request, wait for, renew and release shared or exclusive GPU slots with VRAM budgets and bounded waits, run on the GPU host, never handed over by chat. Use before starting GPU work on a host other sessions also use (a training run, an LLM server, image renders), when the user says "GPU slot", "wait for the GPU", "is the GPU free", "is the GPU idle", "what is on the GPU", "take the GPU", "release the GPU", "gpu-sharing", or when a peer offers the card in a message. Not for picking hardware, or for a GPU only this session uses.
 ---
 
 # gpu-sharing: one GPU host, several agent sessions
@@ -51,18 +51,19 @@ times: the host's boot-time clock decides every lease and wait. Every number mus
 and in range, or the command exits 2: `--est-min`, `--max-wait` and `--timeout` up to one
 week, `--lease` 1 s to one day, `--ttl` 90 to 1800 s, `--poll` 0.1 to 3600 s, `--priority`
 -100 to 100, `--vram` 0 or more and never above what the card can grant, `--pid` 1 to
-4194304 (at most 64 on a hold), and `kill`'s `--wait` 0 to 30 s. A ticket filed while the
+4194304 (at most 64 on a hold), `kill`'s `--wait` 0 to 30 s, and `release`'s
+`--verify-timeout` 0 to 3600 s. A ticket filed while the
 reading fails that turns out larger than the card can grant is dropped at the next working
 reading (its wait exits 5), so it never holds the queue.
 
 | Command | Does |
 |---|---|
 | `init` | makes the state dir, its lock file and an empty state, once |
-| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id |
+| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S] [--clean]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id; `--clean` (with `--mode exclusive`) is a clean-measurement slot, granted only while the card reads at its idle floor |
 | `wait --ticket T --timeout S [--poll S] [--ttl S]` | polls until the ticket is granted (exit 0), the timeout passes (exit 3, ticket kept) or `--max-wait` does (exit 4, ticket cancelled); asking again about a hold already granted to T exits 0 |
 | `acquire <request options> --timeout S [--poll S] [--keep-ticket]` | `request` then `wait`; at the timeout it cancels its ticket unless `--keep-ticket` |
 | `renew --id H \| --holder S` | the lease heartbeat; exit 12 when the hold is gone; it also claims a hold granted to you that no wait has claimed yet |
-| `release --id H \| --ticket T \| --holder S` | ends the hold, or cancels the ticket; `--holder` with no entry exits 0 |
+| `release --id H \| --ticket T \| --holder S [--verify-timeout S]` | ends the hold, or cancels the ticket; `--holder` with no entry exits 0; after ending a hold it watches the hold's memory leave the card (default 60 s) and exits 6 when it does not: report only, the release stands |
 | `attach --id H \| --holder S --pid P…` | records each PID on your hold (start time, a digest of its command line, its namespaces); a hold with a live PID never expires by lease |
 | `detach --id H \| --holder S --pid P…` | removes those PIDs and renews the lease; `--holder` with no hold exits 0 |
 | `extend --id H \| --holder S --est-min M` | moves your expected end to M minutes from now |
@@ -71,6 +72,7 @@ reading (its wait exits 5), so it never holds the queue.
 | `break --id H \| --holder S --operator-approved --reason R` | drops a hold no sweep can (a stale one); refused while any recorded PID is alive or not provably dead |
 | `kill --id H \| --holder S --pid P --operator-approved [--signal TERM\|KILL] [--wait S]` | signals one recorded PID after checking its start time, command-line digest and PID namespace, through a pidfd; waits up to `--wait` and says `gone` or `STILL RUNNING`; never escalates |
 | `status [--id H]` | the reading, holds (each PID alive, dead or unknown, and a run's log and EXIT line), queue, overtime, and what the next command would reclaim, read-only |
+| `inspect [--no-probe]` | what is loaded on the card, which hold each app belongs to, the holds and the queue, the host's probes, and a verdict (`idle`, `idle-resident`, `busy` or `unknown`) with its evidence; read-only, takes no lock, runs before `init`, always exits 0 |
 | `config show` | the values in force and their source |
 
 A typical slot is one `run`: it acquires, runs the job, and releases whatever happens to it.
@@ -86,7 +88,8 @@ job that outlives the tool call runs with `--detach`: watch the wrapper PID it p
 the `EXIT` line of its log, never only a marker the job writes when it succeeds.
 
 Without `run`, the slot is three steps: start the job only after the first exits 0, then
-attach the job's own process:
+attach the job's own process, and free the memory at the app level (unload the model, the
+server's free call, or stop the server) before the release:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" acquire --holder <you> --purpose "<what for>" --mode exclusive --vram <MiB> --est-min <minutes> --timeout 300
@@ -122,6 +125,7 @@ end; it is information for others, never permission.
 | 3 | not granted yet; still queued (`acquire` cancels its ticket unless `--keep-ticket`) | re-run `wait --ticket T` within the ticket's TTL, or back off |
 | 4 | total wait (`--max-wait`) reached; ticket cancelled | ask the operator, with the holders and queue shown |
 | 5 | unknown ticket or hold (expired, reclaimed, released or cancelled) | do not start or keep GPU work under it |
+| 6 | released, but the memory did not drop (report only: the release stands, nothing recorded) | free it at the app level; the operator if it stays |
 | 7 | refused by a rule | the rule's sentence |
 | 8 | state dir missing, unusable or not writable, config refused, or the lock not taken in 10 s | fail closed; the operator |
 | 9 | the state was written by a newer format | update the plugin |
@@ -144,6 +148,33 @@ https://code.claude.com/docs/en/tools-reference#time-limit-for-background-comman
 foreground `wait --timeout` below the tool call's own timeout. A wait never sleeps longer
 than half its ticket's TTL less the time two readings and a lock wait can take, whatever
 `--poll` says, so it never lets its own ticket expire.
+
+## Releasing, clean slots and inspecting the card
+
+`release` of a hold reads the card just before it, ends the hold, closes the lock, and then
+polls the reading for up to `--verify-timeout` seconds: exit 0 once the hold's memory has
+left the card, exit 6 when it has not, naming what it still sees. Exit 6 is advice: the
+release stands, nothing is recorded, and the next reading counts whatever is still there as
+memory no hold accounts for, so free it at the app level. `run` ends its hold without this
+check, since its exit code is the command's.
+
+`--clean` asks for an exclusive slot in which the card starts empty, for a measurement
+another job's memory would spoil: it is granted only while the reading shows the card at
+its idle floor, and waits in the queue otherwise.
+
+`inspect` tells you what is on the card and whether it is idle; it is information, never a
+grant — start GPU work only under a grant.
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" inspect
+```
+
+It takes one reading and reads the state without the lock, and prints the view (sighted or
+blind, and why), each listed app with its MiB and the hold it belongs to by ancestry (or
+`unattributed`), memory the list does not show, the holds and tickets, each probe's result,
+then the verdict and its evidence. A probe the host's `config.json` declares can vouch that
+a resident app server is idle (`references/integration.md` § Probes). Blind, it shows memory
+but not owners, and says so.
 
 ## Sharing beside a loaded job
 
@@ -184,7 +215,10 @@ own stop path, and `kill` or `break` only on the operator's word, passing
 - `references/protocol.md`: the model, the lock and atomic writes, the sweep and what
   reclaim needs as proof, recorded processes across PID namespaces, `run`, `kill` and
   `break`, the grant pass and why it cannot deadlock, readings and the memory
-  no hold accounts for, the soundness of each mode, clocks and defaults.
+  no hold accounts for, clean slots, release verification, `inspect` and its verdicts, the
+  soundness of each mode, clocks and defaults.
 - `references/recovery.md`: overtime, stale and unknown holds, what to put to the operator,
   and the order of recovery.
+- `references/integration.md`: how a host's own tools plug in; § Probes, the contract of an
+  `inspect` probe and a generic example.
 - `assets/config.example.json`: the host config's keys, with their defaults.
