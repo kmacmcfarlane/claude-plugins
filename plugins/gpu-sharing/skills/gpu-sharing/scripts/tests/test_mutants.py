@@ -53,8 +53,8 @@ mutant("no flock", C + "Race.test_exclusive_race", PY,
 mutant("in-place write", E + "Atomic.test_failed_save_leaves_state", PY,
        ('tmp = path + ".tmp"', "tmp = path"))
 mutant("no signal mask", E + "Atomic.test_signals_masked_in_locked_section", PY,
-       ("old = signal.pthread_sigmask(signal.SIG_BLOCK, MASKED)",
-        "old = signal.pthread_sigmask(signal.SIG_BLOCK, [])"))
+       ("    global LOCK_HELD\n    old = signal.pthread_sigmask(signal.SIG_BLOCK, MASKED)",
+        "    global LOCK_HELD\n    old = signal.pthread_sigmask(signal.SIG_BLOCK, [])"))
 mutant("no signal handler", C + "Signals.test_signal_latency_while_sleeping", PY,
        ("old = {s: signal.signal(s, _on_signal) for s in MASKED}", "old = {}"))
 mutant("flag not checked while sleeping", C + "Signals.test_signal_latency_while_sleeping", PY,
@@ -67,7 +67,8 @@ mutant("format guard removed", E + "Atomic.test_format_guard", PY,
 mutant("network fs allowed", E + "Init.test_network_fs_refused", PY,
        ("if typ and typ.startswith(NETWORK_FS):", "if False:"))
 mutant("commands make the dir", E + "Init.test_missing_dir_refused_creates_nothing", PY,
-       ("    if missing:\n", "    if missing and not os.makedirs(d, exist_ok=True):\n"))
+       ("    if missing:\n        raise Fail(8, f\"no gpu-sharing state",
+        "    if missing and not os.makedirs(d, exist_ok=True):\n        raise Fail(8, f\"no gpu-sharing state"))
 # --- leases, clocks, sweep
 mutant("no grace", E + "Lease.test_stale_lease_reclaimed_after_lease_plus_grace", PY,
        ('+ h["lease_s"] + cfg["grace_s"]:', '+ h["lease_s"]:'))
@@ -108,7 +109,7 @@ mutant("timeout never checked", E + "Timeouts.test_wait_timeout_exits_3_naming_h
 mutant("max-wait never checked", E + "Timeouts.test_max_wait_exits_4_ticket_gone", PY,
        ('if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:', "if False:"))
 mutant("acquire keeps its ticket", E + "Timeouts.test_acquire_timeout_cancels_its_ticket", PY,
-       ("cancel=not args.keep_ticket", "cancel=False"))
+       ('cancel=not getattr(args, "keep_ticket", False)', "cancel=False"))
 mutant("immediate grant unclaimed", E + "Timeouts.test_immediate_grant_is_claimed", PY,
        ('granted["claimed"] = True', "pass"))
 mutant("wait does not claim", E + "Timeouts.test_wait_claims_grant_and_is_idempotent", PY,
@@ -117,8 +118,8 @@ mutant("wait does not claim", E + "Timeouts.test_wait_claims_grant_and_is_idempo
 mutant("no ancestry", E + "Accounting.test_pilot_sighted_by_ancestry", PY,
        ("for _ in range(ANCESTRY_STEPS):", "for _ in range(1):"))
 mutant("start time not compared", E + "Accounting.test_ancestor_start_time_must_match", PY,
-       ('keys[(rec.get("pid"), rec.get("start_ticks"))] = h["id"]',
-        'keys[(rec.get("pid"), start_ticks(rec.get("pid")))] = h["id"]'))
+       ("            if got == start:", "            if got is not None:"),
+       ('keys[(at, rec["start_ticks"])] = h["id"]', 'keys[(at, start_ticks(at))] = h["id"]'))
 mutant("blind U less budgets", E + "Accounting.test_blind_loaded_holder_refuses_shared", PY,
        ('return max(0, reading["used"] - floor), [], 0',
         'return max(0, reading["used"] - floor - sum(h["vram_mib"] for h in holds)), [], 0'))
@@ -144,8 +145,8 @@ mutant("signal in the granting wait ignored", C + "Signals.test_signal_during_th
             "            if False:\n                return on_signal(d, cfg, tid, ours=extra)"))
 mutant("signal in an immediate grant ignored",
        C + "Signals.test_signal_during_an_immediate_grant", PY,
-       ('            if _SIGNALS:\n                return on_signal(d, cfg, x["id"], ours=True)',
-        '            if False:\n                return on_signal(d, cfg, x["id"], ours=True)'))
+       ('    if code == 0:\n        if _SIGNALS:\n            return on_signal(d, cfg, x["id"], ours=True)',
+        '    if code == 0:\n        if False:\n            return on_signal(d, cfg, x["id"], ours=True)'))
 mutant("timeout before grant", E + "Timeouts.test_wait_claims_grant_and_is_idempotent", PY,
        ('            ctx.grant()\n            h = find(st["holds"], "id", tid)',
         '            if now["bt"] >= deadline:\n'
@@ -172,7 +173,7 @@ mutant("init error escapes", E + "Atomic.test_init_failure_is_8", PY,
        ('    except OSError as e:\n        raise Fail(8, f"init failed',
         '    except ImportError as e:\n        raise Fail(8, f"init failed'))
 mutant("acquire --json drops the warning", E + "Timeouts.test_acquire_json_carries_the_warning",
-       PY, ('            data = dict(data, warning=extra["warning"])\n', ""))
+       PY, ('        data = dict(data, warning=extra["warning"])\n', ""))
 mutant("freed_bt kept across a reboot", E + "Lease.test_boot_change_forgets_the_last_release",
        PY, ('st.pop("freed_bt", None)  # boot-time', 'pass  # boot-time'))
 mutant("boot id error escapes", E + "Lease.test_unreadable_boot_id_is_8", PY,
@@ -181,13 +182,13 @@ mutant("boot id error escapes", E + "Lease.test_unreadable_boot_id_is_8", PY,
 mutant("no upper bounds", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
        ("and lo <= v <= hi", "and lo <= v"))
 mutant("no week cap on --est-min", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
-       ('bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)',
-        'bounded("--est-min", args.est_min, 0, float("inf"), lo_open=True)'))
+       ('bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)\n    ttl',
+        'bounded("--est-min", args.est_min, 0, float("inf"), lo_open=True)\n    ttl'))
 mutant("short ttl allowed", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
        ('bounded("--ttl", ttl, TTL_MIN_S, TTL_MAX_S)', 'bounded("--ttl", ttl, 0, TTL_MAX_S)'))
 mutant("acquire checks its wait late", E + "Timeouts.test_non_finite_and_huge_values_refused",
-       PY, ('    check_wait(args.timeout, poll_of(args, cfg))\n    with signal_flags():',
-            "    with signal_flags():"))
+       PY, ('def cmd_acquire(d, cfg, args):\n    check_wait(args.timeout, poll_of(args, cfg))\n',
+            "def cmd_acquire(d, cfg, args):\n"))
 mutant("a bad stored value breaks the view", E + "Timeouts.test_corrupt_stored_value_blocks_no_one",
        PY, ("    except (TypeError, ValueError, OverflowError, OSError):\n        return \"an unknown",
             "    except ZeroDivisionError:\n        return \"an unknown"))
@@ -232,6 +233,105 @@ mutant("reading with no room above the reserve", E + "Readings.test_total_not_ab
        ('        if (cfg["total_mib"] or total) <= cfg["reserve_mib"]:', "        if False:"))
 mutant("a wedged reading hangs", C + "WedgedReading.test_wedged_reading_is_bounded", PY,
        ("            out, _ = p.communicate(timeout=timeout)", "            out, _ = p.communicate()"))
+# --- recorded processes, sweep 2, namespaces (F2)
+P = "test_process."
+R = "test_run."
+mutant("liveness ignores start time", P + "Sweep2.test_reused_pid_is_dead", PY,
+       ("            if got == start:", "            if got is not None:"))
+mutant("a zombie counts as alive", P + "Sweep2.test_zombie_is_dead", PY,
+       ('if st is None or st[0] in ("Z", "X"):', "if st is None:"))
+mutant("sweep 2 removed", P + "Sweep2.test_dead_pids_reclaimed", PY,
+       ('if h["pids"] and all(procs.state(r)[0] == "dead" for r in h["pids"]):', "if False:"))
+mutant("sweep 2 on any dead PID", P + "Sweep2.test_dead_pids_reclaimed", PY,
+       ('and all(procs.state(r)[0] == "dead"', 'and any(procs.state(r)[0] == "dead"'))
+mutant("hidepid ignored for own PIDs", P + "Sweep2.test_dead_pid_hidden_by_hidepid_is_unknown",
+       PY, ("if got is None and self.hidden:", "if False:"))
+mutant("a foreign record checked as own", P + "Namespaces.test_nested_target_alive_by_its_tail",
+       PY, ('if rec.get("pidns") in (None, self.own):', "if True:"))
+mutant("last-entry match", P + "Namespaces.test_nested_target_alive_by_its_tail", PY,
+       ('tail = rec.get("nspid")', 'tail = [rec.get("pid")]'))
+mutant("resolution ignores start time", P + "Namespaces.test_tail_with_other_start_is_dead", PY,
+       ("if ns[-len(tail):] == tail and live_start(host_pid) == start:",
+        "if ns[-len(tail):] == tail:"))
+mutant("resolved outside the initial namespace",
+       P + "Namespaces.test_checker_outside_the_initial_namespace_is_unknown", PY,
+       ("        if not self.initial:\n", "        if False:\n"))
+mutant("hidepid ignored in resolution", P + "Namespaces.test_hidepid_is_unknown", PY,
+       ("        if self.hidden:\n", "        if False:\n"))
+mutant("resolved records attribute nothing", P + "Namespaces.test_resolved_record_attributes",
+       PY, ('keys[(at, rec["start_ticks"])] = h["id"]',
+            'keys[(rec["pid"], rec["start_ticks"])] = h["id"]'))
+mutant("argv stored in full", P + "Attach.test_full_command_line_never_stored", PY,
+       ('first = raw.split(b"\\0", 1)[0].decode("utf-8", "replace")',
+        'first = raw.decode("utf-8", "replace")'))
+mutant("a missing PID attached", P + "Attach.test_missing_pid_refused", PY,
+       ("if start is None or raw is None or live_start(pid) != start:", "if False:"))
+mutant("PID unbounded", P + "Attach.test_pid_bounds", PY,
+       ('bounded("--pid", p, 1, PID_MAX)', 'bounded("--pid", p, -PID_MAX, 2 * PID_MAX)'))
+mutant("PIDs per hold uncapped", P + "Attach.test_pids_per_hold_capped", PY,
+       ('if len(h["pids"]) + len(add) > MAX_PIDS:', "if False:"))
+mutant("one process on two holds", P + "Attach.test_one_hold_per_process", PY,
+       ('if o is not h and any(ident(r) in new for r in o["pids"]):', "if False:"))
+mutant("detach keeps the old lease", P + "Attach.test_detach_renews_the_lease", PY,
+       ("    touch(h, now)\n    return sorted", "    return sorted"))
+# --- overtime, extend, break
+mutant("no ten-minute floor", P + "Overtime.test_flag_and_threshold", PY,
+       ("threshold = max(OVERTIME_MIN_S, 0.25 * est)", "threshold = 0.25 * est"))
+mutant("no quarter of the estimate",
+       P + "Overtime.test_threshold_is_a_quarter_of_a_long_estimate", PY,
+       ("threshold = max(OVERTIME_MIN_S, 0.25 * est)", "threshold = OVERTIME_MIN_S"))
+mutant("renew does not warn", P + "Overtime.test_renew_warns_and_still_renews", PY,
+       ("        ot = overtime(hold, now)\n", "        ot = None\n"))
+mutant("extend unbounded", P + "Overtime.test_extend_moves_the_end", PY,
+       ('    bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)\n    reading',
+        "    reading"))
+mutant("break without the operator", P + "Break.test_needs_the_operators_word", PY,
+       ("    if not args.operator_approved:", "    if False:"))
+mutant("break beside a live PID", P + "Break.test_refused_while_a_pid_lives", PY,
+       ('        if live:\n            raise Fail(7, "\\n".join(',
+        '        if False:\n            raise Fail(7, "\\n".join('))
+mutant("break beside an unknown PID", P + "Break.test_refused_while_a_pid_is_unknown", PY,
+       ('if v["state"] != "dead"]', 'if v["state"] == "alive"]'))
+mutant("no fork guard", P + "ForkGuard.test_no_fork_under_the_lock", PY,
+       ('    if LOCK_HELD:\n        raise RuntimeError("a fork inside',
+        '    if False:\n        raise RuntimeError("a fork inside'))
+# --- kill
+mutant("kill without the operator", R + "Kill.test_needs_the_operators_word", PY,
+       ("    if not args.operator_approved:", "    if False:"))
+mutant("kill digest unchecked", R + "Kill.test_command_line_mismatch_refused", PY,
+       ('if not rec.get("argv_sha256") or argv_digest(pid) != rec["argv_sha256"]:', "if False:"))
+mutant("kill namespace unchecked", R + "Kill.test_namespace_mismatch_refused", PY,
+       ('if not rec.get("target_ns") or ns != rec["target_ns"]:', "if False:"))
+mutant("kill past an unreadable namespace", R + "KillResolved.test_unreadable_namespace_refused",
+       PY, ("            raise Fail(7, f\"PID {pid}'s PID namespace cannot be read: nothing "
+            "signalled\")", '            ns = rec["target_ns"]'))
+mutant("kill start time unchecked", R + "Kill.test_start_time_checked_after_the_pidfd_opens", PY,
+       ('        if live_start(pid) != rec["start_ticks"]:\n            raise Fail(7, f"PID {pid}\'s start',
+        '        if False:\n            raise Fail(7, f"PID {pid}\'s start'))
+mutant("kill an unknown PID", R + "KillResolved.test_refused_outside_the_host_namespace", PY,
+       ('    if alive == "unknown":\n        raise Fail(7, f"PID {args.pid} cannot be checked',
+        '    if False:\n        raise Fail(7, f"PID {args.pid} cannot be checked'))
+mutant("kill without a pidfd", T + "Text.test_signals_only_through_a_pidfd", PY,
+       ("signal.pidfd_send_signal(fd, sig)", "os.kill(pid, sig)"))
+# --- run
+mutant("run --id releases", R + "RunId.test_two_runs_under_the_drivers_hold", PY,
+       ('        if acquired:\n            ctx.st["holds"].remove(h)',
+        '        if True:\n            ctx.st["holds"].remove(h)'))
+mutant("run --id leaves its PIDs", R + "RunId.test_two_runs_under_the_drivers_hold", PY,
+       ("        detach_records(h, set(pids), ctx.now)\n", ""))
+mutant("no release on exit", R + "Run.test_term_to_the_wrapper_releases_and_writes_exit_143", PY,
+       ("        notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()]))",
+        "        pass"))
+mutant("no EXIT line", R + "Run.test_child_exit_code_and_release", PY,
+       ('                log.write(f"EXIT {rc}\\n".encode())', "                pass"))
+mutant("signals not forwarded", R + "Run.test_term_to_the_wrapper_releases_and_writes_exit_143",
+       PY, ("    for pgid in _CHILD:", "    for pgid in []:"))
+mutant("fork under the lock", R + "Detach.test_others_never_wait_on_a_detached_job", PY,
+       ("        LOCK_HELD = True\n", ""),
+       ("    pid = os.fork()\n    if pid == 0:\n"
+        "        detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n",
+        "    with locked(d):\n        pid = os.fork()\n        if pid == 0:\n"
+        "            detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n"))
 # --- text
 mutant("rule 5 cut", T + "Text.test_rules_present", MD,
        ("5. Kills and breaks of someone else's hold are the operator's decision; ", "5. "))

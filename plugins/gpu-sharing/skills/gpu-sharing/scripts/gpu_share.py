@@ -13,10 +13,12 @@ import argparse
 import contextlib
 import copy
 import fcntl
+import hashlib
 import json
 import math
 import os
 import secrets
+import select
 import signal
 import subprocess
 import sys
@@ -43,6 +45,13 @@ STR_CAP = 120
 APP_MIN_MIB = 256  # a listed app "holds memory" above this
 SLACK_MIN_MIB = 256
 ANCESTRY_STEPS = 64
+PID_MAX = 1 << 22  # the kernel's highest possible PID
+MAX_PIDS = 64  # PIDs attached to one hold
+NSPID_MAX = 33  # PID namespaces nest at most 32 deep
+KILL_WAIT_MAX_S = 30
+OVERTIME_MIN_S = 600  # a hold is breakable this long past its expected end, or 25 % of its estimate
+REPORT_WAIT_S = 2 * READ_TIMEOUT_S + LOCK_TIMEOUT_S + 15  # a detached wrapper's attach report
+SIGNALS_BY_NAME = {"TERM": signal.SIGTERM, "KILL": signal.SIGKILL}
 MASKED = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 # Exit code -> (meaning, next step). SKILL.md's exit table equals this map.
@@ -128,10 +137,20 @@ class Host:
 HOST = Host()
 LOCK_HELD = False
 _SIGNALS = []
+_CHILD = []  # run: the job's process group, while it runs
 
 
 def _on_signal(signum, frame):
     _SIGNALS.append(signum)  # only a flag: nothing takes the lock from a handler
+    for pgid in _CHILD:  # run forwards the signal to its job; still no lock
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, signum)
+
+
+def fork_guard():
+    """No fork while a locked section is open: the child would inherit the lock."""
+    if LOCK_HELD:
+        raise RuntimeError("a fork inside a locked section")
 
 
 # ---------------------------------------------------------------- small helpers
@@ -333,7 +352,17 @@ def shape_problem(st):
                 if not (isinstance(rec, dict) and _is(rec.get("pid"), int)
                         and _is(rec.get("start_ticks"), int)):
                     return f"{name}[{i}].pids[{j}]"
+                for k in PID_TEXT:
+                    if rec.get(k) is not None and not isinstance(rec[k], str):
+                        return f"{name}[{i}].pids[{j}].{k}"
+                ns = rec.get("nspid")
+                if ns is not None and not (isinstance(ns, list) and 0 < len(ns) <= NSPID_MAX
+                                           and all(_is(v, int) for v in ns)):
+                    return f"{name}[{i}].pids[{j}].nspid"
     return None
+
+
+PID_TEXT = ("pidns", "target_ns", "argv_sha256", "argv0", "role", "log")
 
 
 def serialize(st):
@@ -463,15 +492,156 @@ def _read(pid, name):
         return None
 
 
-def start_ticks(pid):
-    """Field 22 of /proc/<pid>/stat: the start time, fixed for a process's life."""
+def _stat(pid):
+    """(state, start) from /proc/<pid>/stat: field 3 and field 22, the start time, which is
+    fixed for a process's life. None when there is no such process."""
     s = _read(pid, "stat")
     if not s or ")" not in s:
         return None
     try:
-        return int(s[s.rindex(")") + 2:].split()[19])
+        rest = s[s.rindex(")") + 2:].split()
+        return rest[0], int(rest[19])
     except (ValueError, IndexError):
         return None
+
+
+def start_ticks(pid):
+    st = _stat(pid)
+    return st[1] if st else None
+
+
+def live_start(pid):
+    """The start time of a process that has not exited; a zombie has (it holds no memory
+    and runs nothing), so it counts as gone."""
+    st = _stat(pid)
+    if st is None or st[0] in ("Z", "X"):
+        return None
+    return st[1]
+
+
+def nspid_of(pid):
+    """The NSpid line of /proc/<pid>/status: its PID in the reader's namespace, then in each
+    namespace nested below, down to its own."""
+    for line in (_read(pid, "status") or "").splitlines():
+        if line.startswith("NSpid:"):
+            try:
+                ns = [int(x) for x in line.split()[1:]]
+            except ValueError:
+                return None
+            return ns if 0 < len(ns) <= NSPID_MAX else None
+    return None
+
+
+def hidepid():
+    """True when /proc may hide processes (mounted with hidepid), or that is not known."""
+    try:
+        with open(os.path.join(HOST.proc, "self", "mountinfo")) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return True
+    for line in lines:
+        left, _, right = line.partition(" - ")
+        parts, rparts = left.split(), right.split()
+        if len(parts) < 6 or parts[4] != "/proc":
+            continue
+        opts = parts[5].split(",") + (rparts[2].split(",") if len(rparts) > 2 else [])
+        for o in opts:
+            if o.startswith("hidepid=") and o.split("=", 1)[1] not in ("0", "off"):
+                return True
+    return False
+
+
+class Procs:
+    """One look at the processes for one decision: is a recorded PID alive, dead, or not
+    knowable from here, and at which PID does the checker see it."""
+
+    def __init__(self):
+        self.own = own_pidns()
+        self.initial = self.own == INIT_PIDNS
+        self.hidden = hidepid()
+        self._index = None
+
+    def index(self):
+        """Every visible process's NSpid list, by its innermost PID (read once, lazily)."""
+        if self._index is None:
+            self._index = {}
+            try:
+                names = os.listdir(HOST.proc)
+            except OSError:
+                names = []
+            for n in names:
+                if n.isdigit():
+                    ns = nspid_of(int(n))
+                    if ns:
+                        self._index.setdefault(ns[-1], []).append((int(n), ns))
+        return self._index
+
+    def state(self, rec):
+        """('alive', the PID here) | ('dead', None) | ('unknown', why). Dead needs proof."""
+        pid, start = rec.get("pid"), rec.get("start_ticks")
+        if rec.get("pidns") in (None, self.own):
+            got = live_start(pid)
+            if got == start:
+                return "alive", pid
+            if got is None and self.hidden:
+                return "unknown", "/proc may hide processes here (hidepid)"
+            return "dead", None
+        if not self.initial:
+            return "unknown", ("recorded in another PID namespace, and this check does not "
+                               "run in the host's")
+        if self.hidden:
+            return "unknown", "/proc may hide processes here (hidepid)"
+        tail = rec.get("nspid")
+        if not tail:
+            return "unknown", "recorded with no NSpid list"
+        for host_pid, ns in self.index().get(tail[-1], []):
+            if ns[-len(tail):] == tail and live_start(host_pid) == start:
+                return "alive", host_pid
+        return "dead", None  # a live process always matches its tail from the host
+
+
+def argv_digest(pid):
+    raw = _read_bytes(pid, "cmdline")
+    return None if raw is None else hashlib.sha256(raw).hexdigest()
+
+
+def _read_bytes(pid, name):
+    try:
+        with open(os.path.join(HOST.proc, str(pid), name), "rb") as f:
+            return f.read(1 << 20)
+    except OSError:
+        return None
+
+
+def pid_record(pid, role=None, log=None):
+    """What attach stores: the PID as this process sees it, its start time, a digest of its
+    command line (never the line: it can carry secrets) and its first word's basename, the
+    recorder's PID namespace, the target's NSpid list as seen from here and its own PID
+    namespace (for kill)."""
+    own = own_pidns()
+    if pid == 1 and own == INIT_PIDNS:
+        raise Fail(7, "PID 1 is the host's init: never attached")
+    start = live_start(pid)
+    raw = _read_bytes(pid, "cmdline")
+    nspid = nspid_of(pid)
+    try:
+        target_ns = os.readlink(os.path.join(HOST.proc, str(pid), "ns", "pid"))
+    except OSError:
+        target_ns = None
+    if start is None or raw is None or live_start(pid) != start:
+        raise Fail(7, f"PID {pid} is not running here (no /proc/{pid}, or it exited): nothing "
+                      "attached; attach the PID as the GPU host sees it, while it runs")
+    if nspid is not None and nspid[0] != pid:
+        nspid = None
+    first = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
+    rec = {"pid": pid, "start_ticks": start, "argv_sha256": hashlib.sha256(raw).hexdigest(),
+           "argv0": clean(os.path.basename(first)) or "?", "pidns": own, "nspid": nspid,
+           "target_ns": target_ns, "host_pid": pid if own == INIT_PIDNS else None}
+    if role:
+        rec["role"] = role
+    if log:
+        rec["log"] = log
+    return rec
 
 
 def parent_of(pid):
@@ -501,17 +671,22 @@ def ancestry(pid):
     return chain
 
 
-def attributed(app_pid, holds):
-    """The hold an app belongs to: the app or an ancestor is one of the hold's attached
-    PIDs, by host PID and start time. Records made in another PID namespace attribute
-    nothing here."""
-    own = own_pidns()
+def attribution_keys(holds, procs):
+    """(PID here, start time) of every live attached process -> its hold. A record made in
+    another PID namespace is first resolved to the PID the checker sees; one that cannot be
+    resolved attributes nothing."""
     keys = {}
     for h in holds:
         for rec in h.get("pids") or []:
-            if rec.get("pidns") not in (None, own):
-                continue
-            keys[(rec.get("pid"), rec.get("start_ticks"))] = h["id"]
+            alive, at = procs.state(rec)
+            if alive == "alive":
+                keys[(at, rec["start_ticks"])] = h["id"]
+    return keys
+
+
+def attributed(app_pid, keys):
+    """The hold an app belongs to: the app or an ancestor is one of the hold's attached
+    PIDs, by PID and start time."""
     for link in ancestry(app_pid):
         if link in keys:
             return keys[link]
@@ -526,7 +701,8 @@ def memory_view(reading, holds, cfg):
     if not reading["sighted"]:
         return max(0, reading["used"] - floor), [], 0
     apps = reading["apps"]
-    un = [(pid, mib) for pid, mib in apps if attributed(pid, holds) is None]
+    keys = attribution_keys(holds, Procs())
+    un = [(pid, mib) for pid, mib in apps if attributed(pid, keys) is None]
     unlisted = max(0, reading["used"] - floor - sum(m for _, m in apps))
     return sum(m for _, m in un) + unlisted, un, unlisted
 
@@ -562,6 +738,13 @@ def sweep(st, reading, cfg, now, boot):
     for h in st["holds"]:
         if not h["claimed"] and now["bt"] - h["granted_bt"] > h["ttl_s"]:
             ev.append(("reclaimed", h["id"], h["holder"], "unclaimed"))
+        else:
+            keep.append(h)
+    st["holds"] = keep
+    procs, keep = Procs(), []
+    for h in st["holds"]:
+        if h["pids"] and all(procs.state(r)[0] == "dead" for r in h["pids"]):
+            ev.append(("reclaimed", h["id"], h["holder"], "pids-dead"))
         else:
             keep.append(h)
     st["holds"] = keep
@@ -720,10 +903,41 @@ def clear_estimate(st, now, t):
 
 # ---------------------------------------------------------------- views
 
+def overtime(h, now):
+    """(seconds past the expected end, the break threshold in seconds), or None while the
+    hold is within its estimate. Bad stored values count as not overtime."""
+    try:
+        est = h["est_min"] * 60
+        over = now["bt"] - (h["granted_bt"] + est)
+        threshold = max(OVERTIME_MIN_S, 0.25 * est)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not (math.isfinite(over) and math.isfinite(threshold)) or over <= 0:
+        return None
+    return over, threshold
+
+
+def overtime_text(h, now):
+    ot = overtime(h, now)
+    if ot is None:
+        return None
+    over, threshold = ot
+    if over >= threshold:
+        return (f"OVERTIME {round(over / 60)} min past its expected end: breakable; the "
+                "operator decides (references/recovery.md)")
+    return (f"OVERTIME {round(over / 60)} min past its expected end; breakable by the "
+            f"operator after {round(threshold / 60)} min over")
+
+
 def hold_line(h, now):
     s = (f"hold {h['id']} {h['holder']} {h['mode']} {h['vram_mib']} MiB "
          f"purpose \"{h['purpose']}\", expected end "
          f"{host_time(now, h['granted_bt'] + h['est_min'] * 60)}")
+    if h["pids"]:
+        s += f", {len(h['pids'])} PID{'s' if len(h['pids']) > 1 else ''} attached"
+    ot = overtime_text(h, now)
+    if ot:
+        s += "; " + ot
     if h.get("stale"):
         s += "; STALE: lease expired, memory still in use: ask the operator"
     if not h.get("claimed"):
@@ -750,8 +964,13 @@ def reading_line(reading, U):
             f"unaccounted {U} MiB")
 
 
-def queue_lines(st, now, mine=None):
-    lines = [hold_line(h, now) for h in st["holds"]] or ["no holds"]
+def queue_lines(st, now, mine=None, under=None):
+    """Each hold (with the lines under(h) gives, indented), then the queue in order."""
+    lines = []
+    for h in st["holds"]:
+        lines.append(hold_line(h, now))
+        lines += ["  " + ln for ln in (under(h) if under else [])]
+    lines = lines or ["no holds"]
     for pos, t in enumerate(queue_order(st["tickets"]), 1):
         lines.append(ticket_line(t, pos, now) + (" (yours)" if t["id"] == mine else ""))
     return lines
@@ -1002,18 +1221,22 @@ def cmd_request(d, cfg, args):
 def cmd_acquire(d, cfg, args):
     check_wait(args.timeout, poll_of(args, cfg))
     with signal_flags():
-        reading = take_reading(cfg)
-        code, x, extra = do_request(d, cfg, args, reading)
-        if code == 0:
-            if _SIGNALS:
-                return on_signal(d, cfg, x["id"], ours=True)
-            return granted_out(d, x, reading)
-        code, lines, data = wait_loop(d, cfg, x["id"], args.timeout, poll_of(args, cfg),
-                                      None, cancel=not args.keep_ticket)
-        if code == 3 and extra.get("warning"):
-            lines.append("warning: " + extra["warning"])
-            data = dict(data, warning=extra["warning"])
-        return code, lines, data
+        return _acquire(d, cfg, args)
+
+
+def _acquire(d, cfg, args):
+    reading = take_reading(cfg)
+    code, x, extra = do_request(d, cfg, args, reading)
+    if code == 0:
+        if _SIGNALS:
+            return on_signal(d, cfg, x["id"], ours=True)
+        return granted_out(d, x, reading)
+    code, lines, data = wait_loop(d, cfg, x["id"], args.timeout, poll_of(args, cfg),
+                                  None, cancel=not getattr(args, "keep_ticket", False))
+    if code == 3 and extra.get("warning"):
+        lines.append("warning: " + extra["warning"])
+        data = dict(data, warning=extra["warning"])
+    return code, lines, data
 
 
 def cmd_wait(d, cfg, args):
@@ -1063,7 +1286,15 @@ def cmd_renew(d, cfg, args):
         hold.update(renewed_bt=now["bt"], renewed_wall=now["wall"], stale=False)
         hold["claimed"] = True
         until = host_time(now, now["bt"] + hold["lease_s"])
-        return 0, [f"renewed {hold['id']}; lease until {until}"], {"hold": hold}
+        lines, data = [f"renewed {hold['id']}; lease until {until}"], {"hold": hold}
+        ot = overtime(hold, now)
+        if ot is not None:
+            data["overtime_min"] = round(ot[0] / 60)
+            data["break_threshold_min"] = round(ot[1] / 60)
+            lines.append(f"warning: hold {hold['id']} is {round(ot[0] / 60)} min past its "
+                         f"expected end; the operator may break it from {round(ot[1] / 60)} "
+                         "min over: finish, or move the end with `extend`")
+        return 0, lines, data
     out, _ = transact(d, cfg, reading, body)
     return out
 
@@ -1082,7 +1313,13 @@ def cmd_status(d, cfg, args):
         if not holds and not tickets:
             raise Fail(5, f"no ticket or hold {args.id}")
     shown = dict(st, holds=holds, tickets=tickets)
-    lines = head_lines(d, st) + [reading_line(reading, U)] + queue_lines(shown, now)
+    procs, pid_view = Procs(), {}
+
+    def under(h):
+        pid_view[h["id"]] = views = pid_views(d, h, procs)
+        return [v["line"] for v in views]
+    lines = head_lines(d, st) + [reading_line(reading, U)] + queue_lines(shown, now,
+                                                                         under=under)
     for kind, i, holder, why in ev:
         if kind != "granted":
             lines.append(f"next command would mark {i} ({holder}) {kind}: {why}")
@@ -1090,7 +1327,7 @@ def cmd_status(d, cfg, args):
         lines.append("note: a blind reading counts loaded holds' memory as unaccounted, so "
                      "nothing shared is granted beside a loaded holder")
     data = {"dir": d, "instance": st.get("instance"), "reading": reading, "unaccounted_mib": U,
-            "holds": holds, "queue": queue_order(tickets),
+            "holds": holds, "queue": queue_order(tickets), "pids": pid_view,
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
     return 0, lines, data
 
@@ -1100,6 +1337,459 @@ def cmd_config(d, cfg, args, origin, ignored):
     if ignored:
         lines.append("ignored keys in config.json: " + ", ".join(sorted(ignored)))
     return 0, lines, {"config": cfg, "origin": origin, "ignored": ignored}
+
+
+# ---------------------------------------------------------------- processes
+
+def check_pids(pids):
+    if not pids or len(pids) > MAX_PIDS:
+        raise Fail(2, f"--pid takes 1 to {MAX_PIDS} PIDs")
+    for p in pids:
+        bounded("--pid", p, 1, PID_MAX)
+    return list(dict.fromkeys(pids))
+
+
+def hold_for(st, args):
+    """The hold named by --id or --holder; exit 5 when there is none."""
+    if getattr(args, "holder", None) is not None:
+        kind, h = entry_by_holder(st, clean(args.holder))
+        if kind != "hold":
+            raise Fail(5, f"{clean(args.holder)} holds nothing now: it expired, was "
+                          "reclaimed, released or broken, or is still queued")
+        return h
+    h = find(st["holds"], "id", args.id)
+    if h is None:
+        raise Fail(5, f"no hold {args.id}: it expired, was reclaimed, released or broken; "
+                      "do not start or keep GPU work under it")
+    return h
+
+
+def touch(h, now):
+    """The holder acted on its hold: a fresh lease, claimed, not stale."""
+    h.update(renewed_bt=now["bt"], renewed_wall=now["wall"], claimed=True, stale=False)
+
+
+def ident(rec):
+    return rec.get("pidns"), rec["pid"], rec["start_ticks"]
+
+
+def attach_records(st, h, recs, now):
+    new = {ident(r) for r in recs}
+    for o in st["holds"]:
+        if o is not h and any(ident(r) in new for r in o["pids"]):
+            raise Fail(7, f"a PID given is already attached to hold {o['id']} ({o['holder']}): "
+                          "a process belongs to one hold")
+    have = {ident(r) for r in h["pids"]}
+    add = [r for r in recs if ident(r) not in have]
+    if len(h["pids"]) + len(add) > MAX_PIDS:
+        raise Fail(7, f"a hold carries at most {MAX_PIDS} PIDs: attach the one that starts "
+                      "the job; its children count by ancestry")
+    h["pids"] += add
+    touch(h, now)
+    return add
+
+
+def detach_records(h, pids, now):
+    own = own_pidns()
+    gone = [r for r in h["pids"] if r["pid"] in pids and r.get("pidns") in (None, own)]
+    h["pids"] = [r for r in h["pids"] if r not in gone]
+    touch(h, now)
+    return sorted({r["pid"] for r in gone})
+
+
+def cmd_attach(d, cfg, args):
+    recs = [pid_record(p) for p in check_pids(args.pid)]
+    reading = take_reading(cfg)
+
+    def body(ctx):
+        h = hold_for(ctx.st, args)
+        add = attach_records(ctx.st, h, recs, ctx.now)
+        return 0, [f"attached {', '.join(str(r['pid']) for r in add) or 'nothing new'} to "
+                   f"{h['id']} ({h['holder']})"], {"hold": h}
+    return transact(d, cfg, reading, body)[0]
+
+
+def cmd_detach(d, cfg, args):
+    pids = set(check_pids(args.pid))
+    reading = take_reading(cfg)
+
+    def body(ctx):
+        if args.holder is not None and entry_by_holder(ctx.st, clean(args.holder))[0] != "hold":
+            return 0, [f"no hold for {clean(args.holder)}; nothing to detach"], {}
+        h = hold_for(ctx.st, args)
+        done = detach_records(h, pids, ctx.now)
+        lines = [f"detached {', '.join(map(str, done)) or 'nothing'} from {h['id']} "
+                 f"({h['holder']})"]
+        missing = sorted(pids - set(done))
+        if missing:
+            lines.append(f"not attached here: {', '.join(map(str, missing))}")
+        if not h["pids"]:
+            lines.append("no PIDs left: renew within each lease, or release")
+        return 0, lines, {"hold": h, "detached": done, "not_attached": missing}
+    return transact(d, cfg, reading, body)[0]
+
+
+def cmd_extend(d, cfg, args):
+    bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)
+    reading = take_reading(cfg)
+
+    def body(ctx):
+        h, now = hold_for(ctx.st, args), ctx.now
+        h["est_min"] = (now["bt"] - h["granted_bt"]) / 60 + args.est_min
+        touch(h, now)
+        return 0, [f"extended {h['id']}: expected end "
+                   f"{host_time(now, now['bt'] + args.est_min * 60)}"], {"hold": h}
+    return transact(d, cfg, reading, body)[0]
+
+
+def log_path(d, rec):
+    name = rec.get("log")
+    if not name or os.path.basename(name) != name or not name.endswith(".log"):
+        return None
+    return os.path.join(d, "runs", name)
+
+
+def exit_line(path):
+    """The last EXIT line of a run log, or None (still running, or killed by SIGKILL)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            tail = f.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    lines = [ln for ln in tail.splitlines() if ln.startswith("EXIT ")]
+    return clean(lines[-1]) if lines else None
+
+
+def pid_views(d, h, procs):
+    out = []
+    for rec in h["pids"]:
+        alive, at = procs.state(rec)
+        v = {"pid": rec["pid"], "argv0": rec.get("argv0"), "state": alive,
+             "role": rec.get("role")}
+        line = f"pid {rec['pid']} {rec.get('argv0') or '?'}"
+        if rec.get("role"):
+            line += f" ({rec['role']})"
+        if alive == "alive":
+            v["host_pid"] = at
+            line += ": alive" + (f" at PID {at} here" if at != rec["pid"] else "")
+        elif alive == "dead":
+            line += ": dead"
+        else:
+            v["why"] = at
+            line += f": unknown, {at}: the operator decides (references/recovery.md)"
+        path = log_path(d, rec)
+        if path:
+            v["log"], v["exit_line"] = path, exit_line(path)
+            line += f"; log {path}" + (f", {v['exit_line']}" if v["exit_line"] else "")
+        v["line"] = line
+        out.append(v)
+    return out
+
+
+def approved(args, what):
+    if not args.operator_approved:
+        raise Fail(7, f"{what} is the operator's decision: pass --operator-approved only after "
+                      "the operator said yes to this one in this conversation")
+
+
+def cmd_break(d, cfg, args):
+    approved(args, "a break")
+    reason = clean(args.reason).strip()
+    if not reason:
+        raise Fail(2, "--reason must say why")
+    reading = take_reading(cfg)
+
+    def body(ctx):
+        h = hold_for(ctx.st, args)
+        live = [v for v in pid_views(d, h, Procs()) if v["state"] != "dead"]
+        if live:
+            raise Fail(7, "\n".join(
+                [f"refused: {h['id']} ({h['holder']}) has a recorded PID that is alive or "
+                 "not provably dead; a break never ends a running job"]
+                + ["  " + v["line"] for v in live]
+                + [f"next: ask {h['holder']}'s session to stop its job; then its own stop path "
+                   "(its unit, its app-level stop); `kill` only on the operator's word "
+                   "(references/recovery.md)"]), {"pids": live})
+        ctx.st["holds"].remove(h)
+        ctx.grant()
+        return 0, [f"broken {h['id']} ({h['holder']}): {reason}"], {"hold": h, "reason": reason}
+    return transact(d, cfg, reading, body)[0]
+
+
+def cmd_kill(d, cfg, args):
+    approved(args, "a kill")
+    bounded("--pid", args.pid, 1, PID_MAX)
+    wait_s = bounded("--wait", KILL_WAIT_MAX_S if args.wait is None else args.wait, 0,
+                     KILL_WAIT_MAX_S)
+    sig = SIGNALS_BY_NAME[args.signal]
+    st = load_state(d)  # read-only: kill changes no state, and never signals under the lock
+    h = hold_for(st, args)
+    recs = [r for r in h["pids"] if r["pid"] == args.pid]
+    if len(recs) != 1:
+        raise Fail(7, f"PID {args.pid} is {'not recorded' if not recs else 'recorded twice'} "
+                      f"on {h['id']}: kill signals only one recorded PID, never a group or a "
+                      "pattern")
+    rec = recs[0]
+    alive, at = Procs().state(rec)
+    if alive == "dead":
+        raise Fail(7, f"PID {args.pid} ({rec.get('argv0')}) is not running: nothing signalled")
+    if alive == "unknown":
+        raise Fail(7, f"PID {args.pid} cannot be checked here ({at}): nothing signalled; run "
+                      "kill on the GPU host, in its own PID namespace")
+    gone = signal_checked(rec, at, sig, wait_s)
+    what = f"{args.signal} sent to PID {args.pid} ({rec.get('argv0')}" + (
+        f", PID {at} here)" if at != args.pid else ")")
+    if gone:
+        return 0, [what + ": gone"], {"hold": h["id"], "pid": args.pid, "gone": True}
+    return 0, [what + f": STILL RUNNING after {wait_s:g} s; kill never escalates by itself: "
+                      "ask the operator before --signal KILL"], {
+        "hold": h["id"], "pid": args.pid, "gone": False}
+
+
+def signal_checked(rec, pid, sig, wait_s):
+    """Open a pidfd on pid first, then check it is the recorded process (start time, command
+    line digest, PID namespace), then signal through the pidfd: a PID reused after the
+    check is never hit. True when it is gone within wait_s."""
+    if not (hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")):
+        raise Fail(7, "this host has no pidfd (Linux 5.3 or later): kill refuses")
+    try:
+        fd = os.pidfd_open(pid)
+    except OSError as e:
+        raise Fail(7, f"PID {pid} cannot be opened ({e.strerror}): nothing signalled")
+    try:
+        if live_start(pid) != rec["start_ticks"]:
+            raise Fail(7, f"PID {pid}'s start time differs from the record: another process "
+                          "now; nothing signalled")
+        if not rec.get("argv_sha256") or argv_digest(pid) != rec["argv_sha256"]:
+            raise Fail(7, f"PID {pid}'s command line differs from the record: nothing signalled")
+        try:
+            ns = os.readlink(os.path.join(HOST.proc, str(pid), "ns", "pid"))
+        except OSError:
+            raise Fail(7, f"PID {pid}'s PID namespace cannot be read: nothing signalled")
+        if not rec.get("target_ns") or ns != rec["target_ns"]:
+            raise Fail(7, f"PID {pid}'s PID namespace differs from the record: nothing "
+                          "signalled")
+        try:
+            signal.pidfd_send_signal(fd, sig)
+        except ProcessLookupError:
+            return True
+        except OSError as e:
+            raise Fail(7, f"the signal was refused ({e.strerror})")
+        p = select.poll()
+        p.register(fd, select.POLLIN)
+        return bool(p.poll(int(wait_s * 1000)))
+    finally:
+        os.close(fd)
+
+
+# ---------------------------------------------------------------- run
+
+RUN_REQUIRED = ("holder", "purpose", "mode", "vram", "est_min", "timeout")
+RUN_ACQUIRE = RUN_REQUIRED + ("job", "lease", "max_wait", "ttl", "poll")
+
+
+def cmd_run(d, cfg, args):
+    cmd = list(args.command)
+    if cmd[:1] == ["--"]:
+        cmd = cmd[1:]
+    if not cmd:
+        raise Fail(2, "run needs the command after --")
+    if args.id is not None:
+        extra = [k for k in RUN_ACQUIRE if getattr(args, k) is not None]
+        if extra or args.priority:
+            raise Fail(2, "run --id uses a hold you have: no request options with it")
+    else:
+        missing = [k for k in RUN_REQUIRED if getattr(args, k) is None]
+        if missing:
+            raise Fail(2, "run needs --id H, or the request options: missing "
+                          + ", ".join("--" + k.replace("_", "-") for k in missing))
+        check_wait(args.timeout, poll_of(args, cfg))
+    with signal_flags():
+        if args.id is not None:
+            reading = take_reading(cfg)
+
+            def body(ctx):
+                h = hold_for(ctx.st, args)
+                touch(h, ctx.now)
+                return h["id"]
+            hid, acquired = transact(d, cfg, reading, body)[0], False
+        else:
+            code, lines, data = _acquire(d, cfg, args)
+            if code != 0:
+                return code, lines, data
+            hid, acquired = data["hold"]["id"], True
+        if _SIGNALS:
+            if acquired:
+                return on_signal(d, cfg, hid, ours=True)
+            return 128 + _SIGNALS[0], [f"signal {_SIGNALS[0]}: nothing started"], {}
+        if args.detach:
+            return detach(d, cfg, hid, acquired, cmd)
+        return supervise(d, cfg, hid, acquired, cmd)
+
+
+def run_log(d, hid):
+    runs = os.path.join(d, "runs")
+    os.makedirs(runs, mode=0o700, exist_ok=True)
+    name = f"{hid}.{os.getpid()}.log"
+    return name, os.path.join(runs, name)
+
+
+def end_hold(d, cfg, hid, acquired, pids):
+    """run's end: release the hold it acquired, or detach its PIDs from one it was given."""
+    reading = take_reading(cfg)
+
+    def body(ctx):
+        h = find(ctx.st["holds"], "id", hid)
+        if h is None:
+            return f"hold {hid} was already gone"
+        if acquired:
+            ctx.st["holds"].remove(h)
+            ctx.grant()
+            return f"released {hid}"
+        detach_records(h, set(pids), ctx.now)
+        return f"detached {', '.join(map(str, pids))} from {hid}; the hold stays yours"
+    try:
+        return transact(d, cfg, reading, body)[0]
+    except Fail as e:
+        return f"ending {hid} failed: {e.msg}"
+
+
+def supervise(d, cfg, hid, acquired, cmd, report=None):
+    """Run cmd under hold hid: spawn (never under the lock), then attach this process and
+    the job, wait, and on any exit release (or detach) and write the EXIT line."""
+    rc, notes, child, attached, path = None, [], None, [], None
+    try:
+        try:
+            name, path = run_log(d, hid)
+            log = open(path, "ab")
+        except OSError as e:
+            rc = 70
+            notes.append(f"the run log could not be made ({e}); nothing started")
+            log = None
+        if log is not None:
+            with log:
+                log.write(f"START {hid} wrapper {os.getpid()}\n".encode())
+                log.flush()
+                fork_guard()
+                try:
+                    child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
+                                             stderr=subprocess.STDOUT, start_new_session=True)
+                except (OSError, ValueError) as e:
+                    rc = 127
+                    notes.append(f"the command could not start: {e}")
+        if child is not None:
+            old = signal.pthread_sigmask(signal.SIG_BLOCK, MASKED)
+            _CHILD.append(child.pid)
+            for s in _SIGNALS:  # arrived before the job had a group to forward to
+                with contextlib.suppress(OSError):
+                    os.killpg(child.pid, s)
+            signal.pthread_sigmask(signal.SIG_SETMASK, old)
+            try:
+                recs = [pid_record(os.getpid(), "wrapper", name)]
+                with contextlib.suppress(Fail):  # a job that already ended needs no record
+                    recs.append(pid_record(child.pid, "job"))
+                reading = take_reading(cfg)
+
+                def body(ctx):
+                    h = find(ctx.st["holds"], "id", hid)
+                    if h is None:
+                        raise Fail(5, f"hold {hid} is gone; the job is stopped")
+                    attach_records(ctx.st, h, recs, ctx.now)
+                transact(d, cfg, reading, body)
+                attached = [r["pid"] for r in recs]
+            except Fail as e:
+                notes.append(f"attach failed, so the job was stopped: {e.msg}")
+                with contextlib.suppress(OSError):
+                    os.killpg(child.pid, signal.SIGTERM)
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    with contextlib.suppress(OSError):
+                        os.killpg(child.pid, signal.SIGKILL)
+            if report is not None:
+                send_report(report, {"wrapper": os.getpid(), "job": child.pid, "log": path,
+                                     "attached": bool(attached), "notes": notes})
+                report = None
+            rc = child.wait()
+            rc = 128 - rc if rc < 0 else rc
+    finally:
+        del _CHILD[:]
+        if report is not None:
+            send_report(report, {"wrapper": os.getpid(), "job": None, "log": path,
+                                 "attached": False, "notes": notes or ["did not start"]})
+        if rc is None:
+            rc = 70  # the wrapper itself failed
+        notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()]))
+        with contextlib.suppress(OSError, TypeError):
+            with open(path, "ab") as log:
+                log.write(f"EXIT {rc}\n".encode())
+    lines = [f"ran under {hid}: EXIT {rc}; log {path}"] + notes
+    return rc, lines, {"hold": hid, "ran": child is not None, "child_exit": rc, "log": path,
+                       "notes": notes}
+
+
+def send_report(fd, data):
+    with contextlib.suppress(OSError):
+        os.write(fd, (json.dumps(data) + "\n").encode())
+        os.close(fd)
+
+
+def detach(d, cfg, hid, acquired, cmd):
+    """Double-fork a wrapper that outlives the caller's session, then wait (bounded) for its
+    report that the job started and is attached. Never forks under the lock."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    r, w = os.pipe()
+    fork_guard()
+    pid = os.fork()
+    if pid == 0:
+        detached_wrapper(d, cfg, hid, acquired, cmd, r, w)
+    os.close(w)
+    os.waitpid(pid, 0)
+    buf = b""
+    with contextlib.suppress(OSError):
+        end = time.monotonic() + REPORT_WAIT_S
+        while b"\n" not in buf and time.monotonic() < end:
+            ready, _, _ = select.select([r], [], [], max(0.0, end - time.monotonic()))
+            if not ready:
+                break
+            chunk = os.read(r, 65536)
+            if not chunk:
+                break
+            buf += chunk
+    os.close(r)
+    try:
+        rep = json.loads(buf.decode("utf-8", "replace").splitlines()[0])
+    except (ValueError, IndexError):
+        raise Fail(8, f"the detached run under {hid} did not report within {REPORT_WAIT_S} s; "
+                      f"read `status --id {hid}` and the runs/ log before starting anything")
+    if not rep.get("attached"):
+        return 8, [f"the detached run under {hid} did not start: "
+                   + "; ".join(rep.get("notes") or [])], dict(rep, hold=hid)
+    after = ("the hold is released when the job ends" if acquired
+             else "the hold stays yours when the job ends")
+    return 0, [f"DETACHED {hid}: wrapper PID {rep['wrapper']}, job PID {rep['job']}, log "
+               f"{rep['log']}; {after} (an EXIT line in the log)"], dict(rep, hold=hid)
+
+
+def detached_wrapper(d, cfg, hid, acquired, cmd, r, w):
+    code = 70
+    try:
+        os.close(r)
+        os.setsid()
+        if os.fork() > 0:
+            os._exit(0)
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        del _SIGNALS[:]
+        code = supervise(d, cfg, hid, acquired, cmd, report=w)[0]
+    except BaseException:
+        pass
+    finally:
+        os._exit(code & 0xFF)
 
 
 # ---------------------------------------------------------------- the command line
@@ -1113,13 +1803,13 @@ def parser():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", parents=[common], help="make the state dir, once")
 
-    def req(sp):
-        sp.add_argument("--holder", required=True, help="who waits and holds (one entry each)")
-        sp.add_argument("--purpose", required=True)
-        sp.add_argument("--mode", required=True, choices=("shared", "exclusive"))
-        sp.add_argument("--vram", required=True, type=int, help="budget in MiB")
-        sp.add_argument("--est-min", required=True, type=float, help="expected minutes")
-        sp.add_argument("--job", default="")
+    def req(sp, need=True):
+        sp.add_argument("--holder", required=need, help="who waits and holds (one entry each)")
+        sp.add_argument("--purpose", required=need)
+        sp.add_argument("--mode", required=need, choices=("shared", "exclusive"))
+        sp.add_argument("--vram", required=need, type=int, help="budget in MiB")
+        sp.add_argument("--est-min", required=need, type=float, help="expected minutes")
+        sp.add_argument("--job", default="" if need else None)
         sp.add_argument("--lease", type=int, help="lease in seconds")
         sp.add_argument("--priority", type=int, default=0)
         sp.add_argument("--max-wait", type=float, help="total wait in minutes")
@@ -1143,6 +1833,34 @@ def parser():
         g.add_argument("--holder")
         if name == "release":
             g.add_argument("--ticket")
+    def target(sp):
+        g = sp.add_mutually_exclusive_group(required=True)
+        g.add_argument("--id")
+        g.add_argument("--holder")
+    for name in ("attach", "detach"):
+        sp = sub.add_parser(name, parents=[common])
+        target(sp)
+        sp.add_argument("--pid", required=True, type=int, nargs="+")
+    sp = sub.add_parser("extend", parents=[common])
+    target(sp)
+    sp.add_argument("--est-min", required=True, type=float, help="minutes from now")
+    sp = sub.add_parser("break", parents=[common])
+    target(sp)
+    sp.add_argument("--operator-approved", action="store_true")
+    sp.add_argument("--reason", required=True)
+    sp = sub.add_parser("kill", parents=[common])
+    target(sp)
+    sp.add_argument("--pid", required=True, type=int)
+    sp.add_argument("--operator-approved", action="store_true")
+    sp.add_argument("--signal", choices=tuple(SIGNALS_BY_NAME), default="TERM")
+    sp.add_argument("--wait", type=float, help="seconds to wait for it to go, at most 30")
+    r = sub.add_parser("run", parents=[common], help="run a command under a hold")
+    req(r, need=False)
+    r.add_argument("--timeout", type=float, help="seconds")
+    r.add_argument("--poll", type=float)
+    r.add_argument("--id", help="a hold you already have: attach, run, detach; never release")
+    r.add_argument("--detach", action="store_true")
+    r.add_argument("command", nargs=argparse.REMAINDER)
     s = sub.add_parser("status", parents=[common])
     s.add_argument("--id")
     c = sub.add_parser("config", parents=[common])
@@ -1165,7 +1883,9 @@ def run(argv):
         if args.cmd == "config":
             return (*cmd_config(d, cfg, args, origin, ignored), js)
         fn = {"request": cmd_request, "acquire": cmd_acquire, "wait": cmd_wait,
-              "release": cmd_release, "renew": cmd_renew, "status": cmd_status}[args.cmd]
+              "release": cmd_release, "renew": cmd_renew, "status": cmd_status,
+              "attach": cmd_attach, "detach": cmd_detach, "extend": cmd_extend,
+              "break": cmd_break, "kill": cmd_kill, "run": cmd_run}[args.cmd]
         return (*fn(d, cfg, args), js)
     except Fail as e:
         return e.code, [e.msg], dict(e.data, error=e.msg), js
@@ -1173,15 +1893,17 @@ def run(argv):
 
 def main(argv=None):
     code, lines, data, js = run(sys.argv[1:] if argv is None else argv)
+    ran = data.get("ran") is True  # run: the job's own exit code, not the table's
     if js:
-        meaning = EXIT.get(code, ("", ""))
+        meaning = (("the command's own exit code", "read its log") if ran
+                   else EXIT.get(code, ("", "")))
         print(json.dumps(dict(data, exit=code, meaning=meaning[0], next=meaning[1]),
                          sort_keys=True))
     else:
-        stream = sys.stdout if code in (0, 3, 4) else sys.stderr
+        stream = sys.stdout if code in (0, 3, 4) or ran else sys.stderr
         for line in lines:
             print(line, file=stream)
-        if code in EXIT and code not in (0, 2) and code < 128:
+        if code in EXIT and code not in (0, 2) and code < 128 and not ran:
             print(f"exit {code}: {EXIT[code][0]}; next: {EXIT[code][1]}", file=stream)
     return code
 

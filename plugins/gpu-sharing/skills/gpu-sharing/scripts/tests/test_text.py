@@ -22,13 +22,18 @@ GUARD = ('R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scrip
 
 RULES = [
     "1. Start GPU work only under a grant you hold: exit 0 from `request`, `wait` or "
-    "`acquire`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.",
+    "`acquire`, or inside `run`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.",
     "2. Every wait is bounded: `--timeout` on each call, `--max-wait` overall; past it, ask "
     "the operator with the status lines. Never wait on a chat message.",
     "3. Never request while you hold; release first. One entry, a hold or a ticket, per "
     "`--holder`.",
-    "5. Kills and breaks of someone else's hold are the operator's decision; never `p" + "kill`, "
-    "`p" + "grep -f` or `kill" + "all`; never edit a running script.",
+    "4. Release on every way your work ends: use `run`, or release in the EXIT trap of the "
+    "shell that runs the work. Attach your job's PID for any job longer than one lease (`run` "
+    "does it for you); renew a hold with no PIDs within each lease.",
+    "5. Kills and breaks of someone else's hold are the operator's decision; only by `kill` (a "
+    "recorded PID, checked exactly) and `break`, each with `--operator-approved` after the "
+    "operator's yes in this conversation; never `p" + "kill`, `p" + "grep -f` or `kill" + "all`; "
+    "never edit a running script.",
 ]
 
 # Process safety: words no command may hold (built from parts).
@@ -192,6 +197,21 @@ class Text(unittest.TestCase):
     def test_runs_by_plugin_root(self):
         self.assertEqual(run_problems(), [])
         self.assertGreaterEqual(text(SKILL_MD).count(RUN), 1)
+
+    def test_signals_only_through_a_pidfd(self):
+        """kill reaches a process only through a pidfd opened before its checks; the script
+        never signals a bare PID (run forwards to its own job's process group only)."""
+        t = text(SCRIPTS / "gpu_share.py")
+        self.assertNotIn("os." + "kill(", t)
+        self.assertEqual(t.count("signal.pidfd_send_signal(fd, sig)"), 1)
+        self.assertLess(t.index("fd = os.pidfd_open(pid)"),
+                        t.index("signal.pidfd_send_signal(fd, sig)"))
+
+    def test_skill_names_the_co_running_rule(self):
+        t = re.sub(r"\s+", " ", text(SKILL_MD))
+        self.assertIn("a shared request beside a loaded holder works when that holder "
+                      "attached its job's PID (or used `run`)", t)
+        self.assertNotIn("until attaching lands", t)
 
     def test_frontmatter(self):
         fm = frontmatter()

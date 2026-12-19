@@ -900,11 +900,15 @@ which an exclusive request blocks new shared ones. Waits poll the state with a t
 a total bound and end with the operator; one entry per holder keeps the queue free of
 deadlock. Every grant checks a VRAM reading: memory no hold accounts for is counted from
 each reading (by process ancestry when the script runs in the host's PID namespace, all of
-it above the idle floor when it cannot see the processes), so no leak state is kept.
+it above the idle floor when it cannot see the processes), so no leak state is kept. A
+hold carries the PIDs of its job (`attach`, or `run`, which acquires, runs a command,
+attaches it and releases on any exit), and is reclaimed only on proof that they are dead,
+across PID namespaces from the host's. Overtime is shown, never acted on; `break` and a
+pidfd-checked `kill` of a recorded PID run only on the operator's word.
 
 | Skill | Description |
 |---|---|
-| `gpu-sharing` | Request, wait for, renew and release shared or exclusive GPU slots with VRAM budgets and bounded waits, on the GPU host; `init` makes the state dir once |
+| `gpu-sharing` | Request, wait for, renew and release shared or exclusive GPU slots with VRAM budgets and bounded waits, on the GPU host; run a job under a hold that is released on any exit; `init` makes the state dir once |
 
 External, soft: `nvidia-smi`, the default reading command (any command printing used and
 total MiB can replace it); without a reading the host config may turn measurement off, and
