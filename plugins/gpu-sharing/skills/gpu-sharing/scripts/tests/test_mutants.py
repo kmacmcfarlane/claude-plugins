@@ -127,7 +127,7 @@ mutant("empty list sighted", E + "Accounting.test_empty_readable_list_is_blind",
 mutant("sighted in any namespace", E + "Accounting.test_sighted_needs_initial_namespace", PY,
        ("own_pidns() == INIT_PIDNS and apps", "apps"))
 mutant("no measured guard", E + "Accounting.test_measured_guard", PY,
-       ('if reading["measured"] and reading["used"] + passed + t["vram_mib"] > cap:',
+       ('if reading["measured"] and above + passed + t["vram_mib"] > cap:',
         "if False:"))
 mutant("failed reading grants", E + "Readings.test_failed_reading_grants_nothing", PY,
        ('if rc != 0:\n            raise ValueError(f"exit {rc}")',
@@ -213,6 +213,25 @@ mutant("over-cap ticket blocks the queue", E + "Readings.test_over_cap_ticket_dr
        PY, ('        if t["vram_mib"] > cap_of(reading, cfg):', '        if False:'))
 mutant("implausible reading accepted", E + "Readings.test_implausible_reading_refused", PY,
        ("        if used < 0 or not 0 < total <= MAX_MIB:", "        if False:"))
+mutant("measured guard counts the floor twice", E + "Accounting.test_exact_cap_fits_an_idle_card",
+       PY, ('if reading["measured"] and above + passed', 'if reading["measured"] and reading["used"] + passed'))
+mutant("state shape unchecked", E + "Atomic.test_state_shape_checked", PY,
+       ("    bad = shape_problem(st)\n", "    bad = None\n"))
+mutant("deep state JSON escapes", E + "Atomic.test_deep_json_is_8", PY,
+       ("    except (OSError, ValueError, RecursionError) as e:\n        raise Fail(8, f\"the state file",
+        "    except (OSError, ValueError) as e:\n        raise Fail(8, f\"the state file"))
+mutant("deep config JSON escapes", E + "Atomic.test_deep_json_is_8", PY,
+       ("        except (OSError, ValueError, RecursionError) as e:\n            raise Fail(8, f\"config",
+        "        except (OSError, ValueError) as e:\n            raise Fail(8, f\"config"))
+mutant("half-made init left behind", E + "Atomic.test_failed_init_can_be_redone", PY,
+       ("        for f in made + [os.path.join(d, STATE)]:", "        for f in []:"))
+mutant("total at or below the reserve allowed", E + "Readings.test_total_not_above_reserve", PY,
+       ('    if cfg["total_mib"] is not None and cfg["total_mib"] <= cfg["reserve_mib"]:',
+        "    if False:"))
+mutant("reading with no room above the reserve", E + "Readings.test_total_not_above_reserve", PY,
+       ('        if (cfg["total_mib"] or total) <= cfg["reserve_mib"]:', "        if False:"))
+mutant("a wedged reading hangs", C + "WedgedReading.test_wedged_reading_is_bounded", PY,
+       ("            out, _ = p.communicate(timeout=timeout)", "            out, _ = p.communicate()"))
 # --- text
 mutant("rule 5 cut", T + "Text.test_rules_present", MD,
        ("5. Kills and breaks of someone else's hold are the operator's decision; ", "5. "))

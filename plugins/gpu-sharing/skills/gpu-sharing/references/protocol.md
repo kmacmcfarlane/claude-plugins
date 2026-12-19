@@ -15,7 +15,10 @@ One state dir per GPU device, on a local filesystem of the GPU host, made once b
 
 The dir is `0700` and must belong to the user running the script. Every command other than
 `init` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
-resolved absolute path; it never creates them, so two sessions cannot end up on two locks. A
+resolved absolute path; it never creates them, so two sessions cannot end up on two locks.
+An `init` that fails part-way removes what it made, so it can be run again. A state file that
+cannot be parsed, or whose fields do not have their types, is refused (exit 8) with the
+first bad entry named, and left untouched. A
 state dir on a network mount (`nfs*`, `cifs`, `smb*`, `fuse.sshfs`) is refused: flock and
 the boot-time clock are per host. A container on the GPU host may bind-mount the dir (same
 kernel, same lock, same clock), with the limits in § Readings.
@@ -84,7 +87,8 @@ a priority.
 - an *exclusive* ticket needs no hold at all;
 - a *shared* ticket needs no exclusive hold;
 - both need the accounting: `Σ(holds' vram) + U + vram_T ≤ total − reserve`, and the
-  measured guard: `used + Σ(this pass's grants) + vram_T ≤ total − reserve`;
+  measured guard: `max(0, used − idle_floor) + Σ(this pass's grants) + vram_T ≤ total −
+  reserve` (the floor counted once, inside the reserve);
 - a ticket whose holder already holds is skipped and reported, never granted.
 
 `request` refuses (exit 7) a holder that already has a hold or a ticket, and a `--vram`
@@ -117,7 +121,9 @@ Every wait is bounded by its `--timeout` and `--max-wait`.
 
 A reading is `used` and `total` (MiB) from `smi_cmd`, and, when readable, the apps list (PID,
 MiB) from `apps_cmd`; both default to `nvidia-smi` memory queries for the configured device.
-Memory only: utilisation is never read, because an idle card has been seen reading full
+A reading command that outlives its 10 s timeout is killed with its process group, and the
+caller gives up after a further second. A total at or below the reserve counts as a failed
+reading. Memory only: utilisation is never read, because an idle card has been seen reading full
 utilisation with nothing running. A reading that fails or cannot be parsed grants nothing
 (fail closed) and says why. `measure: false` in the config turns readings off for a host
 without one: the config must then pin `total_mib`, `U` is 0, every grant says
@@ -171,6 +177,9 @@ refused).
 - **Mixed callers:** each grant is decided by one caller's reading under the lock, and each
   mode's `U` is an upper bound on non-hold memory, so a sighted and a blind caller can
   alternate without either making the other's bound false.
+- **Measured guard:** `used ≤ idle_floor + (used − idle_floor)`, so the guard bounds the
+  card's use after the grant by `total − reserve + idle_floor ≤ total`; the floor is counted
+  once, in the reserve, and a request of exactly `total − reserve` fits an idle card.
 - **Reading age:** memory that appears between the reading and the lock is a live
   holder's (inside its budget) or outside the protocol; memory a holder loaded after the
   reading and left behind when its hold ended is in neither the reading nor any budget, so
@@ -207,7 +216,7 @@ number in its range, or every command refuses the config (exit 8).
 | `reserve_mib` | 1024 | kept free on the card; at least `idle_floor_mib` (0 to 16777216) |
 | `idle_floor_mib` | 512 | what an idle card uses (0 to 16777216) |
 | `measure` | true | take readings; false needs `total_mib` |
-| `total_mib` | from the reading | pins the card's size (1 to 16777216) |
+| `total_mib` | from the reading | pins the card's size (above `reserve_mib`, up to 16777216) |
 | `device` | 0 | the device index the reading commands query (0 to 1023) |
 | `smi_cmd`, `apps_cmd` | `nvidia-smi` memory queries | argv lists; `{device}` is filled in |
 

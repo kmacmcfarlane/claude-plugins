@@ -83,6 +83,55 @@ class Atomic(Case):
         self.assertEqual(code, 8)
         self.assertIn("init failed", out.getvalue())
 
+    def test_failed_init_can_be_redone(self):
+        d = str(self.tmp / "fresh")
+
+        def broken():
+            raise OSError("no boot id, injected")
+        real_boot = self.host.boot_id
+        self.host.boot_id = broken
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(gs.main(["init", "--dir", d]), 8)
+        self.host.boot_id = real_boot
+        self.assertFalse(os.path.exists(d))
+        real = gs.serialize
+
+        def boom(st):
+            raise OSError("disk full, injected")
+        gs.serialize = boom
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(gs.main(["init", "--dir", d]), 8)
+        finally:
+            gs.serialize = real
+        self.assertFalse(os.path.exists(d))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gs.main(["init", "--dir", d]), 0)
+
+    def test_state_shape_checked(self):
+        self.req("a")
+        good = self.state()
+        for path, change in (("holds[0].vram_mib", lambda s: s["holds"][0].update(vram_mib="x")),
+                             ("boot_id", lambda s: s.update(boot_id=5)),
+                             ("holds[0].mode", lambda s: s["holds"][0].update(mode="both")),
+                             ("tickets", lambda s: s.update(tickets={}))):
+            with self.subTest(path=path):
+                st = json.loads(json.dumps(good))
+                change(st)
+                Path(self.dir, "state.json").write_text(json.dumps(st))
+                code, _, err = self.gs("status")
+                self.assertEqual(code, 8)
+                self.assertIn(path, err)
+                self.assertEqual(self.req("b")[0], 8)
+
+    def test_deep_json_is_8(self):
+        Path(self.dir, "config.json").write_text("[" * 100000)
+        self.assertEqual(self.gs("status")[0], 8)
+        self.write_config({})
+        Path(self.dir, "state.json").write_text("[" * 100000)
+        self.assertEqual(self.gs("status")[0], 8)
+
     def test_lock_file_kept(self):
         ino = os.stat(Path(self.dir, "lock")).st_ino
         for i in range(25):
@@ -454,6 +503,13 @@ class Readings(Case):
         self.host.used = -5
         self.assertIn("implausible", self.gs("status")[1])
 
+    def test_total_not_above_reserve(self):
+        self.write_config({"total_mib": 1000})
+        self.assertEqual(self.gs("status")[0], 8)
+        self.write_config({})
+        self.host.total = 1000
+        self.assertIn("nothing above the reserve", self.gs("status")[1])
+
     def test_measure_false_grants_unmeasured(self):
         self.write_config({"measure": False, "total_mib": 24000})
         self.host.smi_rc = 1
@@ -546,6 +602,11 @@ class Accounting(Case):
         self.req("trainer", "shared", 18000)
         self.host.used = 17500
         self.assertEqual(self.req("sampler", "shared", 2000)[0], 3)
+
+    def test_exact_cap_fits_an_idle_card(self):
+        """The idle floor is counted once, in the reserve: total − reserve fits."""
+        self.assertEqual(self.host.used, 512)
+        self.assertEqual(self.req("whole", "exclusive", 24000 - 1024)[0], 0)
 
     def test_blind_quiet_card_grants(self):
         self.req("trainer", "shared", 18000)

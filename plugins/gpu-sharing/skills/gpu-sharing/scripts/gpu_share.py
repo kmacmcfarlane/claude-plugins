@@ -28,6 +28,7 @@ INIT_PIDNS = "pid:[4026531836]"  # the kernel's initial PID namespace
 NETWORK_FS = ("nfs", "cifs", "smb", "fuse.sshfs")  # flock and the boot clock are per host
 LOCK_TIMEOUT_S = 10
 READ_TIMEOUT_S = 10
+KILL_WAIT_S = 1  # after a timed-out reading is killed
 TTL_MAX_S = 1800
 TTL_MIN_S = 90  # a wait's nap plus two readings and a lock wait stay inside it
 DAY_S = 24 * 60 * 60  # the longest lease or grace
@@ -109,9 +110,19 @@ class Host:
         """Run a reading command; never inside a locked section (no fork under the lock)."""
         if LOCK_HELD:
             raise RuntimeError("a subprocess was started inside a locked section")
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           timeout=timeout)
-        return p.returncode, p.stdout
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        try:
+            out, _ = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # Its own new session: kill the group, so a grandchild holding the pipe goes
+            # too; then wait briefly and give up rather than hang the caller.
+            with contextlib.suppress(OSError):
+                os.killpg(p.pid, signal.SIGKILL)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                p.communicate(timeout=KILL_WAIT_S)
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return p.returncode, out
 
 
 HOST = Host()
@@ -233,8 +244,8 @@ def load_config(d):
                 raw = json.load(f)
             if not isinstance(raw, dict):
                 raise ValueError("not a JSON object")
-        except (OSError, ValueError) as e:
-            raise Fail(8, f"config refused: {path} is unreadable ({e})")
+        except (OSError, ValueError, RecursionError) as e:
+            raise Fail(8, f"config refused: {path} is unreadable ({type(e).__name__})")
         for k, v in raw.items():
             if k in DEFAULTS:
                 cfg[k], origin[k] = v, "config.json"
@@ -255,6 +266,8 @@ def load_config(d):
     if cfg["reserve_mib"] < cfg["idle_floor_mib"]:
         raise Fail(8, "config refused: reserve_mib must be at least idle_floor_mib "
                       "(the reserve covers the idle floor's own memory)")
+    if cfg["total_mib"] is not None and cfg["total_mib"] <= cfg["reserve_mib"]:
+        raise Fail(8, "config refused: total_mib must be above reserve_mib")
     if not cfg["measure"] and cfg["total_mib"] is None:
         raise Fail(8, "config refused: with measure false, total_mib must be set")
     return cfg, origin, ignored
@@ -265,8 +278,9 @@ def load_state(d):
     try:
         with open(path, encoding="utf-8") as f:
             st = json.load(f)
-    except (OSError, ValueError) as e:
-        raise Fail(8, f"the state file {path} is unreadable ({e}); left untouched")
+    except (OSError, ValueError, RecursionError) as e:
+        raise Fail(8, f"the state file {path} is unreadable ({type(e).__name__}); "
+                      "left untouched")
     if not isinstance(st, dict) or not isinstance(st.get("format"), int):
         raise Fail(8, f"the state file {path} has no format; left untouched")
     if st["format"] > FORMAT:
@@ -277,7 +291,49 @@ def load_state(d):
     for k in ("holds", "tickets"):
         st.setdefault(k, [])
     st.setdefault("seq", 0)
+    bad = shape_problem(st)
+    if bad:
+        raise Fail(8, f"the state file {path} is malformed at {bad}; left untouched: fix "
+                      "or remove that entry by hand, or ask the operator")
     return st
+
+
+NUM = (int, float)
+COMMON = {"id": str, "holder": str, "purpose": str, "job": str, "mode": str, "vram_mib": int,
+          "priority": int, "est_min": NUM, "lease_s": NUM, "ttl_s": NUM, "seq": int,
+          "requested_bt": NUM}
+HOLD = dict(COMMON, granted_bt=NUM, renewed_bt=NUM, claimed=bool, pids=list, stale=bool)
+TICKET = dict(COMMON, polled_bt=NUM, max_wait_s=NUM)
+
+
+def _is(v, t):
+    if t is int or t == NUM:
+        return isinstance(v, t) and not isinstance(v, bool)
+    return isinstance(v, t)
+
+
+def shape_problem(st):
+    """The first malformed field of a state, as a path; None when every field fits."""
+    for k, t in (("boot_id", str), ("instance", str), ("seq", int), ("holds", list),
+                 ("tickets", list)):
+        if not _is(st.get(k), t):
+            return k
+    if "freed_bt" in st and not _is(st["freed_bt"], NUM):
+        return "freed_bt"
+    for name, fields in (("holds", HOLD), ("tickets", TICKET)):
+        for i, x in enumerate(st[name]):
+            if not isinstance(x, dict):
+                return f"{name}[{i}]"
+            for k, t in fields.items():
+                if not _is(x.get(k), t):
+                    return f"{name}[{i}].{k}"
+            if x["mode"] not in ("shared", "exclusive"):
+                return f"{name}[{i}].mode"
+            for j, rec in enumerate(x.get("pids") or []):
+                if not (isinstance(rec, dict) and _is(rec.get("pid"), int)
+                        and _is(rec.get("start_ticks"), int)):
+                    return f"{name}[{i}].pids[{j}]"
+    return None
 
 
 def serialize(st):
@@ -374,6 +430,8 @@ def take_reading(cfg):
         used, total = int(float(fields[0])), int(float(fields[1]))
         if used < 0 or not 0 < total <= MAX_MIB:
             raise ValueError(f"implausible values {used}, {total}")
+        if (cfg["total_mib"] or total) <= cfg["reserve_mib"]:
+            raise ValueError(f"a total of {total} MiB leaves nothing above the reserve")
     except (OSError, ValueError, IndexError, OverflowError, subprocess.SubprocessError) as e:
         r["error"] = (f"the VRAM reading failed ({e}); nothing is granted until it works, "
                       "or until the host config sets measure to false")
@@ -547,8 +605,10 @@ def why_not(t, holds, U, passed, reading, cfg):
     if sum(h["vram_mib"] for h in holds) + U + t["vram_mib"] > cap:
         return (f"does not fit: holds {sum(h['vram_mib'] for h in holds)} + unaccounted {U} "
                 f"+ {t['vram_mib']} MiB > {cap} MiB")
-    if reading["measured"] and reading["used"] + passed + t["vram_mib"] > cap:
-        return f"measured: {reading['used']} MiB in use + {t['vram_mib']} MiB > {cap} MiB"
+    above = max(0, reading["used"] - cfg["idle_floor_mib"]) if reading["measured"] else 0
+    if reading["measured"] and above + passed + t["vram_mib"] > cap:
+        return (f"measured: {above} MiB in use above the idle floor + {t['vram_mib']} MiB "
+                f"> {cap} MiB")
     return None
 
 
@@ -904,13 +964,26 @@ def _init(args):
     while not os.path.exists(probe):
         probe = os.path.dirname(probe)
     refuse_network_fs(os.path.realpath(probe))
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    os.chmod(d, 0o700)
-    os.close(os.open(os.path.join(d, LOCK), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     st = {"format": FORMAT, "boot_id": boot_id(), "instance": secrets.token_hex(8),
           "seq": 0, "holds": [], "tickets": []}
-    with locked(d):
-        save_state(d, st)
+    made_dir = not os.path.exists(d)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    made = []
+    try:
+        os.chmod(d, 0o700)
+        os.close(os.open(os.path.join(d, LOCK), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        made.append(os.path.join(d, LOCK))
+        with locked(d):
+            save_state(d, st)
+    except BaseException:
+        # a half-made dir would refuse the next init: take back what this one made
+        for f in made + [os.path.join(d, STATE)]:
+            with contextlib.suppress(OSError):
+                os.unlink(f)
+        if made_dir:
+            with contextlib.suppress(OSError):
+                os.rmdir(d)
+        raise
     return 0, [f"initialised {d} (instance {st['instance']})"], {"dir": d,
                                                                   "instance": st["instance"]}
 

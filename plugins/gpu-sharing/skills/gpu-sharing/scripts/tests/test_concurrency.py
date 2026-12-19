@@ -213,13 +213,13 @@ class RealReading(Case):
         gs.HOST = gs.Host()
         gs.HOST.boot_id = lambda: self.host.boot
         seen = []
-        real = gs.subprocess.run
+        real = gs.subprocess.Popen
 
         def spy(*a, **kw):
             seen.append(gs.LOCK_HELD)
             return real(*a, **kw)
-        gs.subprocess.run = spy
-        self.addCleanup(setattr, gs.subprocess, "run", real)
+        gs.subprocess.Popen = spy
+        self.addCleanup(setattr, gs.subprocess, "Popen", real)
         code, data = self.j("status")
         self.assertEqual(code, 0)
         self.assertEqual(data["reading"]["used"], 700)
@@ -227,6 +227,31 @@ class RealReading(Case):
         self.assertEqual(self.req("a", "shared", 1000)[0], 0)
         self.assertTrue(seen)
         self.assertFalse(any(seen))
+
+
+class WedgedReading(Case):
+    """A reading command that hangs, with a grandchild holding its output open, ends
+    within the read timeout plus the short kill wait: it never hangs the caller."""
+
+    def test_wedged_reading_is_bounded(self):
+        import threading
+        wedge = self.tmp / "wedge.py"
+        wedge.write_text("import subprocess, sys, time\n"
+                         "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                         "time.sleep(30)\n")
+        cfg = dict(gs.DEFAULTS, smi_cmd=[sys.executable, "-I", str(wedge)])
+        real_host, real_timeout = gs.HOST, gs.READ_TIMEOUT_S
+        gs.HOST, gs.READ_TIMEOUT_S = gs.Host(), 1
+        self.addCleanup(setattr, gs, "READ_TIMEOUT_S", real_timeout)
+        self.addCleanup(setattr, gs, "HOST", real_host)
+        out = {}
+        t = threading.Thread(target=lambda: out.update(r=gs.take_reading(cfg)), daemon=True)
+        t0 = time.monotonic()
+        t.start()
+        t.join(8)
+        self.assertFalse(t.is_alive(), "the reading hung past its bound")
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertIn("VRAM reading failed", out["r"]["error"])
 
 
 if __name__ == "__main__":
