@@ -20,6 +20,7 @@ import os
 import secrets
 import select
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -484,12 +485,26 @@ def take_reading(cfg):
     return r
 
 
+class Unreadable(Fail):
+    """A /proc file that is there but cannot be read: the process is neither alive nor
+    proved gone, so whoever asks treats it as unknown."""
+
+    def __init__(self, pid, name, e):
+        super().__init__(7, f"/proc/{pid}/{name} cannot be read ({e.strerror}): it may still "
+                            "run; nothing decided on it")
+
+
+GONE = (FileNotFoundError, ProcessLookupError)  # only these prove a process gone
+
+
 def _read(pid, name):
     try:
         with open(os.path.join(HOST.proc, str(pid), name)) as f:
             return f.read()
-    except OSError:
+    except GONE:
         return None
+    except OSError as e:
+        raise Unreadable(pid, name, e)
 
 
 def _stat(pid):
@@ -506,15 +521,31 @@ def _stat(pid):
 
 
 def start_ticks(pid):
-    st = _stat(pid)
+    """For ancestry only: an unreadable entry ends the chain (unattributed: conservative)."""
+    try:
+        st = _stat(pid)
+    except Unreadable:
+        return None
     return st[1] if st else None
 
 
+def threads(pid):
+    for line in (_read(pid, "status") or "").splitlines():
+        if line.startswith("Threads:"):
+            try:
+                return int(line.split()[1])
+            except (ValueError, IndexError):
+                return 0
+    return 0
+
+
 def live_start(pid):
-    """The start time of a process that has not exited; a zombie has (it holds no memory
-    and runs nothing), so it counts as gone."""
+    """The start time of a process that still runs, None when it is gone. A zombie whose
+    last thread has exited is gone (it holds no memory and runs nothing); one whose main
+    thread exited while other threads still run shows Z too, and is alive. Raises
+    Unreadable when that cannot be told."""
     st = _stat(pid)
-    if st is None or st[0] in ("Z", "X"):
+    if st is None or st[0] == "X" or (st[0] == "Z" and threads(pid) <= 1):
         return None
     return st[1]
 
@@ -559,25 +590,36 @@ class Procs:
         self.own = own_pidns()
         self.initial = self.own == INIT_PIDNS
         self.hidden = hidepid()
-        self._index = None
+        self._index, self.unreadable = None, None
 
     def index(self):
-        """Every visible process's NSpid list, by its innermost PID (read once, lazily)."""
+        """Every visible process's NSpid list, by its innermost PID (read once, lazily).
+        A process whose status cannot be read is noted: then no match proves nothing."""
         if self._index is None:
-            self._index = {}
+            self._index, self.unreadable = {}, None
             try:
                 names = os.listdir(HOST.proc)
             except OSError:
                 names = []
             for n in names:
                 if n.isdigit():
-                    ns = nspid_of(int(n))
+                    try:
+                        ns = nspid_of(int(n))
+                    except Unreadable as e:
+                        self.unreadable = e.msg
+                        continue
                     if ns:
                         self._index.setdefault(ns[-1], []).append((int(n), ns))
         return self._index
 
     def state(self, rec):
         """('alive', the PID here) | ('dead', None) | ('unknown', why). Dead needs proof."""
+        try:
+            return self._state(rec)
+        except Unreadable as e:
+            return "unknown", e.msg
+
+    def _state(self, rec):
         pid, start = rec.get("pid"), rec.get("start_ticks")
         if rec.get("pidns") in (None, self.own):
             got = live_start(pid)
@@ -597,11 +639,16 @@ class Procs:
         for host_pid, ns in self.index().get(tail[-1], []):
             if ns[-len(tail):] == tail and live_start(host_pid) == start:
                 return "alive", host_pid
+        if self.unreadable:
+            return "unknown", self.unreadable
         return "dead", None  # a live process always matches its tail from the host
 
 
 def argv_digest(pid):
-    raw = _read_bytes(pid, "cmdline")
+    try:
+        raw = _read_bytes(pid, "cmdline")
+    except Unreadable:
+        return None
     return None if raw is None else hashlib.sha256(raw).hexdigest()
 
 
@@ -609,8 +656,10 @@ def _read_bytes(pid, name):
     try:
         with open(os.path.join(HOST.proc, str(pid), name), "rb") as f:
             return f.read(1 << 20)
-    except OSError:
+    except GONE:
         return None
+    except OSError as e:
+        raise Unreadable(pid, name, e)
 
 
 def pid_record(pid, role=None, log=None):
@@ -645,7 +694,10 @@ def pid_record(pid, role=None, log=None):
 
 
 def parent_of(pid):
-    s = _read(pid, "status")
+    try:
+        s = _read(pid, "status")
+    except Unreadable:
+        return None
     for line in (s or "").splitlines():
         if line.startswith("PPid:"):
             try:
@@ -743,9 +795,12 @@ def sweep(st, reading, cfg, now, boot):
     st["holds"] = keep
     procs, keep = Procs(), []
     for h in st["holds"]:
-        if h["pids"] and all(procs.state(r)[0] == "dead" for r in h["pids"]):
+        states = [procs.state(r)[0] for r in h["pids"]]
+        if h["pids"] and all(s == "dead" for s in states):
             ev.append(("reclaimed", h["id"], h["holder"], "pids-dead"))
         else:
+            # records proved dead go (crashed `run --id` wrappers never pile up to the cap)
+            h["pids"] = [r for r, s in zip(h["pids"], states) if s != "dead"]
             keep.append(h)
     st["holds"] = keep
     for h in list(st["holds"]):
@@ -1452,17 +1507,26 @@ def log_path(d, rec):
 def exit_line(path):
     """The last EXIT line of a run log, or None (still running, or killed by SIGKILL)."""
     try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 4096))
-            tail = f.read().decode("utf-8", "replace")
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError:
         return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return None  # a FIFO or device planted at the path is never read
+        os.lseek(fd, max(0, info.st_size - 4096), os.SEEK_SET)
+        tail = os.read(fd, 4096).decode("utf-8", "replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
     lines = [ln for ln in tail.splitlines() if ln.startswith("EXIT ")]
     return clean(lines[-1]) if lines else None
 
 
-def pid_views(d, h, procs):
+def pid_views(d, h, procs, logs=True):
+    """One view per recorded PID. logs=False reads no run log: under the lock, nothing
+    but the state is opened."""
     out = []
     for rec in h["pids"]:
         alive, at = procs.state(rec)
@@ -1479,7 +1543,7 @@ def pid_views(d, h, procs):
         else:
             v["why"] = at
             line += f": unknown, {at}: the operator decides (references/recovery.md)"
-        path = log_path(d, rec)
+        path = log_path(d, rec) if logs else None
         if path:
             v["log"], v["exit_line"] = path, exit_line(path)
             line += f"; log {path}" + (f", {v['exit_line']}" if v["exit_line"] else "")
@@ -1503,7 +1567,7 @@ def cmd_break(d, cfg, args):
 
     def body(ctx):
         h = hold_for(ctx.st, args)
-        live = [v for v in pid_views(d, h, Procs()) if v["state"] != "dead"]
+        live = [v for v in pid_views(d, h, Procs(), logs=False) if v["state"] != "dead"]
         if live:
             raise Fail(7, "\n".join(
                 [f"refused: {h['id']} ({h['holder']}) has a recorded PID that is alive or "
@@ -1525,6 +1589,10 @@ def cmd_kill(d, cfg, args):
                      KILL_WAIT_MAX_S)
     sig = SIGNALS_BY_NAME[args.signal]
     st = load_state(d)  # read-only: kill changes no state, and never signals under the lock
+    if st.get("boot_id") != boot_id():
+        raise Fail(7, "the state was written before the host's last boot: every PID it "
+                      "records died with that boot, and a PID now may be another process; "
+                      "nothing signalled")
     h = hold_for(st, args)
     recs = [r for r in h["pids"] if r["pid"] == args.pid]
     if len(recs) != 1:

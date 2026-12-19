@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import sys
+import threading
 import unittest
 from pathlib import Path
 
@@ -69,6 +70,17 @@ class Attach(Proc):
         self.host.add_proc(702, 1, 5, state="Z")
         self.assertEqual(self.j("attach", "--holder", "a", "--pid", 702)[0], 7)
         self.assertEqual(self.holds()["a"]["pids"], [])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_unreadable_command_line_refused_as_such(self):
+        self.host.add_proc(700, 1, 77)
+        cmdline = Path(self.host.proc, "700", "cmdline")
+        cmdline.chmod(0)
+        self.addCleanup(cmdline.chmod, 0o644)
+        self.hold()
+        code, data = self.j("attach", "--holder", "a", "--pid", 700)
+        self.assertEqual(code, 7)
+        self.assertIn("cannot be read", data["error"])
 
     def test_pid_bounds(self):
         self.hold()
@@ -144,6 +156,32 @@ class Sweep2(Proc):
         self.attached((700, 77))
         self.host.add_proc(700, 1, 999)  # the PID now names another process
         self.assertEqual(self.acq("b", "exclusive")[0], 0)
+
+    def test_zombie_with_running_threads_is_alive(self):
+        """Its main thread exited, other threads still run: the state reads Z, yet the job
+        lives and may hold the card."""
+        self.attached((700, 77))
+        self.host.add_proc(700, 1, 77, state="Z", threads=4)
+        self.assertEqual(self.acq("b", "exclusive")[0], 3)
+        self.assertIn("pid 700 job: alive", self.gs("status")[1])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_unreadable_entry_is_unknown(self):
+        """Only a missing entry proves a process gone; one that cannot be read keeps it."""
+        self.attached((700, 77))
+        stat = Path(self.host.proc, "700", "stat")
+        stat.chmod(0)
+        self.addCleanup(stat.chmod, 0o644)
+        self.assertEqual(self.acq("b", "exclusive")[0], 3)
+        self.assertIn("cannot be read", self.gs("status")[1])
+
+    def test_dead_records_dropped_beside_a_live_one(self):
+        """Crashed `run --id` wrappers do not pile up toward the cap."""
+        self.attached((700, 77), (701, 78), (702, 79))
+        self.host.rm_proc(700)
+        self.host.add_proc(702, 1, 999)
+        self.assertEqual(self.acq("b", "exclusive")[0], 3)
+        self.assertEqual([r["pid"] for r in self.holds()["a"]["pids"]], [701])
 
     def test_zombie_is_dead(self):
         self.attached((700, 77))
@@ -233,6 +271,16 @@ class Namespaces(Proc):
         self.assertTrue(data["reading"]["sighted"])
         self.assertEqual(data["unaccounted_mib"], 0)
         self.assertEqual(self.req("b", "shared", 6000)[0], 0)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_unreadable_host_process_makes_no_match_unknown(self):
+        """No match proves death only when every host process could be read."""
+        self.nested()
+        self.host.add_proc(5000, 1, 77, nspid=[5000, 7, 1])
+        status = Path(self.host.proc, "5000", "status")
+        status.chmod(0)
+        self.addCleanup(status.chmod, 0o644)
+        self.assertEqual(self.acq("b", "exclusive")[0], 3)
 
     def test_corrupt_record_is_refused_not_crashed(self):
         self.nested()
@@ -348,6 +396,48 @@ class Break(Proc):
                                 "--reason", "\x07")[0], 2)
         self.assertEqual(self.j("break", "--id", "g-none", "--operator-approved",
                                 "--reason", "r")[0], 5)
+
+
+class RunLogs(Proc):
+    """A run log is read only as a regular file, without blocking, and never under the
+    lock: a FIFO planted at its path stalls nobody."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.add_proc(700, 1, 77)
+        self.hold("a")
+        self.plant("a", {"pid": 700, "start_ticks": 77, "pidns": INIT, "role": "wrapper",
+                         "log": "g-x.700.log"})
+        os.makedirs(Path(self.dir, "runs"))
+        os.mkfifo(Path(self.dir, "runs", "g-x.700.log"))
+
+    def bounded(self, *args):
+        out = {}
+        t = threading.Thread(target=lambda: out.update(r=self.gs(*args)), daemon=True)
+        t.start()
+        t.join(5)
+        self.assertFalse(t.is_alive(), f"{args[0]} blocked on a FIFO at a run log's path")
+        return out["r"]
+
+    def test_status_skips_a_fifo(self):
+        code, out, _ = self.bounded("status")
+        self.assertEqual(code, 0)
+        self.assertIn("pid 700 ? (wrapper): alive; log ", out)
+        self.assertNotIn("EXIT", out)
+
+    def test_break_reads_no_log_under_the_lock(self):
+        seen, real = [], gs.exit_line
+
+        def spy(path):
+            seen.append(gs.LOCK_HELD)
+            return real(path)
+        gs.exit_line = spy
+        self.addCleanup(setattr, gs, "exit_line", real)
+        code, _, err = self.bounded("break", "--holder", "a", "--operator-approved",
+                                    "--reason", "r")
+        self.assertEqual(code, 7)
+        self.assertIn("pid 700", err)
+        self.assertNotIn(True, seen)
 
 
 class ForkGuard(Case):

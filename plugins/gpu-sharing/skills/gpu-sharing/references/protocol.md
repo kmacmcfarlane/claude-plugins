@@ -218,17 +218,25 @@ refused).
 | `target_ns` | the target's own PID namespace (`/proc/<pid>/ns/pid`), for `kill` |
 | `host_pid` | the same as `pid` when the recorder runs in the host's initial PID namespace, else empty |
 
-A PID is refused when it is not running, when it is the host's PID 1, when it is already
+Attach the job's own long-lived process, never a shell or launcher that exits before the
+job does: the hold lives only as long as one of its PIDs. A PID is refused when it is not
+running, when it is the host's PID 1, when it is already
 attached to another hold, or when the hold would carry more than 64.
 
 **Alive, dead or unknown.** A record made in the checker's own namespace is alive when
-`/proc/<pid>` exists, is not a zombie, and has the recorded start time; otherwise it is dead
-(a reused PID has another start time). A record made in another namespace is judged only
-from the host's initial PID namespace, with `/proc` not mounted `hidepid`: the host's
-processes are scanned for one whose `NSpid` list ends in the recorded list and whose start
-time is the recorded one. A match is alive at that host PID; no match anywhere is dead. From
-anywhere else, or under `hidepid` (which may hide a live process), the record is unknown: it
-keeps the hold and goes to the operator.
+`/proc/<pid>` exists, has the recorded start time, and still runs: a zombie is dead only when
+its `Threads:` count is 1 or less (a process whose main thread exited while other threads run
+shows as a zombie and is alive). Otherwise it is dead (a reused PID has another start time).
+Only a missing entry (`ENOENT`, `ESRCH`) proves a process gone; an entry that is there but
+cannot be read makes the record unknown. Each sweep drops the dead records from a hold that
+still has a live or unknown PID, so crashed wrappers of `run --id` never pile up.
+
+A record made in another namespace is judged only from the host's initial PID namespace,
+with `/proc` not mounted `hidepid`: the host's processes are scanned for one whose `NSpid`
+list ends in the recorded list and whose start time is the recorded one. A match is alive at
+that host PID; no match anywhere is dead, unless some process's entry could not be read,
+which makes it unknown. From anywhere else, or under `hidepid` (which may hide a live
+process), the record is unknown: it keeps the hold and goes to the operator.
 
 **Why no match proves death.** A process's `NSpid` entries and start time are fixed for its
 life, and the host sees its whole list, which ends in exactly the entries the recorder saw,
@@ -255,9 +263,12 @@ command that ends before it could be attached leaves only the wrapper's PID to a
 
 **`break`** drops a hold only on `--operator-approved`, and refuses while any recorded PID is
 alive or unknown, naming them, the holder to contact and the recovery order
-(`references/recovery.md`). Its use is the stale hold that no sweep can prove gone.
+(`references/recovery.md`); under the lock it reads no run log. A run log is read only when
+it is a regular file, opened without blocking, so a FIFO planted at its path never stalls
+`status`. Its use is the stale hold that no sweep can prove gone.
 
-**`kill`** signals one recorded PID, only on `--operator-approved`: it resolves the record
+**`kill`** signals one recorded PID, only on `--operator-approved`, and refuses a state
+written before the host's last boot (its PIDs died with that boot): it resolves the record
 (refusing a dead or unknown one), opens a pidfd on the PID, then checks through `/proc` that
 the start time, the command-line digest and the PID namespace still match the record
 (refusing when the namespace cannot be read), and signals through the pidfd, so a PID reused

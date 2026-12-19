@@ -66,13 +66,14 @@ class FakeHost(gs.Host):
             f.write(f"30 1 0:5 / /proc rw,nosuid - proc proc {opts}\n")
 
     def add_proc(self, pid, ppid, start, nspid=None, state="S", cmdline=b"job\0--x\0",
-                 ns=None):
+                 ns=None, threads=1):
         """A process in the fake /proc: its NSpid list as the checker sees it (default just
         its PID), its state letter, its command line and its own PID namespace link."""
         d = Path(self.proc, str(pid))
         d.mkdir(parents=True, exist_ok=True)
         ns_line = " ".join(str(x) for x in (nspid or [pid]))
-        (d / "status").write_text(f"Name:\tx\nPid:\t{pid}\nPPid:\t{ppid}\nNSpid:\t{ns_line}\n")
+        (d / "status").write_text(f"Name:\tx\nPid:\t{pid}\nPPid:\t{ppid}\nNSpid:\t{ns_line}\n"
+                                  f"Threads:\t{threads}\n")
         # after ')': state, ppid, 17 more fields, then the start time (field 22)
         after = [state, str(ppid)] + ["0"] * 17 + [str(start)] + ["0"] * 5
         (d / "stat").write_text(f"{pid} (x) " + " ".join(after) + "\n")

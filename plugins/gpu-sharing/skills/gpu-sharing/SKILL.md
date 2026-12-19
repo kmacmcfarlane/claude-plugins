@@ -24,7 +24,7 @@ of that name.
 1. Start GPU work only under a grant you hold: exit 0 from `request`, `wait` or `acquire`, or inside `run`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.
 2. Every wait is bounded: `--timeout` on each call, `--max-wait` overall; past it, ask the operator with the status lines. Never wait on a chat message.
 3. Never request while you hold; release first. One entry, a hold or a ticket, per `--holder`.
-4. Release on every way your work ends: use `run`, or release in the EXIT trap of the shell that runs the work. Attach your job's PID for any job longer than one lease (`run` does it for you); renew a hold with no PIDs within each lease.
+4. Release on every way your work ends: use `run`, or release in the EXIT trap of the shell that runs the work. Attach your job's PID for any job longer than one lease: the job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID), never a shell or launcher that exits before the job does (`run` does it for you); renew a hold with no PIDs within each lease.
 5. Kills and breaks of someone else's hold are the operator's decision; only by `kill` (a recorded PID, checked exactly) and `break`, each with `--operator-approved` after the operator's yes in this conversation; never `pkill`, `pgrep -f` or `killall`; never edit a running script.
 
 ## Setup, once per GPU host
@@ -85,17 +85,21 @@ nothing was started. TERM, INT and HUP sent to `run` go to the command's process
 job that outlives the tool call runs with `--detach`: watch the wrapper PID it prints and
 the `EXIT` line of its log, never only a marker the job writes when it succeeds.
 
-Without `run`, the slot is three steps, and the job starts only after the first exits 0:
+Without `run`, the slot is three steps: start the job only after the first exits 0, then
+attach the job's own process:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" acquire --holder <you> --purpose "<what for>" --mode exclusive --vram <MiB> --est-min <minutes> --timeout 300
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" attach --holder <you> --pid <the PID that starts your job>
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" attach --holder <you> --pid <the job's own long-lived PID>
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" release --holder <you>
 ```
 
-Attach the PID that starts your job: its children and grandchildren are then counted against
-your budget, wherever they sit below it, and the hold lives exactly as long as one of its
-PIDs does; when they have all exited, the next command reclaims it. A hold with no PIDs
+Attach the job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID),
+never a shell or launcher that exits before the job does: a hold whose PIDs have all exited
+is reclaimed while the job may still run. The job's children and grandchildren are then
+counted against your budget, wherever they sit below it, and the hold lives exactly as long
+as one of its PIDs does; when they have all exited, the next command reclaims it. A hold
+with no PIDs
 lives by its lease: renew within each lease (default 10 min); past its lease plus grace it is
 reclaimed only on proof that its memory is gone, and otherwise shown as stale to the
 operator. Read the queue at any time:

@@ -253,6 +253,13 @@ class Kill(Case):
         self.assertEqual(self.kill("--wait", 1)[0], 7)
         self.assertTrue(self.alive())
 
+    def test_state_from_an_earlier_boot_refused(self):
+        self.host.boot = "boot-b"
+        code, data = self.kill("--operator-approved", "--wait", 1)
+        self.assertEqual(code, 7)
+        self.assertIn("last boot", data["error"])
+        self.assertTrue(self.alive())
+
     def test_signals_the_recorded_process(self):
         code, data = self.kill("--operator-approved", "--wait", 5)
         self.assertEqual((code, data["gone"]), (0, True))

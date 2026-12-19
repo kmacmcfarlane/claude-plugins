@@ -239,11 +239,32 @@ R = "test_run."
 mutant("liveness ignores start time", P + "Sweep2.test_reused_pid_is_dead", PY,
        ("            if got == start:", "            if got is not None:"))
 mutant("a zombie counts as alive", P + "Sweep2.test_zombie_is_dead", PY,
-       ('if st is None or st[0] in ("Z", "X"):', "if st is None:"))
+       ('st[0] == "X" or (st[0] == "Z" and threads(pid) <= 1)', 'st[0] == "X"'))
+mutant("a zombie with running threads counted dead",
+       P + "Sweep2.test_zombie_with_running_threads_is_alive", PY,
+       ('(st[0] == "Z" and threads(pid) <= 1)', '(st[0] == "Z")'))
+mutant("an unreadable entry read as gone", P + "Sweep2.test_unreadable_entry_is_unknown", PY,
+       ("            return f.read()\n    except GONE:", "            return f.read()\n    except OSError:"))
+mutant("an unreadable command line read as gone",
+       P + "Attach.test_unreadable_command_line_refused_as_such", PY,
+       ("            return f.read(1 << 20)\n    except GONE:",
+        "            return f.read(1 << 20)\n    except OSError:"))
+mutant("an unreadable host process ignored",
+       P + "Namespaces.test_unreadable_host_process_makes_no_match_unknown", PY,
+       ("        if self.unreadable:\n", "        if False:\n"))
+mutant("dead records kept", P + "Sweep2.test_dead_records_dropped_beside_a_live_one", PY,
+       ('h["pids"] = [r for r, s in zip(h["pids"], states) if s != "dead"]', "pass"))
+mutant("a run log opened blocking", P + "RunLogs.test_status_skips_a_fifo", PY,
+       ("os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC", "os.O_RDONLY | os.O_CLOEXEC"))
+mutant("break reads run logs under the lock", P + "RunLogs.test_break_reads_no_log_under_the_lock",
+       PY, ("pid_views(d, h, Procs(), logs=False)", "pid_views(d, h, Procs())"))
+mutant("kill across a reboot", R + "Kill.test_state_from_an_earlier_boot_refused", PY,
+       ('    if st.get("boot_id") != boot_id():\n        raise Fail(7, "the state was written',
+        '    if False:\n        raise Fail(7, "the state was written'))
 mutant("sweep 2 removed", P + "Sweep2.test_dead_pids_reclaimed", PY,
-       ('if h["pids"] and all(procs.state(r)[0] == "dead" for r in h["pids"]):', "if False:"))
+       ('if h["pids"] and all(s == "dead" for s in states):', "if False:"))
 mutant("sweep 2 on any dead PID", P + "Sweep2.test_dead_pids_reclaimed", PY,
-       ('and all(procs.state(r)[0] == "dead"', 'and any(procs.state(r)[0] == "dead"'))
+       ('and all(s == "dead" for s in states)', 'and any(s == "dead" for s in states)'))
 mutant("hidepid ignored for own PIDs", P + "Sweep2.test_dead_pid_hidden_by_hidepid_is_unknown",
        PY, ("if got is None and self.hidden:", "if False:"))
 mutant("a foreign record checked as own", P + "Namespaces.test_nested_target_alive_by_its_tail",

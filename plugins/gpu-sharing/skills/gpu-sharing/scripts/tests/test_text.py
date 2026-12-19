@@ -28,8 +28,10 @@ RULES = [
     "3. Never request while you hold; release first. One entry, a hold or a ticket, per "
     "`--holder`.",
     "4. Release on every way your work ends: use `run`, or release in the EXIT trap of the "
-    "shell that runs the work. Attach your job's PID for any job longer than one lease (`run` "
-    "does it for you); renew a hold with no PIDs within each lease.",
+    "shell that runs the work. Attach your job's PID for any job longer than one lease: the "
+    "job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID), never a "
+    "shell or launcher that exits before the job does (`run` does it for you); renew a hold "
+    "with no PIDs within each lease.",
     "5. Kills and breaks of someone else's hold are the operator's decision; only by `kill` (a "
     "recorded PID, checked exactly) and `break`, each with `--operator-approved` after the "
     "operator's yes in this conversation; never `p" + "kill`, `p" + "grep -f` or `kill" + "all`; "
