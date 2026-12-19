@@ -153,7 +153,7 @@ mutant("timeout before grant", E + "Timeouts.test_wait_claims_grant_and_is_idemp
         '{"head": [], "lines": [], "why": None}\n'
         '            ctx.grant()\n            h = find(st["holds"], "id", tid)'))
 mutant("sleep past the ticket's TTL", E + "Timeouts.test_poll_longer_than_ttl_keeps_the_ticket",
-       PY, ('min(poll_s, extra["ttl_s"] / 2, left)', "min(poll_s, left)"))
+       PY, ('min(poll_s, nap_cap(extra["ttl_s"]), left)', "min(poll_s, left)"))
 mutant("unlisted memory not counted", E + "Accounting.test_unlisted_memory_counted", PY,
        ('unlisted = max(0, reading["used"] - floor - sum(m for _, m in apps))', "unlisted = 0"))
 mutant("old reading grants after a release",
@@ -165,7 +165,7 @@ mutant("release time not recorded", E + "Freed.test_release_records_when", PY,
 mutant("lease and max-wait unchecked", E + "Timeouts.test_lease_and_max_wait_validated", PY,
        ('bounded("--max-wait", max_wait, 0, WEEK_MIN, lo_open=True)',
         'bounded("--max-wait", max_wait, -1, WEEK_MIN)'),
-       ("    if args.lease is not None and args.lease < 1:\n", "    if False:\n"))
+       ('bounded("--lease", args.lease, 1, DAY_S)', 'bounded("--lease", args.lease, -1, DAY_S)'))
 mutant("save error escapes", E + "Atomic.test_failed_save_leaves_state", PY,
        ("        if isinstance(e, OSError):\n", "        if False:\n"))
 mutant("init error escapes", E + "Atomic.test_init_failure_is_8", PY,
@@ -178,15 +178,15 @@ mutant("freed_bt kept across a reboot", E + "Lease.test_boot_change_forgets_the_
 mutant("boot id error escapes", E + "Lease.test_unreadable_boot_id_is_8", PY,
        ("    except OSError as e:\n        raise Fail(8, f\"the host's boot id",
         "    except ImportError as e:\n        raise Fail(8, f\"the host's boot id"))
-mutant("non-finite values pass", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
-       ("not math.isfinite(v) or ", ""))
+mutant("no upper bounds", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
+       ("and lo <= v <= hi", "and lo <= v"))
 mutant("no week cap on --est-min", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
        ('bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)',
         'bounded("--est-min", args.est_min, 0, float("inf"), lo_open=True)'))
 mutant("short ttl allowed", E + "Timeouts.test_non_finite_and_huge_values_refused", PY,
        ('bounded("--ttl", ttl, TTL_MIN_S, TTL_MAX_S)', 'bounded("--ttl", ttl, 0, TTL_MAX_S)'))
 mutant("acquire checks its wait late", E + "Timeouts.test_non_finite_and_huge_values_refused",
-       PY, ('    check_wait(args.timeout, args.poll or cfg["poll_s"])\n    with signal_flags():',
+       PY, ('    check_wait(args.timeout, poll_of(args, cfg))\n    with signal_flags():',
             "    with signal_flags():"))
 mutant("a bad stored value breaks the view", E + "Timeouts.test_corrupt_stored_value_blocks_no_one",
        PY, ("    except (TypeError, ValueError, OverflowError, OSError):\n        return \"an unknown",
@@ -198,6 +198,21 @@ mutant("no repo read as a repo", T + "Generic.test_outside_a_repo_is_not_a_repo"
        "skills/gpu-sharing/scripts/tests/test_text.py",
        ("    if gd.returncode != 0:\n        return False, None",
         "    if gd.returncode != 0:\n        return True, None"))
+mutant("lease unbounded above", E + "Timeouts.test_every_cli_number_bounded", PY,
+       ('bounded("--lease", args.lease, 1, DAY_S)', 'bounded("--lease", args.lease, 1, 1e999)'))
+mutant("priority unbounded", E + "Timeouts.test_every_cli_number_bounded", PY,
+       ('    bounded("--priority", args.priority, -PRIORITY_MAX, PRIORITY_MAX)\n', ""))
+mutant("poll 0 falls back", E + "Timeouts.test_every_cli_number_bounded", PY,
+       ('return cfg["poll_s"] if args.poll is None else args.poll', 'return args.poll or cfg["poll_s"]'))
+mutant("config keys unbounded", E + "Timeouts.test_every_config_key_bounded", PY,
+       ('        if not number(v, lo, hi) or (whole and not isinstance(v, int)):',
+        '        if False:'))
+mutant("grace unbounded", E + "Timeouts.test_every_config_key_bounded", PY,
+       ('"grace_s": (0, DAY_S, True),', '"grace_s": (0, 1e999, True),'))
+mutant("over-cap ticket blocks the queue", E + "Readings.test_over_cap_ticket_dropped_not_blocking",
+       PY, ('        if t["vram_mib"] > cap_of(reading, cfg):', '        if False:'))
+mutant("implausible reading accepted", E + "Readings.test_implausible_reading_refused", PY,
+       ("        if used < 0 or not 0 < total <= MAX_MIB:", "        if False:"))
 # --- text
 mutant("rule 5 cut", T + "Text.test_rules_present", MD,
        ("5. Kills and breaks of someone else's hold are the operator's decision; ", "5. "))

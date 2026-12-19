@@ -29,7 +29,12 @@ NETWORK_FS = ("nfs", "cifs", "smb", "fuse.sshfs")  # flock and the boot clock ar
 LOCK_TIMEOUT_S = 10
 READ_TIMEOUT_S = 10
 TTL_MAX_S = 1800
-TTL_MIN_S = 30  # above the time a reading and a locked section take
+TTL_MIN_S = 90  # a wait's nap plus two readings and a lock wait stay inside it
+DAY_S = 24 * 60 * 60  # the longest lease or grace
+POLL_MAX_S = 3600
+MAX_MIB = 1 << 24  # no card, budget or reserve is larger (16 TiB)
+PRIORITY_MAX = 100  # --priority is -100 to 100
+DEVICE_MAX = 1023
 WEEK_MIN = 7 * 24 * 60  # the longest --est-min, --max-wait or --timeout accepted
 POLL_MIN_S = 0.1
 SLICE_S = 0.5  # a wait sleeps in slices this long, so a signal is acted on quickly
@@ -199,6 +204,26 @@ def open_dir(d):
     refuse_network_fs(os.path.realpath(d))
 
 
+def number(v, lo, hi, lo_open=False):
+    """A finite int or float (never a bool) within [lo, hi], or (lo, hi] when lo_open."""
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and (isinstance(v, int) or math.isfinite(v)) and lo <= v <= hi and not (lo_open and v == lo))
+
+
+# key -> (lowest, highest, whole number): every numeric config key is bounded and finite.
+CONFIG_BOUNDS = {
+    "total_mib": (1, MAX_MIB, True),
+    "reserve_mib": (0, MAX_MIB, True),
+    "idle_floor_mib": (0, MAX_MIB, True),
+    "device": (0, DEVICE_MAX, True),
+    "lease_s": (1, DAY_S, True),
+    "grace_s": (0, DAY_S, True),
+    "ticket_ttl_s": (TTL_MIN_S, TTL_MAX_S, True),
+    "poll_s": (POLL_MIN_S, POLL_MAX_S, False),
+    "max_wait_min": (1, WEEK_MIN, True),
+}
+
+
 def load_config(d):
     cfg, origin, ignored = dict(DEFAULTS), {k: "default" for k in DEFAULTS}, []
     path = os.path.join(d, CONFIG)
@@ -215,22 +240,13 @@ def load_config(d):
                 cfg[k], origin[k] = v, "config.json"
             else:
                 ignored.append(k)
-    for k in ("reserve_mib", "idle_floor_mib", "device", "lease_s", "grace_s", "ticket_ttl_s",
-              "max_wait_min"):
-        if not isinstance(cfg[k], int) or isinstance(cfg[k], bool) or cfg[k] < 0:
-            raise Fail(8, f"config refused: {k} must be a whole number of at least 0")
-    for k in ("lease_s", "ticket_ttl_s", "max_wait_min"):
-        if cfg[k] < 1:
-            raise Fail(8, f"config refused: {k} must be at least 1")
-    if not TTL_MIN_S <= cfg["ticket_ttl_s"] <= TTL_MAX_S:
-        raise Fail(8, f"config refused: ticket_ttl_s must be {TTL_MIN_S} to {TTL_MAX_S}")
-    if cfg["max_wait_min"] > WEEK_MIN:
-        raise Fail(8, f"config refused: max_wait_min must be at most {WEEK_MIN}")
-    if not isinstance(cfg["poll_s"], (int, float)) or cfg["poll_s"] < POLL_MIN_S:
-        raise Fail(8, f"config refused: poll_s must be at least {POLL_MIN_S}")
-    if cfg["total_mib"] is not None and (not isinstance(cfg["total_mib"], int)
-                                         or cfg["total_mib"] <= 0):
-        raise Fail(8, "config refused: total_mib must be a positive whole number")
+    for k, (lo, hi, whole) in CONFIG_BOUNDS.items():
+        v = cfg[k]
+        if k == "total_mib" and v is None:
+            continue
+        if not number(v, lo, hi) or (whole and not isinstance(v, int)):
+            raise Fail(8, f"config refused: {k} must be a finite "
+                          f"{'whole number' if whole else 'number'} from {lo} to {hi}")
     for k in ("smi_cmd", "apps_cmd"):
         if not (isinstance(cfg[k], list) and cfg[k] and all(isinstance(a, str) for a in cfg[k])):
             raise Fail(8, f"config refused: {k} must be a list of strings (an argv)")
@@ -356,7 +372,9 @@ def take_reading(cfg):
             raise ValueError(f"exit {rc}")
         fields = out.strip().splitlines()[0].split(",")
         used, total = int(float(fields[0])), int(float(fields[1]))
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
+        if used < 0 or not 0 < total <= MAX_MIB:
+            raise ValueError(f"implausible values {used}, {total}")
+    except (OSError, ValueError, IndexError, OverflowError, subprocess.SubprocessError) as e:
         r["error"] = (f"the VRAM reading failed ({e}); nothing is granted until it works, "
                       "or until the host config sets measure to false")
         return r
@@ -369,8 +387,8 @@ def take_reading(cfg):
             for line in out.splitlines():
                 if line.strip():
                     pid, mib = line.split(",")[:2]
-                    apps.append([int(pid), int(float(mib))])
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+                    apps.append([int(pid), max(0, int(float(mib)))])
+    except (OSError, ValueError, IndexError, OverflowError, subprocess.SubprocessError):
         apps = None
     r["apps"] = apps
     floor, listed = cfg["idle_floor_mib"], sum(m for _, m in apps or [])
@@ -544,6 +562,11 @@ def grant_pass(st, reading, cfg, now):
     U = memory_view(reading, st["holds"], cfg)[0]
     passed = 0
     for t in queue_order(st["tickets"]):
+        if t["vram_mib"] > cap_of(reading, cfg):
+            st["tickets"].remove(t)
+            ev.append(("dropped", t["id"], t["holder"],
+                       f"over-cap: {t['vram_mib']} MiB can never be granted on this card"))
+            continue
         if t["holder"] in {h["holder"] for h in st["holds"]}:
             ev.append(("skipped", t["id"], t["holder"], "its holder already has a hold"))
             continue
@@ -678,23 +701,22 @@ def queue_lines(st, now, mine=None):
 
 def bounded(name, v, lo, hi, lo_open=False):
     """A finite number within [lo, hi] (or (lo, hi]), else a usage error."""
-    if not isinstance(v, (int, float)) or not math.isfinite(v) or v > hi \
-            or v < lo or (lo_open and v == lo):
+    if not number(v, lo, hi, lo_open):
         raise Fail(2, f"{name} must be a finite number {'above' if lo_open else 'of at least'} "
                       f"{lo} and at most {hi}")
     return v
 
 
 def ticket_from(args, cfg, st, now):
-    if args.vram < 0:
-        raise Fail(2, "--vram must be at least 0")
+    bounded("--vram", args.vram, 0, MAX_MIB)
+    bounded("--priority", args.priority, -PRIORITY_MAX, PRIORITY_MAX)
     bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)
     ttl = cfg["ticket_ttl_s"] if args.ttl is None else args.ttl
     bounded("--ttl", ttl, TTL_MIN_S, TTL_MAX_S)
     max_wait = cfg["max_wait_min"] if args.max_wait is None else args.max_wait
     bounded("--max-wait", max_wait, 0, WEEK_MIN, lo_open=True)
-    if args.lease is not None and args.lease < 1:
-        raise Fail(2, "--lease must be at least 1 s")
+    if args.lease is not None:
+        bounded("--lease", args.lease, 1, DAY_S)
     holder = clean(args.holder)
     if not holder:
         raise Fail(2, "--holder must name you")
@@ -711,10 +733,10 @@ def do_request(d, cfg, args, reading):
     def body(ctx):
         st, now = ctx.st, ctx.now
         check_one_entry(st, clean(args.holder))
+        t = ticket_from(args, cfg, st, now)
         if reading["ok"] and reading["total"] is not None and args.vram > cap_of(reading, cfg):
             raise Fail(7, f"--vram {args.vram} MiB is above what the card can ever grant "
                           f"({cap_of(reading, cfg)} MiB: total less the reserve)")
-        t = ticket_from(args, cfg, st, now)
         st["tickets"].append(t)
         ctx.grant()
         granted = find(st["holds"], "id", t["id"])
@@ -756,9 +778,19 @@ def queued_out(t, extra, cancelled=False, timeout=False):
     return lines
 
 
+def nap_cap(ttl_s):
+    """The longest sleep between polls: with two readings and a full lock wait on top,
+    the next poll still lands inside the ticket's TTL."""
+    return max(1.0, ttl_s / 2 - 2 * READ_TIMEOUT_S - LOCK_TIMEOUT_S)
+
+
+def poll_of(args, cfg):
+    return cfg["poll_s"] if args.poll is None else args.poll
+
+
 def check_wait(timeout_s, poll_s, ttl_s=None):
     bounded("--timeout", timeout_s, 0, WEEK_MIN * 60)
-    bounded("--poll", poll_s, POLL_MIN_S, WEEK_MIN * 60)
+    bounded("--poll", poll_s, POLL_MIN_S, POLL_MAX_S)
     if ttl_s is not None:
         bounded("--ttl", ttl_s, TTL_MIN_S, TTL_MAX_S)
 
@@ -813,7 +845,7 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
             return 3, queued_out(x, extra, cancelled=cancel, timeout=True), {
                 "ticket": x, "cancelled": cancel}
         left = deadline - HOST.boottime()
-        nap = max(POLL_MIN_S, min(poll_s, extra["ttl_s"] / 2, left))
+        nap = max(POLL_MIN_S, min(poll_s, nap_cap(extra["ttl_s"]), left))
         while nap > 0 and not _SIGNALS:
             step = min(SLICE_S, nap)
             HOST.sleep(step)
@@ -895,7 +927,7 @@ def cmd_request(d, cfg, args):
 
 
 def cmd_acquire(d, cfg, args):
-    check_wait(args.timeout, args.poll or cfg["poll_s"])
+    check_wait(args.timeout, poll_of(args, cfg))
     with signal_flags():
         reading = take_reading(cfg)
         code, x, extra = do_request(d, cfg, args, reading)
@@ -903,7 +935,7 @@ def cmd_acquire(d, cfg, args):
             if _SIGNALS:
                 return on_signal(d, cfg, x["id"], ours=True)
             return granted_out(d, x, reading)
-        code, lines, data = wait_loop(d, cfg, x["id"], args.timeout, args.poll or cfg["poll_s"],
+        code, lines, data = wait_loop(d, cfg, x["id"], args.timeout, poll_of(args, cfg),
                                       None, cancel=not args.keep_ticket)
         if code == 3 and extra.get("warning"):
             lines.append("warning: " + extra["warning"])
@@ -913,7 +945,7 @@ def cmd_acquire(d, cfg, args):
 
 def cmd_wait(d, cfg, args):
     with signal_flags():
-        return wait_loop(d, cfg, args.ticket, args.timeout, args.poll or cfg["poll_s"], args.ttl,
+        return wait_loop(d, cfg, args.ticket, args.timeout, poll_of(args, cfg), args.ttl,
                          cancel=False)
 
 

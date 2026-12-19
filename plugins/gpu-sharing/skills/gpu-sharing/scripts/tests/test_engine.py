@@ -216,10 +216,10 @@ class Timeouts(Case):
 
     def test_ticket_ttl_is_per_ticket(self):
         self.req("a", "exclusive")
-        tid = self.req("b", "exclusive", 1000, 30, "--ttl", 40)[1]["ticket"]["id"]
-        self.host.advance(30)
+        tid = self.req("b", "exclusive", 1000, 30, "--ttl", 100)[1]["ticket"]["id"]
+        self.host.advance(60)
         self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 3)
-        self.host.advance(50)
+        self.host.advance(120)
         self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 0)[0], 5)
 
     def test_unclaimed_grant_dropped(self):
@@ -273,6 +273,37 @@ class Timeouts(Case):
         code, _ = self.acq("c", "exclusive", 1000, "inf")
         self.assertEqual(code, 2)
         self.assertNotIn("c", self.tickets())
+
+    def test_every_cli_number_bounded(self):
+        base = ["--holder", "a", "--purpose", "p", "--mode", "shared", "--vram", 1000,
+                "--est-min", 30]
+        bad = [("--lease", "1" + "0" * 400), ("--lease", 86401), ("--lease", 0),
+               ("--priority", 101), ("--priority", -101), ("--vram", 1 << 30),
+               ("--ttl", 89), ("--ttl", 1801)]
+        for flag, v in bad:
+            with self.subTest(flag=flag, v=v):
+                self.assertEqual(self.j("request", *base, flag, v)[0], 2)
+        self.assertEqual(self.holds(), {})
+        self.assertEqual(self.j("request", *base, "--lease", 86400)[0], 0)
+        self.assertEqual(self.j("status")[0], 0)
+        tid = self.req("b", "exclusive")[1]["ticket"]["id"]
+        for poll in (0, 3601):
+            with self.subTest(poll=poll):
+                self.assertEqual(self.gs("wait", "--ticket", tid, "--timeout", 1,
+                                         "--poll", poll)[0], 2)
+
+    def test_every_config_key_bounded(self):
+        bad = {"lease_s": 86401, "grace_s": 86401, "poll_s": float("inf"),
+               "poll_s ": 0, "ticket_ttl_s": 60, "max_wait_min": 10081, "reserve_mib": -1,
+               "idle_floor_mib": 1 << 25, "device": 1024, "total_mib": 0}
+        for k, v in bad.items():
+            with self.subTest(key=k):
+                self.write_config({k.strip(): v})
+                self.assertEqual(self.gs("status")[0], 8)
+        self.write_config({"poll_s": float("nan")})
+        self.assertEqual(self.gs("status")[0], 8)
+        self.write_config({"grace_s": True})
+        self.assertEqual(self.gs("status")[0], 8)
 
     def test_corrupt_stored_value_blocks_no_one(self):
         self.req("a", "exclusive")
@@ -409,6 +440,19 @@ class Readings(Case):
         self.assertEqual(code, 3)
         self.assertIn("VRAM reading failed", out)
         self.assertEqual(self.holds(), {})
+
+    def test_over_cap_ticket_dropped_not_blocking(self):
+        """Filed while the reading failed, an over-cap ticket must not hold the queue."""
+        self.host.smi_rc = 1
+        big = self.req("big", "shared", 23500, 30, "--priority", 5)[1]["ticket"]["id"]
+        small = self.req("small", "shared", 1000)[1]["ticket"]["id"]
+        self.host.smi_rc = 0
+        self.assertEqual(self.gs("wait", "--ticket", small, "--timeout", 0)[0], 0)
+        self.assertEqual(self.gs("wait", "--ticket", big, "--timeout", 0)[0], 5)
+
+    def test_implausible_reading_refused(self):
+        self.host.used = -5
+        self.assertIn("implausible", self.gs("status")[1])
 
     def test_measure_false_grants_unmeasured(self):
         self.write_config({"measure": False, "total_mib": 24000})

@@ -93,7 +93,14 @@ is claimed at once; one granted while its waiter sleeps is claimed by that waite
 locked section, which decides grant or timeout in one step: a grant made just before the
 timeout is seen and claimed, never cancelled. A waiter signalled in the section that
 granted or claimed its hold releases it before exiting, since it never reported the grant;
-a hold already claimed before that wait is kept.
+a hold already claimed before that wait is kept. A signal in the instant after the
+command's last locked section and before it prints its answer can still leave a claimed
+hold its caller never saw; its lease (at most one day) bounds that, after which sweep 3
+reclaims it on proof or shows it stale.
+
+A ticket larger than `total − reserve` is refused by `request` when the reading works; one
+filed while the reading failed is dropped by the first grant pass with a working reading
+(event `over-cap`), so it never blocks the queue.
 
 Each locked section in which a hold ends (a release, a reclaim, a signalled waiter's
 release) records when, as `freed_bt`. A grant pass whose reading was taken before that time
@@ -187,20 +194,21 @@ container with its own time namespace, whose boot-time clock is offset.
 
 ## Defaults
 
-Each is overridden by a key in the host's `config.json`.
+Each is overridden by a key in the host's `config.json`. Every numeric key must be a finite
+number in its range, or every command refuses the config (exit 8).
 
 | Key | Default | What it is |
 |---|---|---|
-| `lease_s` | 600 | a hold's lease, renewed by `renew` |
-| `grace_s` | 300 | added to the lease before sweep 3 looks |
-| `ticket_ttl_s` | 120 | how long a ticket lives unpolled (30 to 1800; per ticket with `--ttl`) |
-| `poll_s` | 10 | how often a wait polls (at least 0.1) |
-| `max_wait_min` | 60 | a wait's total bound |
-| `reserve_mib` | 1024 | kept free on the card; at least `idle_floor_mib` |
-| `idle_floor_mib` | 512 | what an idle card uses |
+| `lease_s` | 600 | a hold's lease, renewed by `renew` (1 to 86400) |
+| `grace_s` | 300 | added to the lease before sweep 3 looks (0 to 86400) |
+| `ticket_ttl_s` | 120 | how long a ticket lives unpolled (90 to 1800; per ticket with `--ttl`) |
+| `poll_s` | 10 | how often a wait polls (0.1 to 3600) |
+| `max_wait_min` | 60 | a wait's total bound (1 to 10080) |
+| `reserve_mib` | 1024 | kept free on the card; at least `idle_floor_mib` (0 to 16777216) |
+| `idle_floor_mib` | 512 | what an idle card uses (0 to 16777216) |
 | `measure` | true | take readings; false needs `total_mib` |
-| `total_mib` | from the reading | pins the card's size |
-| `device` | 0 | the device index the reading commands query |
+| `total_mib` | from the reading | pins the card's size (1 to 16777216) |
+| `device` | 0 | the device index the reading commands query (0 to 1023) |
 | `smi_cmd`, `apps_cmd` | `nvidia-smi` memory queries | argv lists; `{device}` is filled in |
 
 Out of scope: several GPUs in one state dir (one dir per device), a state dir shared

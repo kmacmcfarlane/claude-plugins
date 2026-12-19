@@ -47,8 +47,12 @@ id first, so sessions can check they share one protocol.
 
 Every command takes `--dir` and `--json` (one JSON object, with `exit`, `meaning` and
 `next`). Durations are given as lengths, never clock times: the host's boot-time clock
-decides every lease and wait. Each must be a finite number; `--est-min`, `--max-wait`
-and `--timeout` are capped at one week.
+decides every lease and wait. Every number must be finite and in range, or the command
+exits 2: `--est-min`, `--max-wait` and `--timeout` up to one week, `--lease` 1 s to one day,
+`--ttl` 90 to 1800 s, `--poll` 0.1 to 3600 s, `--priority` -100 to 100, `--vram` 0 or more
+and never above what the card can grant. A ticket filed while the reading fails that turns
+out larger than the card can grant is dropped at the next working reading (its wait exits
+5), so it never holds the queue.
 
 | Command | Does |
 |---|---|
@@ -101,7 +105,7 @@ and minutes from now, the queue and your place in it.
 
 ## Waiting long
 
-A ticket lives while it is polled within its TTL (default 120 s; 30 to 1800 s with
+A ticket lives while it is polled within its TTL (default 120 s; 90 to 1800 s with
 `--ttl`), and `--max-wait` (default 60 min) bounds the whole wait. `request` warns when
 `--max-wait` ends before the queue ahead is expected to clear. For a gap between long runs,
 request with a `--max-wait` above that expected time plus your margin and a `--ttl` of a few
@@ -111,8 +115,8 @@ loop with each call under the tool call's own timeout and `--ttl` above the gap 
 calls (an unattended session, whose background commands the harness stops at a time limit:
 https://code.claude.com/docs/en/tools-reference#time-limit-for-background-commands). Keep a
 foreground `wait --timeout` below the tool call's own timeout. A wait never sleeps longer
-than half its ticket's TTL between polls, whatever `--poll` says, so it never lets its own
-ticket expire.
+than half its ticket's TTL less the time two readings and a lock wait can take, whatever
+`--poll` says, so it never lets its own ticket expire.
 
 ## Sharing beside a loaded job
 
