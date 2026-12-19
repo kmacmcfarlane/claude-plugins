@@ -359,9 +359,9 @@ mutant("signals not forwarded", R + "Run.test_term_to_the_wrapper_releases_and_w
 mutant("fork under the lock", R + "Detach.test_others_never_wait_on_a_detached_job", PY,
        ("        LOCK_HELD = True\n", ""),
        ("    pid = os.fork()\n    if pid == 0:\n"
-        "        detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n",
+        "        detached_wrapper(d, cfg, hid, acquired, cmd, r, w, env)\n",
         "    with locked(d):\n        pid = os.fork()\n        if pid == 0:\n"
-        "            detached_wrapper(d, cfg, hid, acquired, cmd, r, w)\n"))
+        "            detached_wrapper(d, cfg, hid, acquired, cmd, r, w, env)\n"))
 # --- clean slots and release verification (F3)
 MS = "test_measure."
 IN = "test_inspect."
@@ -525,6 +525,87 @@ for what, line in (("an IP address", ".".join(["10", "20", "30", "40"])),
                    ("a big card in GiB", "64 " + "GiB"),
                    ("a big card in config", '"total_mib": ' + "65536")):
     mutant("planted " + what, T + "Generic.test_generic_scan", *plant(line))
+
+# --- remote use, outputs and the recipes (F6)
+INT = "skills/gpu-sharing/references/integration.md"
+REM = "skills/gpu-sharing/references/remote.md"
+RC = "test_recipes."
+RM = "test_remote."
+FE = "test_fetch."
+TUNNEL = "ssh -o ExitOnForwardFailure=yes -o BatchMode=yes -o ConnectTimeout=30 -N"
+mutant("stream arguments unquoted", RM + "Stream.test_hostile_arguments_arrive_intact_and_run_nothing",
+       REM, ("\"python3 -I - $(printf '%q ' \"$@\")\"", "\"python3 -I - $*\""))
+mutant("stream without BatchMode", RM + "Stream.test_only_the_inference_host_with_batch_mode", REM,
+       ("ssh -o BatchMode=yes -o ConnectTimeout=30 <inference-host> \"python3",
+        "ssh -o ConnectTimeout=30 <inference-host> \"python3"))
+mutant("stream unguarded", RM + "Stream.test_unfilled_root_sends_nothing", REM,
+       ('gpu_share_remote() { R="<plugin root>"; case $R in /*) ssh',
+        'gpu_share_remote() { R="<plugin root>"; case $R in *) ssh'))
+mutant("tunnel without ExitOnForwardFailure", RM + "Tunnels.test_forward_failure_ends_the_start",
+       REM, (TUNNEL, "ssh -o BatchMode=yes -o ConnectTimeout=30 -N"))
+mutant("tunnel without BatchMode", RM + "Tunnels.test_start_then_stop_by_saved_pid", REM,
+       (TUNNEL, "ssh -o ExitOnForwardFailure=yes -o ConnectTimeout=30 -N"))
+mutant("tunnel stopped without the argv check", RM + "Tunnels.test_a_reused_pid_is_never_signalled",
+       REM, ('if cat "/proc/$p/cmdline" 2>/dev/null | cmp -s - "$t/<name>.argv"; then kill',
+             "if true; then kill"))
+mutant("another host named", RM + "OnlyTheInferenceHost.test_every_ssh_reaches_only_the_inference_host",
+       REM, ('ssh -o BatchMode=yes <inference-host> "umask 077',
+             'ssh -o BatchMode=yes <gpu-host> "umask 077'))
+mutant("host copy left as .new", RM + "Stream.test_host_copy_installed_whole_and_private", REM,
+       (" && mv <host copy path>.new <host copy path>", ""))
+mutant("watcher exit code unchecked", RC + "Watcher.test_backs_off_from_an_exclusive_hold", INT,
+       ('  if [ "$rc" -ne 0 ]; then\n    case $rc in', "  if false; then\n    case $rc in"))
+mutant("unit stop line by id", RC + "OneJobUnit.test_refused_start_then_stop_line", INT,
+       ("ExecStopPost=-<host copy path> release --holder unit:%n",
+        "ExecStopPost=-<host copy path> release --id unit:%n"))
+mutant("attach without the holder lookup", RC + "OneJobUnit.test_start_attach_stop", PY,
+       ('    if getattr(args, "holder", None) is not None:\n        kind, h = entry_by_holder(',
+        "    if False:\n        kind, h = entry_by_holder("))
+mutant("driver not attached", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit", INT,
+       ('  [ -n "$H" ] && gpu_share attach --id "$H" --pid $$ >/dev/null', '  [ -n "$H" ]'))
+mutant("driver without its EXIT trap", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit",
+       INT, ("trap '[ -n \"$H\" ] && gpu_share release --id \"$H\" >/dev/null' EXIT\n", ""))
+mutant("driver never yields", RC + "SeriesDriver.test_yield_at_a_break", INT,
+       ('    10) gpu_share release --id "$H" >/dev/null; H=; take || exit 1 ;;  # yield at this break\n',
+        ""))
+mutant("launcher without its signal trap", RC + "Launcher.test_holds_while_up_and_term_releases",
+       INT, ("trap '[ -n \"$pid\" ] && kill \"$pid\" 2>/dev/null; [ -n \"$pid\" ] && wait \"$pid\"; "
+             "exit 143' TERM INT HUP\n", ""))
+mutant("fetch follows symlinks", FE + "Fetch.test_symlinks_and_special_files_left_out_without_blocking",
+       PY, ("info = os.stat(name, dir_fd=fd, follow_symlinks=False)",
+            "info = os.stat(name, dir_fd=fd, follow_symlinks=True)"),
+       ("f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,",
+        "f = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC,"))
+mutant("a symlinked tag followed", FE + "Fetch.test_symlinked_tag_or_out_refused", PY,
+       ("        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,\n"
+        "                     dir_fd=parent)",
+        "        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC,\n"
+        "                     dir_fd=parent)"))
+mutant("a tag others can write fetched", FE + "Fetch.test_tag_writable_by_others_refused", PY,
+       ("    bad = owner_only(os.fstat(fd), what)\n    if bad:", "    bad = None\n    if bad:"))
+mutant("fetch size unbounded", FE + "Fetch.test_size_bound_refuses_before_writing", PY,
+       ('        if seen["bytes"] > cap_mib << 20:', "        if False:"))
+mutant("fetch entries unbounded", FE + "Fetch.test_entry_and_depth_bounds", PY,
+       ("            if listed[0] > FETCH_ENTRIES_MAX:", "            if False:"))
+mutant("fetch depth unbounded", FE + "Fetch.test_entry_and_depth_bounds", PY,
+       ("            if depth + 1 > FETCH_DEPTH_MAX:", "            if False:"))
+mutant("tar not under the tag", FE + "Fetch.test_top_entry_is_the_tag_and_no_owner_names", PY,
+       ('ti = tarfile.TarInfo("/".join((tag,) + parts))', 'ti = tarfile.TarInfo("/".join(parts))'))
+mutant("a tag may hold a slash", FE + "Fetch.test_bad_tags_and_json_refused", PY,
+       ('c in "._-"', 'c in "._-/"'))
+mutant("a shrunk file not padded", FE + "Fetch.test_a_file_that_shrinks_is_padded_to_its_header",
+       PY, ("            b = bytes(min(n, FETCH_CHUNK))", '            return b""'))
+mutant("the job not given its folder", FE + "RunTag.test_job_gets_its_folder", PY,
+       ("                                             env=env)",
+        "                                             env=None)"))
+mutant("the tag made after the hold", FE + "RunTag.test_refused_tag_takes_no_hold", PY,
+       ("    env = None\n    if args.tag is not None:  # made before any hold is taken, so a refusal "
+        "leaves none\n        env = dict(os.environ, GPU_SHARING_OUT=make_out(d, check_tag(args.tag)))\n",
+        "    env = None\n"),
+       ("        if args.detach:\n            return detach(d, cfg, hid, acquired, cmd, env)",
+        "        if args.tag is not None:\n"
+        "            env = dict(os.environ, GPU_SHARING_OUT=make_out(d, check_tag(args.tag)))\n"
+        "        if args.detach:\n            return detach(d, cfg, hid, acquired, cmd, env)"))
 
 
 def apply(root, file, pairs):

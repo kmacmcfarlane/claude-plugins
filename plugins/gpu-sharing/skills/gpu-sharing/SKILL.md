@@ -72,6 +72,8 @@ reading (its wait exits 5), so it never holds the queue.
 | `extend --id H \| --holder S --est-min M` | moves your expected end to M minutes from now |
 | `run <acquire options> [--detach] -- CMD…` | acquires, starts CMD with its output in the state dir's `runs/`, attaches itself and CMD, and releases on any exit (an `EXIT <code>` line ends the log); `--detach` returns once CMD runs and is attached, printing the hold, the wrapper PID and the log |
 | `run --id H [--detach] -- CMD…` | the same under a hold you already have: it detaches its PIDs at the end and never releases H |
+| `run … --tag T -- CMD…` | also makes the state dir's `out/T/` (owner-only) before taking any hold, and gives CMD its path in `GPU_SHARING_OUT`, for the job's outputs |
+| `fetch --tag T [--max-mib N]` | writes `out/T/` to stdout as a tar whose top entry is `T/`: folders and regular files only, at most 10000 entries, 32 deep and `--max-mib` (default 1024, at most 16384), refused whole when larger; no lock |
 | `break --id H \| --holder S --operator-approved --reason R` | drops a hold no sweep can (a stale one); refused while any recorded PID is alive or not provably dead |
 | `kill --id H \| --holder S --pid P --operator-approved [--signal TERM\|KILL] [--wait S]` | signals one recorded PID after checking its start time, command-line digest and PID namespace, through a pidfd; waits up to `--wait` and says `gone` or `STILL RUNNING`; never escalates |
 | `status [--id H]` | the reading, holds (each PID alive, dead or unknown, and a run's log and EXIT line), queue, overtime, and what the next command would reclaim, read-only |
@@ -181,10 +183,19 @@ then the verdict and its evidence. A probe the host's `config.json` declares can
 a resident app server is idle (`references/integration.md` § Probes). Blind, it shows memory
 but not owners, and says so.
 
+## From another machine
+
+A session whose GPU host is another machine streams this script to the host over ssh, one
+command at a time, and fetches a job's outputs back as a tar: `references/remote.md`, with
+tunnels to a server on the host and the host copy that service units run. Host-side recipes
+(the wrapper, service units, a runner across a series, an unattended watcher, a server
+launcher, the one-lock rule) are in `references/integration.md`.
+
 ## Sharing beside a loaded job
 
 Co-running beside a loaded holder needs every caller in the host's PID namespace: run the
-script on the host itself, never from a container on the GPU host. A blind reading (inside a
+script on the host itself (the ssh stream form in `references/remote.md`, or the host copy),
+never from a container on the GPU host. A blind reading (inside a
 container) counts every holder's loaded memory as unattributed, so a shared request beside a
 loaded holder is refused. A caller in a container can still take an exclusive slot, or a
 shared one on a quiet card.
@@ -224,6 +235,10 @@ own stop path, and `kill` or `break` only on the operator's word, passing
   soundness of each mode, clocks and defaults.
 - `references/recovery.md`: overtime, stale and unknown holds, what to put to the operator,
   and the order of recovery.
-- `references/integration.md`: how a host's own tools plug in; § Probes, the contract of an
-  `inspect` probe and a generic example.
+- `references/integration.md`: how a host's own tools plug in: the wrapper, service units
+  (one job per unit; one run of a series), a runner across a series and its yield at a
+  break, an unattended watcher, a server launcher, the one-lock rule, what chat handover
+  becomes; § Probes, the contract of an `inspect` probe and a generic example.
+- `references/remote.md`: a session on another machine: the ssh stream form, outputs kept
+  on the host and fetched as a tar, tunnels stopped only by their saved PID, the host copy.
 - `assets/config.example.json`: the host config's keys, with their defaults.

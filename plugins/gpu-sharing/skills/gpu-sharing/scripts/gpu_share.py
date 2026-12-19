@@ -23,6 +23,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
 import time
 
 FORMAT = 2  # 2: clean tickets and ended records; an older script refuses it
@@ -65,6 +66,13 @@ APPS_SHOWN_MAX = 64  # apps inspect lists one by one
 PROBES_BUDGET_S = 60  # every probe of one inspect together
 CLEAN_SETTLE_S = 60  # after a hold ends, how long its memory may take to leave
 ENDED_MAX = 32  # ended-ticket records kept for their waiters
+OUT = "out"  # the state dir's folder of run outputs, one folder per tag
+TAG_MAX = 64  # characters in a tag
+FETCH_MIB = 1024  # fetch's default size bound
+FETCH_MIB_MAX = 16384  # the largest --max-mib
+FETCH_ENTRIES_MAX = 10000  # files and folders one fetch packs
+FETCH_DEPTH_MAX = 32  # folders below the tag's own
+FETCH_CHUNK = 1 << 20
 NOT_IDLE = ("the card is not idle with no holds: free the resident app (see inspect); a "
             "clean slot is never granted beside it")
 SIGNALS_BY_NAME = {"TERM": signal.SIGTERM, "KILL": signal.SIGKILL}
@@ -2335,6 +2343,9 @@ def cmd_run(d, cfg, args):
             raise Fail(2, "run needs --id H, or the request options: missing "
                           + ", ".join("--" + k.replace("_", "-") for k in missing))
         check_wait(args.timeout, poll_of(args, cfg))
+    env = None
+    if args.tag is not None:  # made before any hold is taken, so a refusal leaves none
+        env = dict(os.environ, GPU_SHARING_OUT=make_out(d, check_tag(args.tag)))
     with signal_flags():
         if args.id is not None:
             reading = take_reading(cfg)
@@ -2354,8 +2365,8 @@ def cmd_run(d, cfg, args):
                 return on_signal(d, cfg, hid, ours=True)
             return 128 + _SIGNALS[0], [f"signal {_SIGNALS[0]}: nothing started"], {}
         if args.detach:
-            return detach(d, cfg, hid, acquired, cmd)
-        return supervise(d, cfg, hid, acquired, cmd)
+            return detach(d, cfg, hid, acquired, cmd, env)
+        return supervise(d, cfg, hid, acquired, cmd, env=env)
 
 
 def run_log(d, hid):
@@ -2385,7 +2396,7 @@ def end_hold(d, cfg, hid, acquired, pids):
         return f"ending {hid} failed: {e.msg}"
 
 
-def supervise(d, cfg, hid, acquired, cmd, report=None):
+def supervise(d, cfg, hid, acquired, cmd, report=None, env=None):
     """Run cmd under hold hid: spawn (never under the lock), then attach this process and
     the job, wait, and on any exit release (or detach) and write the EXIT line."""
     rc, notes, child, attached, path = None, [], None, [], None
@@ -2404,7 +2415,8 @@ def supervise(d, cfg, hid, acquired, cmd, report=None):
                 fork_guard()
                 try:
                     child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
-                                             stderr=subprocess.STDOUT, start_new_session=True)
+                                             stderr=subprocess.STDOUT, start_new_session=True,
+                                             env=env)
                 except (OSError, ValueError) as e:
                     rc = 127
                     notes.append(f"the command could not start: {e}")
@@ -2455,8 +2467,12 @@ def supervise(d, cfg, hid, acquired, cmd, report=None):
             with open_log(path) as log:
                 log.write(f"EXIT {rc}\n".encode())
     lines = [f"ran under {hid}: EXIT {rc}; log {path}"] + notes
-    return rc, lines, {"hold": hid, "ran": child is not None, "child_exit": rc, "log": path,
-                       "notes": notes}
+    data = {"hold": hid, "ran": child is not None, "child_exit": rc, "log": path,
+            "notes": notes}
+    if env is not None:
+        lines.append(f"outputs in {env['GPU_SHARING_OUT']}")
+        data["out"] = env["GPU_SHARING_OUT"]
+    return rc, lines, data
 
 
 def open_log(path):
@@ -2480,7 +2496,7 @@ def send_report(fd, data):
         os.close(fd)
 
 
-def detach(d, cfg, hid, acquired, cmd):
+def detach(d, cfg, hid, acquired, cmd, env=None):
     """Double-fork a wrapper that outlives the caller's session, then wait (bounded) for its
     report that the job started and is attached. Never forks under the lock."""
     sys.stdout.flush()
@@ -2489,7 +2505,7 @@ def detach(d, cfg, hid, acquired, cmd):
     fork_guard()
     pid = os.fork()
     if pid == 0:
-        detached_wrapper(d, cfg, hid, acquired, cmd, r, w)
+        detached_wrapper(d, cfg, hid, acquired, cmd, r, w, env)
     os.close(w)
     os.waitpid(pid, 0)
     buf = b""
@@ -2514,11 +2530,16 @@ def detach(d, cfg, hid, acquired, cmd):
                    + "; ".join(rep.get("notes") or [])], dict(rep, hold=hid)
     after = ("the hold is released when the job ends" if acquired
              else "the hold stays yours when the job ends")
-    return 0, [f"DETACHED {hid}: wrapper PID {rep['wrapper']}, job PID {rep['job']}, log "
-               f"{rep['log']}; {after} (an EXIT line in the log)"], dict(rep, hold=hid)
+    lines = [f"DETACHED {hid}: wrapper PID {rep['wrapper']}, job PID {rep['job']}, log "
+             f"{rep['log']}; {after} (an EXIT line in the log)"]
+    data = dict(rep, hold=hid)
+    if env is not None:
+        lines.append(f"outputs in {env['GPU_SHARING_OUT']}")
+        data["out"] = env["GPU_SHARING_OUT"]
+    return 0, lines, data
 
 
-def detached_wrapper(d, cfg, hid, acquired, cmd, r, w):
+def detached_wrapper(d, cfg, hid, acquired, cmd, r, w, env=None):
     code = 70
     try:
         os.close(r)
@@ -2529,11 +2550,227 @@ def detached_wrapper(d, cfg, hid, acquired, cmd, r, w):
         for fd in (0, 1, 2):
             os.dup2(null, fd)
         del _SIGNALS[:]
-        code = supervise(d, cfg, hid, acquired, cmd, report=w)[0]
+        code = supervise(d, cfg, hid, acquired, cmd, report=w, env=env)[0]
     except BaseException:
         pass
     finally:
         os._exit(code & 0xFF)
+
+
+# ---------------------------------------------------------------- outputs: run --tag, fetch
+
+def check_tag(tag):
+    """A tag names one folder under out/: ASCII letters, digits, '.', '_' and '-', not
+    starting with '.', at most TAG_MAX characters; never a path."""
+    if not (isinstance(tag, str) and 0 < len(tag) <= TAG_MAX and tag[0] != "."
+            and all(c.isascii() and (c.isalnum() or c in "._-") for c in tag)):
+        raise Fail(2, f"--tag takes 1 to {TAG_MAX} letters, digits, '.', '_' or '-', not "
+                      "starting with '.'")
+    return tag
+
+
+def sub_dir(parent, name, what, create):
+    """A folder opened relative to its parent's descriptor, never through a symlink; it must
+    be this user's and writable by no one else. create makes it (0700) when missing."""
+    if create:
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(name, 0o700, dir_fd=parent)
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     dir_fd=parent)
+    except FileNotFoundError:
+        raise Fail(7, f"{what} does not exist: nothing was written under that tag")
+    except OSError as e:
+        raise Fail(7, f"{what} cannot be opened as a folder ({e.strerror}): a symlink or a "
+                      "file there is refused")
+    bad = owner_only(os.fstat(fd), what)
+    if bad:
+        os.close(fd)
+        raise Fail(7, bad + "; refused")
+    return fd
+
+
+def out_fd(d, tag, create=False):
+    """The descriptor of out/<tag>, opened relative to the state dir's descriptor."""
+    fd = sub_dir(dir_fd(d), OUT, f"the outputs folder {os.path.join(d, OUT)}", create)
+    try:
+        return sub_dir(fd, tag, f"the outputs of tag {tag}", create)
+    finally:
+        os.close(fd)
+
+
+def make_out(d, tag):
+    """run --tag: make out/<tag> (outside the lock, before any hold) and return the path the
+    kernel holds for it, for the job."""
+    fd = out_fd(d, tag, create=True)
+    try:
+        return fd_path(fd, os.path.join(d, OUT, tag))
+    finally:
+        os.close(fd)
+
+
+def walk_out(fd, visit, listed, depth=0, parts=()):
+    """Visit every folder and regular file below fd in name order, through descriptors
+    only: visit(parts, kind, parent fd, name, stat) returns False to stop. A symlink, a FIFO
+    or a device is never opened (kind "other"). listed counts every entry listed so far, of
+    any kind: past FETCH_ENTRIES_MAX, or a folder deeper than FETCH_DEPTH_MAX, is refused,
+    so no listing grows without bound."""
+    names = []
+    with os.scandir(fd) as it:
+        for e in it:
+            names.append(e.name)
+            listed[0] += 1
+            if listed[0] > FETCH_ENTRIES_MAX:
+                raise Fail(7, f"more than {FETCH_ENTRIES_MAX} files and folders under the "
+                              "tag; refused: fetch a smaller tag")
+    for name in sorted(names):
+        try:
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue  # gone since it was listed
+        here = parts + (name,)
+        if stat.S_ISDIR(info.st_mode):
+            if depth + 1 > FETCH_DEPTH_MAX:
+                raise Fail(7, f"folders nest deeper than {FETCH_DEPTH_MAX} below the tag; "
+                              "refused")
+            if visit(here, "dir", fd, name, info) is False:
+                return False
+            try:
+                sub = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                              | os.O_CLOEXEC, dir_fd=fd)
+            except OSError:
+                continue  # replaced since it was listed
+            try:
+                if walk_out(sub, visit, listed, depth + 1, here) is False:
+                    return False
+            finally:
+                os.close(sub)
+        elif stat.S_ISREG(info.st_mode):
+            if visit(here, "file", fd, name, info) is False:
+                return False
+        else:
+            visit(here, "other", fd, name, info)
+    return True
+
+
+class Bounded:
+    """A file as tar reads it: exactly `size` bytes, zeros when it shrank while read."""
+
+    def __init__(self, fd, size):
+        self.fd, self.left = fd, size
+
+    def read(self, n=-1):
+        n = self.left if n is None or n < 0 else min(n, self.left)
+        if n <= 0:
+            return b""
+        try:
+            b = os.read(self.fd, min(n, FETCH_CHUNK))
+        except OSError:
+            b = b""
+        if not b:
+            b = bytes(min(n, FETCH_CHUNK))
+        self.left -= len(b)
+        return b
+
+
+def fetch_bounds(fd, tag, cap_mib):
+    """The first pass: refuse a tag above the bounds before a byte of tar is written."""
+    seen = {"entries": 0, "bytes": 0, "skipped": 0}
+
+    def count(parts, kind, parent, name, info):
+        if kind == "other":
+            seen["skipped"] += 1
+            return True
+        seen["entries"] += 1
+        seen["bytes"] += info.st_size if kind == "file" else 0
+        if seen["bytes"] > cap_mib << 20:
+            raise Fail(7, f"tag {tag} holds more than {cap_mib} MiB; refused: pass --max-mib "
+                          f"(at most {FETCH_MIB_MAX}) or fetch a smaller tag")
+        return True
+    walk_out(fd, count, [0])
+    return seen
+
+
+def fetch_tar(fd, tag, out, entries, cap):
+    """The second pass: stream the tar, never more entries or bytes than the first pass
+    allowed, whatever was written in between. Returns (files, changed)."""
+    left = {"entries": entries, "bytes": cap, "changed": 0, "files": 0}
+    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+        top = tarfile.TarInfo(tag)
+        top.type, top.mode, top.mtime = tarfile.DIRTYPE, 0o700, int(os.fstat(fd).st_mtime)
+        tar.addfile(top)
+
+        def pack(parts, kind, parent, name, info):
+            if kind == "other":
+                return True
+            if left["entries"] <= 0:
+                left["changed"] += 1
+                return False
+            ti = tarfile.TarInfo("/".join((tag,) + parts))
+            ti.mode, ti.mtime = info.st_mode & 0o777, int(info.st_mtime)
+            if kind == "dir":
+                ti.type = tarfile.DIRTYPE
+                tar.addfile(ti)
+                left["entries"] -= 1
+                return True
+            try:
+                f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                            dir_fd=parent)
+            except OSError:
+                left["changed"] += 1
+                return True
+            try:
+                now = os.fstat(f)
+                if not stat.S_ISREG(now.st_mode):
+                    left["changed"] += 1
+                    return True
+                size = min(now.st_size, left["bytes"])
+                if size < now.st_size:
+                    left["changed"] += 1
+                ti.size = size
+                tar.addfile(ti, Bounded(f, size))
+            finally:
+                os.close(f)
+            left["bytes"] -= size
+            left["entries"] -= 1
+            left["files"] += 1
+            return True
+        walk_out(fd, pack, [0])
+    out.flush()
+    return left["files"], left["changed"]
+
+
+def cmd_fetch(d, cfg, args):
+    """Write out/<tag> to stdout as a tar whose top entry is the tag's own folder. No lock,
+    no fork: a read of the files runs wrote, bounded in entries, depth and bytes, opened
+    relative to the state dir's descriptor and never through a symlink."""
+    if args.json:
+        raise Fail(2, "fetch writes a tar to stdout: no --json")
+    tag = check_tag(args.tag)
+    cap_mib = FETCH_MIB if args.max_mib is None else args.max_mib
+    bounded("--max-mib", cap_mib, 1, FETCH_MIB_MAX)
+    out = getattr(sys.stdout, "buffer", None)
+    if out is None:
+        raise Fail(2, "fetch needs a binary stdout")
+    fd = out_fd(d, tag)
+    try:
+        seen = fetch_bounds(fd, tag, cap_mib)
+        sys.stdout.flush()
+        try:
+            files, changed = fetch_tar(fd, tag, out, seen["entries"], cap_mib << 20)
+        except BrokenPipeError:
+            with contextlib.suppress(OSError):
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            raise Fail(7, "the reader closed the stream before the tar ended")
+    finally:
+        os.close(fd)
+    note = f"fetched tag {tag}: {files} files"
+    if seen["skipped"]:
+        note += f"; {seen['skipped']} symlinks or special files left out"
+    if changed:
+        note += f"; {changed} changed while read (cut to the bound or left out)"
+    print(note, file=sys.stderr)
+    return 0, [], {}
 
 
 # ---------------------------------------------------------------- the command line
@@ -2608,12 +2845,18 @@ def parser():
     r.add_argument("--poll", type=float)
     r.add_argument("--id", help="a hold you already have: attach, run, detach; never release")
     r.add_argument("--detach", action="store_true")
+    r.add_argument("--tag", help="make the state dir's out/<tag>/ and pass it to the command "
+                   "as GPU_SHARING_OUT")
     r.add_argument("command", nargs=argparse.REMAINDER)
     s = sub.add_parser("status", parents=[common])
     s.add_argument("--id")
     i = sub.add_parser("inspect", parents=[common],
                        help="what is on the card and whether it is idle; read-only")
     i.add_argument("--no-probe", action="store_true", help="run no probe from config.json")
+    f = sub.add_parser("fetch", parents=[common],
+                       help="write out/<tag> to stdout as a tar; its top entry is the tag")
+    f.add_argument("--tag", required=True)
+    f.add_argument("--max-mib", type=int, help=f"size bound, at most {FETCH_MIB_MAX}")
     c = sub.add_parser("config", parents=[common])
     c.add_argument("what", choices=("show",))
     return p
@@ -2638,7 +2881,8 @@ def run(argv):
         fn = {"request": cmd_request, "acquire": cmd_acquire, "wait": cmd_wait,
               "release": cmd_release, "renew": cmd_renew, "status": cmd_status,
               "attach": cmd_attach, "detach": cmd_detach, "extend": cmd_extend,
-              "break": cmd_break, "kill": cmd_kill, "run": cmd_run}[args.cmd]
+              "break": cmd_break, "kill": cmd_kill, "run": cmd_run,
+              "fetch": cmd_fetch}[args.cmd]
         return (*fn(d, cfg, args), js)
     except Fail as e:
         return e.code, [e.msg], dict(e.data, error=e.msg), js

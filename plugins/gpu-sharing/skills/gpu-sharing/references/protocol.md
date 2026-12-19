@@ -13,6 +13,7 @@ One state dir per GPU device, on a local filesystem of the GPU host, made once b
 | `state.json` | `format`, `boot_id`, `instance`, the holds and the tickets; replaced only by a temp file, fsync and rename, under the lock |
 | `config.json` | optional, the operator's: the host's values (`assets/config.example.json`); a regular file, owner-only |
 | `runs/` | made by the first `run`: one log per run, `<hold>.<wrapper PID>.log`, the command's output between a `START` line and an `EXIT <code>` line |
+| `out/` | made by the first `run --tag`: one owner-only folder per tag, the job's outputs (`GPU_SHARING_OUT`), read back by `fetch` and never deleted by the script |
 
 The dir is `0700` and must belong to the user running the script, and neither it nor
 `config.json` may be group- or world-writable: the config names the commands the script
@@ -23,7 +24,11 @@ or the user and be writable by neither group nor others, except a root-owned sti
 such as `/tmp`, in which others cannot rename or replace an entry they do not own. Each
 command opens the dir once and opens `state.json`, `config.json` and `lock` relative to that
 descriptor, never through a symlink; `state.json.tmp` is unlinked if left over (a planted
-symlink included, never followed) and made again exclusively. Every command other than
+symlink included, never followed) and made again exclusively. `out/` and each tag's folder
+are opened the same way, each refused (exit 7) when it is a symlink, not a folder, another
+user's or writable by others; `fetch` walks a tag through descriptors only, packs folders
+and regular files (a symlink, FIFO or device is left out, never opened), and refuses a tag
+above its bounds before writing anything. Every command other than
 `init` and `inspect` refuses (exit 8) when the dir, `lock` or `state.json` is missing, printing the
 resolved absolute path; it never creates them, so two sessions cannot end up on two locks.
 An `init` that fails part-way removes what it made, so it can be run again. A state file that

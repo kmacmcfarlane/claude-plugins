@@ -116,6 +116,8 @@ SITES = [
     site("operator-interaction/skills/decision-page/SKILL.md", "node", CC, 2, kind="var"),
     site("ownership/skills/claim-md/SKILL.md", "python3", CL, 4, kind="var"),
     site("gpu-sharing/skills/gpu-sharing/SKILL.md", "python3", GS, 6, kind="var"),
+    site("gpu-sharing/skills/gpu-sharing/references/integration.md", "python3", GS, 6),
+    site("gpu-sharing/skills/gpu-sharing/references/remote.md", "python3", GS, 1),
 ]
 # Prose that names the quota sense points at budget.md § Running it: (file, pointers).
 POINTERS = {

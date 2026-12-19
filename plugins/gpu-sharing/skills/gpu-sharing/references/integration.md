@@ -1,7 +1,220 @@
 # Integration: plugging a host's own tools in
 
-How a GPU host's own tools work with `gpu_share.py`. The commands are in SKILL.md; the
-model, in `protocol.md`.
+How a GPU host's own tools work with `gpu_share.py`: a job under the wrapper, service
+units, a runner across a series, an unattended watcher, a server launcher, the one-lock
+rule, and `inspect`'s probes. The commands are in SKILL.md; the model, in `protocol.md`; a
+session on another machine, in `remote.md`.
+
+Every recipe here runs **on the GPU host**, in its own PID namespace (not in a container
+there), since `attach` records PIDs as the caller sees them. The script is reached one of
+two ways, both with an absolute path:
+
+- by `<plugin root>`, the absolute path the gpu-sharing SKILL.md's **Plugin root** line
+  gives once the skill is loaded, taken in a guard that refuses anything else (so a root
+  left unfilled, or a relative one, never runs a file of that name from the working
+  directory). The shell recipes define it once as a function:
+
+  ```bash
+  gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
+  ```
+
+- by `<host copy path>`, a copy of the script on the host that service units run directly,
+  installed and refreshed by the operator (`remote.md` § The host copy).
+
+Placeholders are in angle brackets; fill each with a plain value (no spaces where a unit
+line takes it). The host's notes, never this plugin, record which units and launchers a host
+runs and what values they use.
+
+## The wrapper: one job, one hold
+
+`run` acquires, starts the job, attaches itself and the job, and releases on any exit; it
+exits with the job's own code once the job has started:
+
+<!-- recipe: wrapper -->
+```bash
+R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" run --holder <you> --purpose "<what for>" --mode exclusive --vram <MiB> --est-min <minutes> --timeout 300 -- <command> <args>;; *) echo "plugin root not absolute: $R" >&2; false;; esac
+```
+
+Add `--detach` (before `--`) for a job that outlives the tool call, and watch the wrapper PID
+it prints and the `EXIT` line of its log. Add `--tag <tag>` to give the job a folder for its
+outputs in the state dir (`GPU_SHARING_OUT`), which `fetch` returns as a tar.
+
+## Service units
+
+### A unit that is one job
+
+The unit takes its hold before it starts, records its main process, and releases after it
+stops, by its own name (`%n`, systemd's specifier for the unit's name), so no hold id has
+to be carried between the lines. The lines go in the unit's `[Service]` section, with
+`Type=exec` (or `simple`) so `$MAINPID` is the job itself:
+
+<!-- recipe: unit-one-job -->
+```ini
+ExecStartPre=<host copy path> acquire --holder unit:%n --purpose <purpose> --mode <mode> --vram <MiB> --est-min <minutes> --timeout 0
+ExecStartPost=<host copy path> attach --holder unit:%n --pid $MAINPID
+ExecStopPost=-<host copy path> release --holder unit:%n --verify-timeout 30
+```
+
+- **Not granted:** `acquire --timeout 0` exits 3 (another hold is in the way) or 4, the unit
+  does not start, and systemd still runs `ExecStopPost`, where `release --holder` with no
+  entry exits 0. Start the unit again later; a unit that should wait instead takes a
+  `--timeout` below its `TimeoutStartSec=`.
+- **Running:** the hold lives exactly as long as the main process; its children count
+  against the unit's budget by ancestry. A crash or an OOM kill of the whole unit leaves a
+  hold whose PIDs are dead, which the next command reclaims.
+- **Stopped:** `release` ends the hold and watches the memory leave the card for up to
+  30 s, below systemd's default stop timeout. The `-` before the path makes its report-only
+  exit 6 a log line, not a failed stop.
+
+### A unit that is one run of a series
+
+When a series driver (below) owns the hold, a unit that is one of its runs never acquires or
+releases: its job runs under the driver's hold through `run --id`, which attaches the
+wrapper and the job, and detaches both at the end. The driver passes the hold id in the
+unit's environment (for example `systemd-run --user --setenv=GPU_SHARING_HOLD=<hold> …`):
+
+```ini
+ExecStart=<host copy path> run --id ${GPU_SHARING_HOLD} -- <job> <args>
+```
+
+The job's output goes to the run log in the state dir's `runs/`, with its `EXIT` line.
+
+## A runner across a series
+
+A series of runs (a training schedule, a batch of evaluations) holds the card once, from the
+first run to the last, so no one else starts in the gap between two runs. The driver owns
+the hold, attaches its own PID, runs each run under it with `run --id`, and releases in its
+EXIT trap, whatever ends it. While the driver lives the hold cannot be reclaimed between
+runs; if the driver is killed, its PID dies and the next command reclaims the hold. It runs
+on the GPU host: a driver on another machine cannot attach itself.
+
+<!-- recipe: series-driver -->
+```bash
+#!/usr/bin/env bash
+# One hold across a series of runs, owned by this driver, released on any exit.
+gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
+holder="<series name>"; H=
+take() {  # acquire the series' hold and attach this driver to it
+  local out
+  out=$(gpu_share acquire --holder "$holder" --purpose "<series>" --mode exclusive --vram <MiB> --est-min <minutes left in the series> --timeout <seconds>) || { printf '%s\n' "$out" >&2; return 1; }
+  H=$(printf '%s\n' "$out" | sed -n 's/^GRANTED \([^ ]*\) .*/\1/p')
+  [ -n "$H" ] && gpu_share attach --id "$H" --pid $$ >/dev/null
+}
+trap '[ -n "$H" ] && gpu_share release --id "$H" >/dev/null' EXIT
+take || exit 1
+for run in <runs>; do
+  gpu_share run --id "$H" -- <run command> "$run" || echo "run $run: exit $?" >&2
+  gpu_share renew --id "$H" >/dev/null
+  case $? in
+    0) ;;
+    10) gpu_share release --id "$H" >/dev/null; H=; take || exit 1 ;;  # yield at this break
+    12) echo "the series' hold is gone: stopping" >&2; H=; exit 1 ;;
+    *) exit 1 ;;
+  esac
+done
+```
+
+**Yielding at a break.** Between two runs the driver calls `renew`. Exit 10 asks it to yield:
+someone waiting at the head of the queue could run if this hold gave way, so the driver
+releases, and its next `acquire` waits its turn behind them. That exit code arrives with a
+later feature of this plugin (the yield signals); until then `renew` never returns 10, a
+waiting ticket is served when the series ends, and the branch above stays idle. Exit 12
+means the hold is gone (reclaimed or broken): stop starting runs under it.
+
+## An unattended watcher
+
+A watcher that starts GPU jobs by itself (a renderer that picks up queued requests, a
+sampler run on a schedule) takes a **shared** slot per job, never a standing hold, and backs
+off whenever it is not granted at once: an exclusive hold, an exclusive request waiting
+ahead of it, or no room in the budget all make `acquire --timeout 0` exit 3, and the watcher
+sleeps and tries later. It never starts a job without exit 0, and never acts on a chat
+message, an ETA or a quiet card. Each pass is bounded (`<most passes>`); run it from a timer
+rather than as an endless loop.
+
+<!-- recipe: watcher -->
+```bash
+#!/usr/bin/env bash
+# One shared slot per job; back off when not granted; never act on a chat message.
+gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
+holder="<watcher name>"; backoff=<seconds>; passes=<most passes>
+trap 'gpu_share release --holder "$holder" >/dev/null 2>&1' EXIT
+for ((i = 0; i < passes; i++)); do
+  job=$(<next job>) || break
+  [ -n "$job" ] || break
+  gpu_share acquire --holder "$holder" --purpose "<job kind>" --mode shared --vram <MiB> --est-min <minutes> --timeout 0 >/dev/null
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case $rc in
+      3|4) sleep "$backoff"; continue ;;  # not granted now: back off, try later
+      *) echo "watcher: acquire exit $rc; stopping for the operator" >&2; exit "$rc" ;;
+    esac
+  fi
+  <run job> "$job" & pid=$!
+  if ! gpu_share attach --holder "$holder" --pid "$pid" >/dev/null; then
+    kill "$pid"; wait "$pid"; exit 1
+  fi
+  wait "$pid"
+  gpu_share release --holder "$holder" >/dev/null
+done
+```
+
+`<next job>` prints the next job waiting (nothing when none is); `<run job>` runs one. The job
+is attached, so its memory counts against its own budget, and a shared request beside it
+from another session is judged correctly.
+
+## A server launcher
+
+An app server (an LLM server, an image server) holds the card while it is up. Its launcher
+takes the hold first, starts the server, attaches it, and releases when the server stops;
+stopping the server is how the card is given back. A server that reserves most of the card
+when it starts declares that whole reservation as its `--vram`, not what one request uses.
+
+<!-- recipe: launcher -->
+```bash
+#!/usr/bin/env bash
+# A server that holds the GPU while it is up; stopping it releases the hold.
+gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
+holder="<server name>"; pid=
+gpu_share acquire --holder "$holder" --purpose "<server> up" --mode exclusive --vram <MiB of its whole reservation> --est-min <minutes up> --timeout <seconds> >/dev/null || exit $?
+trap 'gpu_share release --holder "$holder" >/dev/null' EXIT
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid"; exit 143' TERM INT HUP
+<server command> & pid=$!
+gpu_share attach --holder "$holder" --pid "$pid" >/dev/null || { kill "$pid"; wait "$pid"; exit 1; }
+wait "$pid"
+```
+
+Stop the server with TERM to the launcher (or `systemctl stop` when the launcher is a
+unit's main process): it stops the server, waits for it, and its EXIT trap releases. Before
+stopping a server someone may be using, ask whether it is idle by its own signal, the probe
+the host declares (§ Probes), which `inspect` runs:
+
+```bash
+R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" inspect;; *) echo "plugin root not absolute: $R" >&2; false;; esac
+```
+
+The idle verdict is information for that decision, never a grant to start GPU work.
+
+## One lock
+
+Every GPU user on the host goes through the one state dir: training, samplers, renders, and
+the servers and routers that keep models loaded, each with a hold for the memory it may
+use. No tool keeps a lock of its own beside it: two locks can each say yes to the same free
+memory. Every caller uses the same `--dir` (or `GPU_SHARING_DIR`, or the default), and
+`status` prints the instance id, so two callers can check they share one protocol. Take
+the GPU hold before any app-level resource (a model server's own queue, a port, a dataset
+lock) and release in the reverse order, so no caller holds one while it waits for the other.
+
+## From chat handover
+
+The messages sessions used to send become commands:
+
+| The message | Now |
+|---|---|
+| "can I have the card?" | `acquire` (or `run`) with a timeout; the queue answers |
+| "how long will you be?" | `status`: each holder's expected end, in host time and minutes |
+| "I'm done, it's yours" | the holder's `release` (or `run`'s exit); the next waiter is granted |
+| "are you still using it?" | `status`: its PIDs alive or dead, its lease, overtime |
+| "please stop" | `recovery.md`: the holder's session first, the operator for a break or a kill |
 
 ## Probes
 
