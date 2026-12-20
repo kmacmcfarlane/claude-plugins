@@ -501,6 +501,28 @@ def check_unpriced(module):
 
 # Each is a literal substitution in a copy of item_spend.py; check_unpriced
 # must fail on every one.
+def check_unpriced_dedupe(module):
+    """One unknown-model response written on three lines (as transcripts write
+    a response's content blocks) counts once, the line with the most output
+    kept, as a priced response does."""
+    with tempfile.TemporaryDirectory() as tmp:
+        world = World(tmp)
+        (world.root / "-proj" / "sess.jsonl").write_text("\n".join([
+            usage("2026-10-01T10:00:00Z", 30000),
+            usage("2026-10-01T11:00:00Z", 10, model="claude-opus-9", message_id="m9",
+                  input_tokens=30000),
+            usage("2026-10-01T11:00:01Z", 20, model="claude-opus-9", message_id="m9",
+                  input_tokens=30000),
+            usage("2026-10-01T11:00:02Z", 30, model="claude-opus-9", message_id="m9",
+                  input_tokens=30000)]) + "\n")
+        args = SimpleNamespace(per_percent=None, no_week=False, week_used=20,
+                               week_resets_at=WeekTests.RESETS)
+        week = module.week_rate(args, ur.PriceTable(TEST_PRICES), world.root,
+                                now=WeekTests.NOW)
+        assert week.get("unpriced") == {"claude-opus-9": 30030}, week
+        assert "unpriced: claude-opus-9 (30.0k tok)" in week["basis"], week
+
+
 UNPRICED_MUTANTS = {
     "an unknown model fails the rate": [
         ("    spend, unknown = week_spend(root, start, end, table)\n",
@@ -510,6 +532,13 @@ UNPRICED_MUTANTS = {
     "the unpriced flag dropped": [
         ('    if not unknown:\n        return ""\n', '    return ""\n')],
 }
+
+# The un-deduplicated sum: every line of an unknown model's response counted.
+UNDEDUPED_MUTANT = [
+    ("                    if ident is None:\n"
+     "                        unknown[model] = unknown.get(model, 0) + total\n",
+     "                    if True:\n"
+     "                        unknown[model] = unknown.get(model, 0) + total\n")]
 
 
 class UnpricedMutantTests(unittest.TestCase):
@@ -521,6 +550,14 @@ class UnpricedMutantTests(unittest.TestCase):
             with self.subTest(mutant=name):
                 with self.assertRaises(AssertionError):
                     check_unpriced(mutant)
+
+    def test_unknown_tokens_are_deduped_per_response(self):
+        check_unpriced_dedupe(item_spend)
+
+    def test_the_undeduped_sum_fails_the_dedupe_check(self):
+        mutant = load_mutant("unknown tokens not deduped", UNDEDUPED_MUTANT)
+        with self.assertRaises(AssertionError):
+            check_unpriced_dedupe(mutant)
 
 
 SHIPPED_PRICES = SCRIPTS / "prices.json"

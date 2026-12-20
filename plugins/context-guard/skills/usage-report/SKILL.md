@@ -146,5 +146,5 @@ names each with its tokens, `unpriced: <model> (<N> tok)`, until it is added to
 entry per mode line, in record order, with `line`, `mode`, `ref`, `phase`, `usd`,
 `share_of_week_percent` and `reading`. The item carries `reading`, `usd` and
 `share_of_week_percent` too; an `unopened` phase keeps the JSON key `unbudgeted`.
-`week.unpriced`, when the rate was measured, maps each Claude model skipped from it to its
-tokens (`{}` when every model is priced).
+`week.unpriced`, whenever the window was read (a rate measured, or no local spend), maps
+each Claude model skipped from it to its tokens (`{}` when every model is priced).

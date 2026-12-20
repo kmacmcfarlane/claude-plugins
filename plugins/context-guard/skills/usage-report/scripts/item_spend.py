@@ -80,8 +80,9 @@ The rules:
   time. No rate is read below 10% used (too coarse), from a stale reading (its
   window already reset), or with no local spend. A Claude model the price
   table does not know is skipped from the rate, never fatal: the rate measures
-  the known models, and the week line names each skipped one with its tokens
-  (`unpriced: <model> (<N> tok)`; JSON `week.unpriced`). `--per-percent` gives
+  the known models, and the week line names each skipped one with its tokens,
+  deduped per response like the priced records (`unpriced: <model> (<N> tok)`;
+  JSON `week.unpriced`). `--per-percent` gives
   the rate outright.
 
 The JSON keeps `phases.plan` and `phases.build` as sums, each with `usd` (the
@@ -736,10 +737,12 @@ def sensor_week(config):
 def week_spend(root, start, end, table):
     """(Claude list-price spend of every record under `root` with start <= time
     < end, {unknown Claude model: tokens}). Non-Claude models are left out; a
-    Claude model the table does not know is counted in the second value."""
+    Claude model the table does not know is counted in the second value,
+    deduped per response the same way as the priced records."""
     best = {}
     keyless = 0.0
     unknown = {}
+    unknown_best = {}
     floor = start.timestamp()
     for path in glob.glob(str(Path(root) / "**" / "*.jsonl"), recursive=True):
         try:
@@ -767,8 +770,14 @@ def week_spend(root, start, end, table):
                 key = table.canonical(model)
                 if key is None:
                     total = sum(tokens.values())
-                    if total and is_claude(model):
+                    if not (total and is_claude(model)):
+                        continue
+                    ident = ur.dedupe_key(message, obj)
+                    if ident is None:
                         unknown[model] = unknown.get(model, 0) + total
+                    elif (ident not in unknown_best
+                          or tokens["output"] > unknown_best[ident][0]):
+                        unknown_best[ident] = (tokens["output"], model, total)
                     continue
                 usd = price_tokens(table.models[key], tokens, write_5m, write_1h)
                 ident = ur.dedupe_key(message, obj)
@@ -776,6 +785,8 @@ def week_spend(root, start, end, table):
                     keyless += usd
                 elif ident not in best or tokens["output"] > best[ident][0]:
                     best[ident] = (tokens["output"], usd)
+    for _, model, total in unknown_best.values():
+        unknown[model] = unknown.get(model, 0) + total
     return keyless + sum(v[1] for v in best.values()), unknown
 
 
