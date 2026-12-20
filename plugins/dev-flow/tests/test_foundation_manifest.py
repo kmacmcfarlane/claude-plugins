@@ -269,16 +269,16 @@ PRESENT = [
      "never filed again", None),
     ("later reopen: reshape pending at the close, filed or not", STATE, "later",
      "At the reopen's close (R4), whether or not R3 filed a row, the Report names every "
-     "revised row R3 did not reshape `revised, reshape pending`", (", whether or not R3 filed a row", "")),
+     "revised row R3 did not reshape whose item is open\n  `revised, reshape pending`",
+     (", whether or not R3 filed a row", "")),
     ("later reopen: removed rows, drop pending", STATE, "later",
      "every row of the table before the reopen whose item is open and that the approved "
      "table no longer holds `removed, drop pending (item <id>)`, never dropped unasked",
      (", never dropped unasked", "")),
     ("R4: names revised and removed rows first", STATE, "reopens",
      "with a store and an impact list naming G3, the Report first "
-     "names each revised row R3 did not reshape `revised, reshape pending` and each removed "
-     "row `removed, drop "
-     "pending (item <id>)`", None),
+     "names each revised row R3 did not reshape whose item is open `revised, reshape "
+     "pending`", None),
     ("store-less: the approved table's new rows", STATE, "reopens",
      "Store-less, R3 never matches: the Report lists the approved table's new rows to file, "
      "names its revised rows `revised, reshape pending`", None),

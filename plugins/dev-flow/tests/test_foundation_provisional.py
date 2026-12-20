@@ -80,9 +80,12 @@ def between(s, start, end):
 
 SCOPES = {
     "prov": ("## Provisional features", "## Landing\n"),
-    "reshape": ("- **Reshape.** A row whose Action", "- **Awaiting a hand edit.**"),
+    "reshape": ("- **Reshape.** A row whose Action", "- **Awaiting a hand edit** —"),
     "replace": ("- **Replace and drop**", "**At a G3 re-run**"),
-    "handedit": ("- **Awaiting a hand edit.**", "- **Replace and drop**"),
+    "handedit": ("- **Awaiting a hand edit** —", "- **Replace and drop**"),
+    "rows": ("## Finding the place", "## Reopens"),
+    "dcloop": ("2. **The loop.**", "3. **The Frame** (row 0)"),
+    "dcclose": ("5. **The foundation close", "6. **"),
     "fplan": ("## Foundation plan variant", "## Foundation landing variant"),
     "phasestep": ("- **A phase step**", "- **A landing step**"),
     "block": ("## The Foundation block", "## Finding the place"),
@@ -256,21 +259,62 @@ PRESENT = [
     ("hand edit: the marker", STATE, "handedit",
      "$WI note <id> -- \"awaiting a hand edit: <slug> F<n> reshape[ after <reopen serial>] "
      "(set desc exit 3)\"", None),
-    ("hand edit: the handoff", STATE, "handedit",
-     "$WI handoff <U | R> --next \"hand-edit item <id>'s description", None),
-    ("hand edit: done by a note", STATE, "handedit",
-     "The reshape awaits a hand edit while its item carries that marker with no later `hand "
-     "edit done: <slug> F<n> reshape[ after <reopen serial>]` Notes line", None),
-    ("hand edit: nothing closes", STATE, "handedit",
-     "Then step 6 (§ The work item, After gate G3 is approved) closes neither the plan item "
-     "nor U, and a reopen's R4 does not close it", None),
-    ("hand edit: the rest after the edit", STATE, "handedit",
-     "a resume runs the rest of the reshape, from `$WI unpark` on, its `set desc` skipped",
-     None),
+    ("hand edit: the handoff wording", STATE, "handedit",
+     "$WI handoff <U | R> --next \"hand-edit item <id>'s description so its first paragraph "
+     "ends with § Features, F<n>, the record kept below it;", None),
+    ("hand edit: the one test, its readers", STATE, "handedit",
+     "the one test every reader applies: step 2 on a resume, step 5, a filing cut short and "
+     "step 6", None),
+    ("hand edit: the test", STATE, "handedit",
+     "An item is **awaiting a hand edit** while it carries an `awaiting a hand edit: <key>` "
+     "Notes line with no later `hand edit done: <key>` line for the same key", None),
+    ("hand edit: skipped while awaiting", STATE, "handedit",
+     "While an item is awaiting, its reshape is skipped: no `set desc`, no second marker, "
+     "and nothing closes", None),
+    ("hand edit: from unpark on", STATE, "handedit",
+     "Once the done line is there, its reshape runs from `$WI unpark` on, and `set desc` "
+     "never runs again for that key", None),
+    ("hand edit: no lead text", STATE, "handedit",
+     "Neither line begins with the reconciliation note's text.", None),
     ("step 6: waits for a hand edit", STATE, "filing",
-     "None of this runs while a reshape awaits a hand edit", None),
-    ("R4: no close while a hand edit waits", STATE, "reopens",
-     "close (none while a reshape R3 ran awaits a hand edit", None),
+     "None of this runs while an item is awaiting a hand edit", None),
+    ("step 5: an awaiting item skipped", STATE, "filing",
+     "unless it is awaiting a hand edit (§ Provisional features, Awaiting a hand edit), "
+     "which is skipped", None),
+    ("cut short: an awaiting item skipped", STATE, "cutshort",
+     "skipping an item awaiting a hand edit", None),
+    ("reshape: the test first", STATE, "reshape",
+     "which every resume applies first", None),
+    ("row 4a: lite waits", STATE, "rows",
+     "| 4a | lite, `G3 passed`, the foundation item not done, and an item awaiting a hand "
+     "edit", None),
+    ("row 14a: full waits", STATE, "rows",
+     "| 14a | full, `G3 passed`, the foundation item not done, and an item awaiting a hand "
+     "edit", None),
+    ("rows: the run ends on U's handoff", STATE, "rows",
+     "awaiting a hand edit: nothing runs, and the run ends on U's handoff, which names the "
+     "item |\n| 15 |", None),
+    ("dev-cycle loop: ends while awaiting", DC, "dcloop",
+     "that table says finished, or awaiting a hand edit (its rows 4a and 14a", None),
+    ("dev-cycle close: none while awaiting", DC, "dcclose",
+     "neither closes while an item is awaiting a hand edit", None),
+    ("step 3: grooming questions kept", STATE, "filing",
+     "an item already in grooming keeps its questions, `$WI groom <feature-id> \"<its "
+     "grooming text>; <the hold>\"`", None),
+    ("step 3: a parked item named with its hold", STATE, "filing",
+     "An item § Provisional features left parked stays parked, and the Report names it with "
+     "its hold.", None),
+    ("R3: a parked item exempt", STATE, "reopens",
+     "(an item left parked is exempt, as in step 3: R4's Report names it with its hold)",
+     None),
+    ("R4: no close while awaiting", STATE, "reopens",
+     "close (none while an item R3 reshaped is awaiting a hand edit", None),
+    ("R4: removed rows still named", STATE, "reopens",
+     "and each removed row `removed, drop pending (item <id>)`", None),
+    ("R4: a done item named", STATE, "reopens",
+     "each whose item is done `reshape not run: item <id> is done`", None),
+    ("later: a done item named", STATE, "later",
+     "one whose item is done `reshape not run: item <id> is done`", None),
     ("step 3: filed or reshaped, groomed", STATE, "filing",
      "3. Put each row's item that a hold blocks, filed or reshaped, to `$WI groom", None),
     ("R3: groomed, filed or reshaped", STATE, "reopens",
@@ -295,16 +339,16 @@ PRESENT = [
      "a `removed, drop pending` row stays the operator's call", None),
     ("R3: only the reopen's own reshape rows", STATE, "reopens",
      "or a row the reopen's own serial writes as `reshape <its item>` whose open item holds "
-     "neither this re-run's reshape note nor a hand-edit marker with no `hand edit done` line "
-     "after it", None),
+     "no reshape note for this re-run and is not awaiting a hand edit", None),
     ("R4: only the rows R3 did not reshape", STATE, "reopens",
-     "names each revised row R3 did not reshape `revised, reshape pending`", None),
+     "names each revised row R3 did not reshape whose item is open `revised, reshape "
+     "pending`", None),
     ("later: a reshape row reshaped by R3", STATE, "later",
      "one the reopen's serial writes with Action `reshape <its item>` is reshaped by R3",
      None),
     ("later: pending only the rest", STATE, "later",
-     "the Report names every revised row R3 did not reshape `revised, reshape pending`",
-     None),
+     "the Report names every revised row R3 did not reshape whose item is open `revised, "
+     "reshape pending`", None),
     # state: the one rule and the filing
     ("found: a reshape row named by id", STATE, "found",
      "A row whose Action is `reshape <id>` has that item, `<id>`, named by its id, whatever "
@@ -413,6 +457,11 @@ ABSENT = [
     ("replace and drop never two writes", STATE, "replace", "$WI note <id>"),
     ("the marker never a reconciliation note", STATE, "handedit",
      "$WI note <id> -- \"foundation <slug> gate G3: awaiting"),
+    ("no second waiting definition", STATE, "handedit",
+     "The reshape awaits a hand edit while"),
+    ("no set desc re-run after the edit", STATE, "handedit", "set desc` runs again"),
+    ("no grooming text lost", STATE, "filing",
+     "an item already in grooming is groomed again with the hold alone"),
     ("no unpark of any parked item", STATE, "reshape",
      "`$WI unpark` only while the item is parked;"),
     ("no R3 on every reshape row", STATE, "reopens",

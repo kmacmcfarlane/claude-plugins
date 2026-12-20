@@ -218,7 +218,8 @@ the plan agent revises, by a new serial.
      its cycle holds.
   2. **The loop.** The loop starts wherever the `foundation` skill's `references/state.md`
      § Finding the place puts it, never at the Frame unconditionally, and goes on until
-     that table says finished. At each step it reads the table (first match wins); a
+     that table says finished, or awaiting a hand edit (its rows 4a and 14a: nothing
+     runs, and the run ends on U's handoff, which names the item). At each step it reads the table (first match wins); a
      reopen's record reads that file's § Reopens instead, rows R1–R4, and ends at
      R4. Then:
      - **The pair.** Keep the record's last pair when its ref is `<U>:<the step § Finding
@@ -324,7 +325,9 @@ the plan agent revises, by a new serial.
      landing the architecture item; the deferred docs landing closes none. In lite and in a
      reopen's record a landing's close writes its Landed line and nothing else: no `$WI
      done` (the step claimed its item when it opened its pair, rule 2). The plan item closes after the filing, then U after the plan item; in lite U
-     closes after the filing. Under `Driver: session` each close then writes `$WI handoff
+     closes after the filing; neither closes while an item is awaiting a hand edit (that
+     skill's `references/state.md` § Provisional features, Awaiting a hand edit), and the
+     run ends on U's handoff. Under `Driver: session` each close then writes `$WI handoff
      <next phase item> --next "phase <kind>: the session drives it"`. In a reopen's record
      every step claims, raises on and closes the reopen item, never the original phase
      item, and only its R4 closes it. On a foundation record the landing tail closes this
