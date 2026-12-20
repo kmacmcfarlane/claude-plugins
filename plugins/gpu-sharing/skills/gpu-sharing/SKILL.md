@@ -142,7 +142,8 @@ tickets` when tickets of a higher priority wait ahead of yours (`status` prints 
 under each such ticket).
 
 Priority is strict: a lower-priority ticket never runs while a higher-priority one waits,
-even when it would fit. Only your `--max-wait` bounds such a wait.
+even when it would fit. Nothing ages it upward: your `--timeout` (each call) and `--max-wait`
+(overall) bound such a wait.
 
 ## Waiting long
 

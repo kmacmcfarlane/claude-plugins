@@ -114,9 +114,9 @@ Tickets in order of priority (higher first), then arrival. Walk from the head an
 the first ticket that cannot be granted: nothing passes the head, so nothing starves within
 a priority. Across priorities, a wait is the operator's design, not a bound. A lower-priority
 ticket never runs while a higher-priority one waits, even when it would fit, and nothing ages
-it upward: only its own `--max-wait` ends its wait. A ticket's `behind N higher-priority
-tickets` line (in `status` and a timed-out wait) counts the tickets ahead of it with a
-strictly higher priority.
+it upward: nothing but its own waiter (its `--timeout`, `--max-wait` or TTL) or a release
+ends its wait. A ticket's `behind N higher-priority tickets` line (in `status` and a
+timed-out wait) counts the tickets ahead of it with a strictly higher priority.
 
 - an *exclusive* ticket needs no hold at all, and a *clean* one (`--clean`) also a card that
   passes `inspect`'s idle test (§ Clean slots);
