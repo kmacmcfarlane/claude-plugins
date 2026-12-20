@@ -1655,7 +1655,8 @@ def fits_without(st, reading, cfg, t, B):
 def blockers(st, reading, cfg):
     """(head, B): the head (the first ticket in queue order whose dependencies are met) and
     the holds that block it, each asked to yield at renew. B is the holds whose leaving would
-    let the head run: every hold for an exclusive head; the exclusive hold before a shared
+    let the head run: every hold for an exclusive head, none while a higher-priority hold
+    still gates it; the exclusive hold before a shared
     one; the higher-priority holds the gate reads for a gated one; every hold for one that
     does not fit; none for one that fits and fails only the measured guard. B counts only
     when the head would then fit (fits_without); otherwise it is empty, as it is when the
@@ -1670,7 +1671,9 @@ def blockers(st, reading, cfg):
         return head, []  # it can run now: the next grant pass grants it
     higher = [h for h in gating_holds(holds) if h.get("priority", 0) > head["priority"]]
     if head["mode"] == "exclusive":
-        B = list(holds)
+        # still gated by a higher-priority hold: lower holds yielding would leave the card
+        # idle, so no one is asked, as for a gated shared head (the librarian's decision)
+        B = [] if higher else list(holds)  # check: exclusive-gated
     elif any(h["mode"] == "exclusive" for h in holds):
         B = [h for h in holds if h["mode"] == "exclusive"]
     elif higher:

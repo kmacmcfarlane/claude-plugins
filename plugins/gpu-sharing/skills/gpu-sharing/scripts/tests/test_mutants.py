@@ -224,6 +224,9 @@ mutant("a dependency-blocked ticket is the head",
        ('head = next((t for t in queue_order(st["tickets"]) if deps_met(st, t)), None)  '
         '# check: head-eligible',
         'head = next(iter(queue_order(st["tickets"])), None)  # check: head-eligible'))
+mutant("a gated exclusive head asks the lower holds", PE + "Yield.test_gated_exclusive_head_asks_no_one",
+       PY, ("B = [] if higher else list(holds)  # check: exclusive-gated",
+            "B = list(holds)  # check: exclusive-gated"))
 mutant("no cost note on a shared grant", PE + "CostNote.test_shared_grant_prints_cost_note", PY,
        ("lines.append(f\"beside {o['holder']}: {o['cost_note']}\")  # check: cost-note",
         "pass  # check: cost-note"))

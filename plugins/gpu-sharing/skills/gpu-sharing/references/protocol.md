@@ -249,7 +249,9 @@ pass grants it), or the reading failed, nobody is asked.
 
 **The head's blockers B:**
 
-- an exclusive head: every hold;
+- an exclusive head: every hold, but none while a hold the gate reads still runs at a
+  higher priority than the head (the lower holds yielding would only leave the card idle
+  until that hold ends);
 - a shared head behind an exclusive hold: that hold;
 - a shared head the gate holds back: the holds the gate reads that run at a higher priority
   than the head;

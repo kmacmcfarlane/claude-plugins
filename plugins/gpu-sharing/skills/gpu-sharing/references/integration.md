@@ -73,14 +73,25 @@ ExecStopPost=-<host copy path> release --holder unit:%n --verify-timeout 30
   reclaims it.
 - **Its outcome:** the plain `release` above records `released`, so a ticket filed
   `--after-ok` the unit's hold always ends with exit 13 (SKILL.md § Dependencies). A unit
-  whose dependents need its success releases with the job's own result instead: systemd
-  passes `ExecStopPost=` the main process's end in `$EXIT_CODE` and `$EXIT_STATUS`
+  whose dependents need its success releases with the job's own result instead. systemd
+  passes `ExecStopPost=` the unit's result in `$SERVICE_RESULT` and the main process's end in
+  `$EXIT_CODE` and `$EXIT_STATUS`
   (https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html), and `$$` hands
-  a literal `$` to the shell, so the job exiting 0 records `ok` and any other end `failed`:
+  a literal `$` to the shell. The line below records `ok` only when the unit's result is
+  `success` and the job exited 0. Any other end records `failed`, including a unit systemd
+  failed (a start `timeout`, a `watchdog`) whose job still exited 0:
 
   ```ini
-  ExecStopPost=-/bin/sh -c 'o=failed; [ "$$EXIT_CODE" = exited ] && [ "$$EXIT_STATUS" = 0 ] && o=ok; exec <host copy path> release --holder unit:%n --outcome "$$o" --verify-timeout 30'
+  ExecStopPost=-/bin/sh -c 'o=failed; [ "$$SERVICE_RESULT" = success ] && [ "$$EXIT_CODE" = exited ] && [ "$$EXIT_STATUS" = 0 ] && o=ok; exec <host copy path> release --holder "$$1" --outcome "$$o" --verify-timeout 30' sh unit:%n
   ```
+
+  The holder name goes in as the shell's `$1`, never inside its code. systemd fills in `%n`
+  when it loads the unit (https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html
+  § Specifiers), and only after that does it unquote the line and apply its C-style escapes
+  (https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html § Quoting). A
+  unit name may contain `\` (an escaped instance name), so inside the quoted body a `\x27`
+  would become a quote that changes the shell code. As its own word, `unit:%n` is unescaped
+  the same way as in the `acquire` and `attach` lines, so all three name the same holder.
 
 ### A unit that is one run of a series
 

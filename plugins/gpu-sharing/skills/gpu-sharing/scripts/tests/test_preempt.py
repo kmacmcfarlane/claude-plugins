@@ -149,6 +149,18 @@ class Yield(Setup):
         self.assertEqual(self.blockers()[1], ["a"])
         self.assertEqual(self.renew("a"), 0)
 
+    def test_gated_exclusive_head_asks_no_one(self):
+        """An exclusive priority-5 head beside a priority-9 hold and a priority-5 hold: the
+        priority-9 hold gates it, so the priority-5 hold yielding would leave the card idle
+        while it runs: no codes."""
+        self.assertEqual(self.req("p5", "shared", 1000, 30, "--priority", 5)[0], 0)
+        self.assertEqual(self.req("p9", "shared", 1000, 30, "--priority", 9)[0], 0)
+        self.assertEqual(self.req("x", "exclusive", 1000, 30, "--priority", 5)[0], 3)
+        self.assertEqual(self.blockers()[1], [])
+        self.assertEqual(self.renew("p5"), 0)
+        self.assertEqual(self.renew("p9"), 0)
+        self.assertEqual(self.j("status")[1]["yield"], {})
+
     def test_whatif_uses_charges(self):
         """A priority-0 8000 head gated by a priority-5 hold (4000), beside a priority-0
         hold a over its budget (4000, using 16000; not in B): with the priority-5 hold gone

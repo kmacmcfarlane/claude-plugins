@@ -304,11 +304,11 @@ own stop path, and `kill` or `break` only on the operator's word, passing
 - `references/protocol.md`: the model, the lock and atomic writes, the sweep and what
   reclaim needs as proof, recorded processes across PID namespaces, `run`, `kill` and
   `break`, the grant pass and why it cannot deadlock, yield and preemption, dependencies
-  and outcomes, the
-  state's format and older scripts, readings and the memory
-  no hold accounts for, clean slots, release verification, `inspect` and its verdicts, the
+  and outcomes, the state's format and older scripts, readings and the memory no hold
+  accounts for, clean slots, release verification, `inspect` and its verdicts, the
   soundness of each mode, clocks and defaults.
-- `references/recovery.md`: overtime, stale and unknown holds, what to put to the operator,
+- `references/recovery.md`: overtime, stale and unknown holds, preemption ignored, what to
+  put to the operator,
   and the order of recovery.
 - `references/integration.md`: how a host's own tools plug in: the wrapper, service units
   (one job per unit; one run of a series), a runner across a series and its yield at a
