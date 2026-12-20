@@ -259,6 +259,17 @@ Next:
 - /dev-flow:dev-cycle <the walking skeleton's item>
 ```
 
+**Awaiting a hand edit.** A run whose filing stopped at a reshape awaiting a hand edit
+(`references/state.md` § Provisional features, Awaiting a hand edit) reports the same
+shape under the heading `## foundation awaiting a hand edit`, its Provisional line naming
+each `reshape needs a hand edit (item <id>)`, and its Next naming the hand edit, not a
+build:
+
+```
+Next:
+- hand-edit <each item awaiting>, as U's handoff says, then /dev-flow:foundation <slug>
+```
+
 A run that stops at a gate (decide later, an unattended run at gate G0) reports the same
 shape with the gates not passed marked `open`, and its handoff names the next phase. An
 adopted run reports its G0 line, names the adopted tool, files nothing, and its Next names

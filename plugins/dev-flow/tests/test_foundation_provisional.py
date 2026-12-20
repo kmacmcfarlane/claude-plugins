@@ -269,7 +269,20 @@ PRESENT = [
      "write that first paragraph, the record kept below it", None),
     ("hand edit: the handoff written from the test", STATE, "handedit",
      "**The handoff.** `wi handoff --next` replaces the line, so it is written in one place, "
-     "from the test: rows 4a and 14a write it on U, and R4 on R", None),
+     "from the test, by whichever reader meets an item awaiting: rows 4a and 14a under the "
+     "`dev-cycle` skill's loop and step 6 on a standalone run write it on U, and R4 on R",
+     None),
+    ("hand edit: each entry's done line", STATE, "handedit",
+     "§ Features, F<n>', then note 'hand edit done: <slug> F<n> reshape[ after <reopen "
+     "serial>]'; joined by ' | '>", None),
+    ("step 6: writes U's handoff, points to it", STATE, "filing",
+     "instead this step writes U's handoff (§ Provisional features, Awaiting a hand edit, The "
+     "handoff), the Report takes its waiting form", None),
+    ("Report: the waiting heading", F_SKILL, "freport",
+     "reports the same shape under the heading `## foundation awaiting a hand edit`", None),
+    ("Report: Next names the hand edit", F_SKILL, "freport",
+     "- hand-edit <each item awaiting>, as U's handoff says, then /dev-flow:foundation <slug>",
+     None),
     ("hand edit: an exit 3 writes only the marker", STATE, "handedit",
      "An exit 3 writes the first on the item, and nothing else", None),
     ("hand edit: the one test, its readers", STATE, "handedit",
@@ -340,7 +353,8 @@ PRESENT = [
     ("step 3: filed or reshaped, groomed", STATE, "filing",
      "3. Put each row's item that a hold blocks, filed or reshaped, to `$WI groom", None),
     ("R3: groomed, filed or reshaped", STATE, "reopens",
-     "or a row's item it filed or reshaped that a hold blocks and that is not yet groomed",
+     "or a row's item it filed or reshaped that a hold blocks and whose grooming text does "
+     "not yet hold the hold",
      None),
     ("later: a reshaped row groomed", STATE, "later",
      "and groomed by step 3 when a hold blocks it. At", None),
@@ -486,6 +500,9 @@ ABSENT = [
      "an item already in grooming is groomed again with the hold alone"),
     ("no hold appended on every resume", STATE, "filing",
      "each resume appends the hold again"),
+    ("no handoff entry without its done line", STATE, "handedit",
+     "then note 'hand edit done: <its key>' on it"),
+    ("no second handoff template in step 6", STATE, "filing", "$WI handoff <U> --next \"awaiting"),
     ("no handoff at the exit 3", STATE, "handedit",
      "An exit 3 writes the first on the item, and a handoff"),
     ("no done-only closed rows", STATE, "reopens", "each whose item is done `reshape not run"),

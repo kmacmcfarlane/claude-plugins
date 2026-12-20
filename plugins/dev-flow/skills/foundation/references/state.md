@@ -315,7 +315,7 @@ item. Inside it these rows are read in order, first match wins, and rows 0–16 
 |---|---|---|
 | R1 | the reopened phase's gate (G1 for Reopen requirements, G2 for Reopen architecture), or a later gate its impact list names, with no Gates passed line ending `after <its serial>`, taken in gate order, and only gates before the held gate (`references/gates.md` § 3, (d)) | that gate's re-run: pair `<R>:<phase>`; with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's reopen words (the `answer N:` on the item U's `gate:` rider names; store-less, the `answer:` line in U's scratchpad record) and its impact list, which never names the held gate or any later gate; then the review on the delta, the gate decision on R, and on its approval the line `G<n> passed <date> (<ref>) after <its serial>` |
 | R2 | it touched landed docs: an artifact it revised belongs to a doc set with a `landed` line (the Landing map, § Landing), and the series holds no `reopen <what> landed` line | land them: the landing step `docs`, pair `<R>:docs`, worktree `<R>-docs`, its Files in scope the touched doc sets (§ Landing); its close writes the `reopen <what> landed <YYYY-MM-DD> (<merge sha>)` line and nothing else |
-| R3 | with a store, the reopen has no held gate (raised after G3), its impact list names G3, and the approved table (§ The work item, The approved table) holds a row with a new `F<n>` and no item (§ The work item, How a row's item is found), or a row's item it filed or reshaped that a hold blocks and that is not yet groomed (an item left parked is exempt, as in step 3: R4's Report names it with its hold), or a row the reopen's own serial writes as `reshape <its item>` whose open item holds no reshape note for this re-run and is not awaiting a hand edit (§ Provisional features, At a G3 re-run, Awaiting a hand edit) | the G3 re-run's filing (§ The work item, After a later reopen) |
+| R3 | with a store, the reopen has no held gate (raised after G3), its impact list names G3, and the approved table (§ The work item, The approved table) holds a row with a new `F<n>` and no item (§ The work item, How a row's item is found), or a row's item it filed or reshaped that a hold blocks and whose grooming text does not yet hold the hold (an item left parked is exempt, as in step 3: R4's Report names it with its hold), or a row the reopen's own serial writes as `reshape <its item>` whose open item holds no reshape note for this re-run and is not awaiting a hand edit (§ Provisional features, At a G3 re-run, Awaiting a hand edit) | the G3 re-run's filing (§ The work item, After a later reopen) |
 | R4 | otherwise | close (none while an item R3 reshaped is awaiting a hand edit: R's handoff is rewritten from the test to name every item still awaiting, the Report names them, and the record ends with R open, § Provisional features, Awaiting a hand edit): with a store and an impact list naming G3, the Report first names each revised row R3 did not reshape whose item is open `revised, reshape pending`, each whose item is closed (done or dropped) `reshape not run: item <id> is <status>`, each item left parked with its hold, and each removed row `removed, drop pending (item <id>)` (§ The work item, After a later reopen); then a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a store, `$WI done <R>` and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
 
 R2 runs once, after every re-run gate: R1 matches first while any is left. A doc set the
@@ -518,8 +518,9 @@ items carry the run:
      while the Landed list still holds a `landing deferred` line, `$WI handoff <id> --next
      "land the deferred docs: dispatch <slug> to dev-cycle in <future repo> once the series
      has moved"`; then `$WI done <id> --note <series path>`. None of this runs while an
-     item is awaiting a hand edit (§ Provisional features, Awaiting a hand edit): U's
-     handoff names the item, and this step runs after the edit.
+     item is awaiting a hand edit: instead this step writes U's handoff (§ Provisional
+     features, Awaiting a hand edit, The handoff), the Report takes its waiting form
+     (SKILL.md § Step 6), and this step runs after the edit.
 - **After an adopt** at gate G0: write the `G0 passed … — adopt <what>` line first
   (§ The Foundation block), close the discovery item at it, drop each open phase item
   (`$WI done <phase item> --drop --note "adopted <what> at gate G0 (<repo>#<N>)"`), then
@@ -685,11 +686,13 @@ runs on it; an item done or dropped is named the same way, `… not run: item <i
   ```
 
   **The handoff.** `wi handoff --next` replaces the line, so it is written in one place,
-  from the test: rows 4a and 14a write it on U, and R4 on R (which stays open), naming every
-  item still awaiting, each with the exact first paragraph its row gives:
+  from the test, by whichever reader meets an item awaiting: rows 4a and 14a under the
+  `dev-cycle` skill's loop and step 6 on a standalone run write it on U, and R4 on R (which
+  stays open). It names every item still awaiting, each with the exact first paragraph its
+  row gives and its exact done line:
 
   ```bash
-  $WI handoff <U | R> --next "awaiting a hand edit: <for each item still awaiting: <id> (F<n>), first paragraph '<Acceptance, with its ids>. test plan: <series path> § Features, F<n>'; joined by ' | '>. For each, write that first paragraph, the record kept below it, then note 'hand edit done: <its key>' on it; then resume <slug>: the rest of each reshape runs, then the close"
+  $WI handoff <U | R> --next "awaiting a hand edit: <for each item still awaiting: <id> (F<n>), first paragraph '<Acceptance, with its ids>. test plan: <series path> § Features, F<n>', then note 'hand edit done: <slug> F<n> reshape[ after <reopen serial>]'; joined by ' | '>. For each, write that first paragraph, the record kept below it, then that note on it; then resume <slug>: the rest of each reshape runs, then the close"
   ```
 
   Whoever makes the edit writes the second, `$WI note <id> -- "hand edit done: <key>"`.

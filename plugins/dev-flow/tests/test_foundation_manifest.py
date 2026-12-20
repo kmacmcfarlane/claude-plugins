@@ -254,7 +254,8 @@ PRESENT = [
      "the approved table (§ The work item, The approved table) holds a row with a new "
      "`F<n>` and no item (§ The work item, How a row's item is found)", None),
     ("R3: until its new rows are groomed", STATE, "reopens",
-     "or a row's item it filed or reshaped that a hold blocks and that is not yet groomed",
+     "or a row's item it filed or reshaped that a hold blocks and whose grooming text does "
+     "not yet hold the hold",
      None),
     ("later reopen: points at the approved table", STATE, "later",
      "from the approved table its G3 re-run gives (§ The work item, The approved table)",
