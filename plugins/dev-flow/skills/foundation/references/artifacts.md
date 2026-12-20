@@ -25,6 +25,7 @@ contracts"), never a silent omission.
 | Data contracts | conditional: the system publishes data or an API others read | 2 | contract, producer, consumers, versioning and compatibility rule |
 | Threat and privacy model | conditional: a trust boundary, credentials, personal or account data | 2 | the four threat-modelling questions as headings (what are we working on, what can go wrong, what are we going to do about it, did we do a good job); a pass over LINDDUN's seven privacy categories |
 | Features | core | 3 | `F<n>`: requirements served, acceptance, test plan, deps, horizon, and the filing columns (action, title, name, type, priority); a walking skeleton first |
+| Provisional reconciliation | core when the block lists provisional features | 3 | one row per provisional item: its outcome (reshape, replace or drop), the `F<n>` rows it goes into, why |
 | Roadmap | conditional: more than one horizon | 3 | Now / Next / Later, no dates |
 | Test strategy | folded into Features | 3 | one paragraph of levels, then a test plan per feature |
 | Factored out | core when non-empty | any | aspect, where it went (an item), the seam kept for it |
@@ -149,17 +150,29 @@ Phase 3, in the plan serial (`NN_plan.md`), under its `Implementation Approach`:
 | Id | Feature | Serves | Acceptance | Test plan | Deps | Horizon | Action | Title | Name | Type | Priority |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | F1 | walking skeleton: <thinnest end-to-end slice> | R1, Q1 | … | … | — | now | add | <item title> | <short name> | feature | 1 |
+## Provisional reconciliation   (or one line: no provisional features)
+| Item | Outcome | Into | Why |
+|---|---|---|---|
+| 5e6f | reshape | F2 | its want is R3 |
 ## Factored out
 | Aspect | Went to | Seam kept |
 |---|---|---|
 ```
+
+The Provisional reconciliation table gives each item in the block's Provisional list one
+**Outcome**, `reshape`, `replace` or `drop`; **Into** names the `F<n>` row a reshape keeps
+it as, or the rows a replace becomes (`—` for a drop); **Why** is one line
+(`references/state.md` § Provisional features).
 
 The walking skeleton is always the first feature. The docs are not a feature: they land
 after gates G1 and G2 (§ Landing map).
 
 **The filing columns** make the Features table the item set gate G3 reviews and approves:
 each row is one item, filed exactly as written (`references/state.md` § The work item,
-After gate G3 is approved, step 2), and no item is filed outside it. **Action** is `add`.
+After gate G3 is approved, step 2), and no item is filed outside it. **Action** is `add`,
+or `reshape <id>` for a provisional item the row keeps, or at a G3 re-run for a revised
+row's own item, written in the reopen's serial, changed in place and never filed twice
+(`references/state.md` § Provisional features).
 **Title** is the item's title, 1–120 characters; **Name** its short display name, at most
 40; **Type** one of the store's item types (`feature` for most rows); **Priority** 0
 (highest) to 4. **Deps** names each dependency as an earlier row's `F<n>` or an existing

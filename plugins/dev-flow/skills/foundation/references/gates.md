@@ -46,6 +46,8 @@ draft, or recorded as a hold the checklist allows, before the review.
   Without the skill, the claim is proposed in the series, unchecked, and that is disclosed
   (SKILL.md § Composition).
 - Every inferred line is confirmed by the operator, or held.
+- Every provisional item's operator words are quoted with their source (`item <id>`), or
+  held (`references/state.md` § Provisional features).
 - Every held question names what it is needed by.
 - The prompt list was run (`references/prompt-list.md`).
 
@@ -82,7 +84,14 @@ draft, or recorded as a hold the checklist allows, before the review.
 - No row duplicates an open item in the store, checked against the store's open items the
   review brief pastes at this gate (with no store, the check is skipped and says so); at a
   G3 re-run, a revised row's own item (found as `references/state.md` § The work item,
-  How a row's item is found, says) is not a duplicate.
+  How a row's item is found, says) is not a duplicate. A `reshape <id>` row's own item,
+  `<id>`, is never its duplicate, nor is a provisional item the reconciliation replaces
+  with that row.
+- Every provisional item in the block's Provisional list has exactly one outcome in the
+  plan's Provisional reconciliation table (`references/state.md` § Provisional features):
+  a reshape names the one row whose Action is `reshape <its id>`, a replace the `add` rows
+  it becomes, a drop its reason. Every `reshape <id>` row names an open item that is
+  provisional, or at a G3 re-run a revised row's own item.
 
 **The lite size** runs one gate: G3's checklist, plus G1's lines for requirements, quality
 scenarios and inferred lines, and G0's lines when discovery ran.
