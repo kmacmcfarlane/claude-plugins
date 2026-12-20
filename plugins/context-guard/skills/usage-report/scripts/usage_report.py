@@ -1076,8 +1076,8 @@ def build_parser():
     sub.add_parser("summary", parents=[common],
                    help="the totals only (the report's first lines)")
     item = sub.add_parser("item", parents=[common],
-                          help="one work item's spend per phase, by the agent ids on "
-                               "its agent: lines (scripts/item_spend.py)")
+                          help="one work item's share of the weekly quota per phase, by "
+                               "the agent ids on its agent: lines (scripts/item_spend.py)")
     _item_spend().add_arguments(item)
     return parser
 

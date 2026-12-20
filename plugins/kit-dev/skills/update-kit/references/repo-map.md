@@ -83,7 +83,7 @@ claude-plugins/
     │   └── skills/
     │       ├── {checkpoint,usage-report}/
     │       ├── checkpoint/scripts/  (context_forensics.py: where a session's context went, from its transcript)
-    │       └── usage-report/scripts/ (usage_report.py + item_spend.py + prices.json: token-spend accounting, and one item's spend by agent id)
+    │       └── usage-report/scripts/ (usage_report.py + item_spend.py + prices.json: token-spend accounting, and one item's share of the weekly quota by agent id)
     ├── create-repo/           (start a new repo for a thread of work, with a session launched on it)
     │   └── skills/create-repo/ (references/launch-command.md)
     ├── dev-flow/              (plan before you code; deep research fan-outs; the librarian that takes custody of a repo)
