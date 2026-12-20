@@ -161,7 +161,9 @@ means the hold is gone (reclaimed or broken): stop starting runs under it.
 run exited 0, and `--outcome failed` otherwise (a signal included), so a ticket filed
 `--after-ok` the series' hold (SKILL.md § Dependencies) starts only after a clean series and
 ends (exit 13) after a failed one. A yield is a plain release (outcome `released`), which an
-`--after-ok` ticket counts as failed: a series that may yield is named with `--after`.
+`--after-ok` ticket counts as failed. A yield releases the series' hold and takes a new one
+with a new id, so no hold id stands for the whole series once it may yield: a ticket that
+must start after the series waits on the series by other means.
 
 ## An unattended watcher
 
@@ -240,9 +242,9 @@ wait "$pid"; rc=$?; pid=; exit "$rc"
 Stop the server with TERM to the launcher (or `systemctl stop` when the launcher is a
 unit's main process): its EXIT trap stops the server, waits for it, and releases, with
 `--outcome ok` when the launcher exits 0 (the server exited 0) and `--outcome failed`
-otherwise. A server stopped through its launcher by a signal ends `failed`, so a ticket that should start after the server whatever its end
-names it with `--after`, not `--after-ok`. Before
-stopping a server someone may be using, ask whether it is idle by its own signal, the probe
+otherwise. A server stopped through its launcher by a signal ends `failed`, so a ticket
+that should start after the server whatever its end names it with `--after`, not
+`--after-ok`. Before stopping a server someone may be using, ask whether it is idle by its own signal, the probe
 the host declares (§ Probes), which `inspect` runs:
 
 ```bash

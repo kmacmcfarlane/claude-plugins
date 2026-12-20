@@ -23,7 +23,7 @@ of that name.
 
 1. Start GPU work only under a grant you hold: exit 0 from `request`, `wait` or `acquire`, or inside `run`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.
 2. Every wait is bounded: `--timeout` on each call, `--max-wait` overall; past it, ask the operator with the status lines. Never wait on a chat message.
-3. Never request while you hold; release first. One entry, a hold or a ticket, per `--holder`.
+3. Never request while you hold, except one ticket that names every hold you have with `--after` or `--after-ok` (§ Dependencies); never wait on it while you hold. Otherwise one entry, a hold or a ticket, per `--holder`.
 4. Release on every way your work ends: use `run`, or release in the EXIT trap of the shell that runs the work. Attach your job's PID for any job longer than one lease: the job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID), never a shell or launcher that exits before the job does (`run` does it for you); renew a hold with no PIDs within each lease.
 5. Kills and breaks of someone else's hold are the operator's decision; only by `kill` (a recorded PID, checked exactly) and `break`, each with `--operator-approved` after the operator's yes in this conversation; never `pkill`, `pgrep -f` or `killall`; never edit a running script.
 
@@ -117,7 +117,8 @@ operator. Read the queue at any time:
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" status
 ```
 
-`--holder` is the identity that waits and holds: one entry each. Two jobs that wait
+`--holder` is the identity that waits and holds: one entry each (a holder may also file one
+ticket after its own holds, § Dependencies). Two jobs that wait
 independently use two names. `--vram` is the job's budget: what it may use at its peak, an
 LLM server's whole reservation included. A hold counts at the larger of its budget and the
 memory its processes are seen using; lower your budget with `shrink` when you know you need
@@ -190,8 +191,8 @@ A holder with a hold may file one ticket that names every hold it has, to queue 
 before it lets go: `request --holder S … --after <its hold id>`. Its `wait` exits 7 (`release
 <id> first`) while that hold lives: release, then wait.
 
-While any ticket waits on a dependency the state is written in format 3, which an older
-gpu-sharing script refuses (exit 9) until no such ticket waits; `status` names the ticket.
+While any ticket carries a dependency the state is written in format 3, which an older
+gpu-sharing script refuses (exit 9) until no such ticket is left; `status` names the ticket.
 Update every session and the host copy before the first `--after`: a request with
 dependencies warns when an older script has written the state within the last day.
 

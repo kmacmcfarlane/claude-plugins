@@ -107,6 +107,37 @@ class Fail(DepCase):
         self.assertEqual((self.outcome(b), self.outcome(c)), ("cancelled", "cancelled"))
         self.assertEqual(self.wait(c)[0], 13)
 
+    def test_run_exit_codes_record_ok_and_failed(self):
+        """run records its command's end: ok on exit 0, failed on any other exit or a
+        signal. Real processes through driver.py, on a state dir of their own."""
+        tmp = Path(tempfile.mkdtemp(prefix="gs-deps-")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        d = real_dir(tmp)
+
+        def run_cmd(holder, *cmd):
+            p = driver(["run", "--dir", d, "--json", "--holder", holder, "--purpose", "p",
+                        "--mode", "exclusive", "--vram", 1000, "--est-min", 5, "--timeout", 10,
+                        "--", *cmd])
+            out, _ = p.communicate(timeout=60)
+            return json.loads(out)["hold"]
+        ok = run_cmd("r1", "true")
+        bad = run_cmd("r2", "false")
+        sig = run_cmd("r3", "sh", "-c", "kill -TERM $$")
+        outs = json.loads(Path(d, "state.json").read_text())["outcomes"]
+        self.assertEqual([outs[x]["end"] for x in (ok, bad, sig)], ["ok", "failed", "failed"])
+
+    def test_every_dependent_of_one_end_gets_13(self):
+        """One end fails more dependents than ended keeps (ENDED_MAX): each waiter still
+        exits 13 with the reason, from its outcome."""
+        a = self.hold("a")
+        ids = [self.ticket(f"t{i}", "shared", 100, "--after-ok", a, "--ttl", 1800)
+               for i in range(2 * GS.ENDED_MAX)]
+        self.release("--id", a, "--outcome", "failed")
+        for t in ids:
+            code, data = self.wait(t)
+            self.assertEqual(code, 13, (t, data))
+            self.assertEqual(data["ended"], f"dependency {a} ended failed")
+
     def test_dependency_ended_in_a_sweep(self):
         """A dependency reclaimed by the sweep (its lease long past, its memory gone) ends an
         --after-ok ticket at the next command."""
@@ -116,29 +147,6 @@ class Fail(DepCase):
         code, out, err = self.gs("wait", "--ticket", b, "--timeout", 0)
         self.assertEqual(code, 13)
         self.assertIn("ended reclaimed", out + err)
-
-
-class RunOutcome(unittest.TestCase):
-    """run records its command's end: ok on exit 0, failed on any other exit or a signal."""
-
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="gs-deps-")).resolve()
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.d = real_dir(self.tmp)
-
-    def run_cmd(self, holder, *cmd):
-        p = driver(["run", "--dir", self.d, "--json", "--holder", holder, "--purpose", "p",
-                    "--mode", "exclusive", "--vram", 1000, "--est-min", 5, "--timeout", 10,
-                    "--", *cmd])
-        out, _ = p.communicate(timeout=60)
-        return json.loads(out)["hold"]
-
-    def test_run_exit_codes_record_ok_and_failed(self):
-        ok = self.run_cmd("r1", "true")
-        bad = self.run_cmd("r2", "false")
-        sig = self.run_cmd("r3", "sh", "-c", "kill -TERM $$")
-        outs = json.loads(Path(self.d, "state.json").read_text())["outcomes"]
-        self.assertEqual([outs[x]["end"] for x in (ok, bad, sig)], ["ok", "failed", "failed"])
 
 
 class Outcomes(DepCase):
@@ -159,6 +167,14 @@ class Outcomes(DepCase):
         self.release("--holder", "b", "--outcome", "failed")
         self.assertEqual(self.outcome(b), "failed")
         self.assertEqual(self.j("release", "--holder", "a", "--outcome", "maybe")[0], 2)
+        h = self.hold("h", "exclusive")
+        t = self.ticket("t", "exclusive")
+        code, data = self.j("release", "--ticket", t, "--outcome", "ok")
+        self.assertEqual(code, 2)
+        self.assertIn("--outcome applies to a hold", data["error"])
+        self.assertIn("t", self.tickets())  # nothing done
+        self.release("--ticket", h, "--outcome", "ok")  # --ticket names a hold too
+        self.assertEqual(self.outcome(h), "ok")
 
     def test_every_end_records_an_outcome(self):
         """cancel, break, max-wait and the TTL each record theirs."""
@@ -212,6 +228,59 @@ class Outcomes(DepCase):
         self.assertIn(a, outs)
         self.assertNotIn("g-00000000", outs)
         self.assertIn("g-00000001", outs)
+
+
+class Prune(DepCase):
+    """Every write keeps outcomes within their bound, a refused command's swept state
+    included: a sweep adds outcomes and drops tickets, which lowers the bound."""
+
+    def fill(self, bt):
+        st = self.state()
+        st["outcomes"] = {f"g-{i:08x}": {"end": "released", "bt": bt + i * 0.001}
+                          for i in range(GS.OUTCOMES_MAX)}
+        Path(self.dir, "state.json").write_text(json.dumps(st))
+
+    def still_usable(self):
+        self.assertLessEqual(len(self.state()["outcomes"]), GS.OUTCOMES_MAX)
+        self.assertEqual(self.gs("status")[0], 0)
+        self.assertEqual(self.req("z")[0], 0)
+
+    def test_refused_request_after_a_sweep_stays_loadable(self):
+        """The cap full of fresh outcomes; a hold whose lease is long past is reclaimed by the
+        sweep of a request refused for an unknown dependency."""
+        self.hold("a")
+        self.fill(self.host.bt + 2000)
+        self.host.advance(1000)
+        self.assertEqual(self.req("b", "shared", 1000, 30, "--after", "g-ffffffff")[0], 7)
+        self.still_usable()
+
+    def test_reboot_then_refused_renew_stays_loadable(self):
+        """The cap full, then a reboot: renew exits 12 (its hold died with the boot) and the
+        state it leaves still loads."""
+        a = self.hold("a")
+        self.fill(self.host.bt - 10)
+        self.host.boot = "boot-b"
+        self.assertEqual(self.j("renew", "--id", a)[0], 12)
+        self.still_usable()
+
+
+class Compat(DepCase):
+    def test_ticket_without_dependency_fields(self):
+        """A ticket an older script filed has no after or after_ok: waits, status and new
+        requests read it as one with no dependency."""
+        self.hold("a", "exclusive")
+        b = self.ticket("b", "exclusive")
+        st = self.state()
+        for k in ("after", "after_ok"):
+            st["tickets"][0].pop(k)
+        Path(self.dir, "state.json").write_text(json.dumps(st))
+        self.assertEqual(self.wait(b)[0], 3)
+        self.assertEqual(self.gs("status")[0], 0)
+        self.assertEqual(self.acq("c", "exclusive", 100, 0)[0], 3)
+        self.assertEqual(self.req("d", "exclusive", 100, 30, "--after", b)[0], 3)
+        self.release("--holder", "a")
+        self.assertEqual(self.wait(b)[0], 0)
+        self.assertEqual(self.state()["format"], 3)  # d waits on b
 
 
 class Refs(DepCase):
@@ -495,7 +564,7 @@ class Status(DepCase):
         b = self.ticket("b", "shared", 1000, "--after-ok", a)
         code, out, _ = self.gs("status")
         self.assertEqual(code, 0)
-        self.assertIn(f"format 3: raised by ticket {b} (b), which waits on dependencies", out)
+        self.assertIn(f"format 3: raised by ticket {b} (b), which carries dependencies", out)
         self.assertIn(f"after-ok {a} (waiting): waits on its dependencies", out)
         code, data = self.j("status")
         self.assertEqual((data["format"], data["format_raised_by"]), (3, [b]))

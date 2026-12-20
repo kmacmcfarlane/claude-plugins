@@ -27,8 +27,9 @@ RULES = [
     "`acquire`, or inside `run`. Never on an ETA, a chat message, or a quiet `nvidia-smi`.",
     "2. Every wait is bounded: `--timeout` on each call, `--max-wait` overall; past it, ask "
     "the operator with the status lines. Never wait on a chat message.",
-    "3. Never request while you hold; release first. One entry, a hold or a ticket, per "
-    "`--holder`.",
+    "3. Never request while you hold, except one ticket that names every hold you have with "
+    "`--after` or `--after-ok` (§ Dependencies); never wait on it while you hold. Otherwise one "
+    "entry, a hold or a ticket, per `--holder`.",
     "4. Release on every way your work ends: use `run`, or release in the EXIT trap of the "
     "shell that runs the work. Attach your job's PID for any job longer than one lease: the "
     "job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID), never a "

@@ -59,7 +59,7 @@ in all, dropped when it is granted). The state's own fields beside the holds and
 | `seq` | the arrival counter tickets are ordered by within a priority |
 | `freed_bt` | when a hold last ended (§ The grant pass, strict order) |
 | `ended` | the newest 32 tickets ended under their waiters, with why and the exit code their wait gets, for an hour |
-| `outcomes` | `{id: {end, bt}}`: how each entry ended and when (§ Dependencies) |
+| `outcomes` | `{id: {end, bt}}`: how each entry ended and when (§ Dependencies); a ticket ended under its waiter also keeps `why` and `code`, so its wait gets them when `ended` has dropped it |
 | `written_ino`, `written_mtime_ns`, `gen` | the identity of the file this script last wrote, and a write counter (§ Versions) |
 | `foreign_bt` | when a load last found a file this script did not write (§ Versions) |
 
@@ -206,7 +206,8 @@ form, a holder or job name included, exits 2), each a live ticket or hold or an 
 are never reused, no cycle can form.
 
 **Outcomes.** Every end records one, kept while a waiting ticket names the id and otherwise
-for a day, at most 512 not named, the oldest dropped first:
+for a day, at most 512 not named, the oldest dropped first; every write prunes them, a
+refused command's swept state included:
 
 | Outcome | When |
 |---|---|
@@ -524,7 +525,8 @@ pattern. A kernel without pidfd refuses.
 ## Versions
 
 `format` in `state.json` is computed at every write: 3 while any ticket carries `after` or
-`after_ok`, else 2. A script refuses a state of a higher format than its own (exit 9, left
+`after_ok`, else 2. A ticket an older script filed has neither field and counts as having no
+dependency. A script refuses a state of a higher format than its own (exit 9, left
 untouched), and an older script knows no dependencies: it would grant past them. So while a
 dependent ticket waits, every older script on the host (a session's plugin, the host copy) is
 refused, and once none waits it works again, at format 2. The other fields added with
@@ -543,7 +545,7 @@ its own, so a reused inode cannot fake a match: its mtime would also have to car
 recorded nanoseconds. A `request`, `acquire` or `run` with dependencies warns while
 `foreign_bt` is within that day: `an older gpu-sharing script has written this state; it
 will be locked out while this ticket waits: update every session and the host copy first`.
-`status` names the ticket that raises the format (`format 3: raised by ticket <id>`).
+`status` names the ticket that raises the format (`format 3: raised by ticket <id> (<holder>), which carries dependencies`).
 
 ## Clocks
 

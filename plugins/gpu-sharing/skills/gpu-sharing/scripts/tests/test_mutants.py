@@ -177,6 +177,21 @@ mutant("a foreign write not compared", DP + "Foreign.test_format2_write_detected
 mutant("a foreign write forgotten", DP + "Foreign.test_older_write_then_new_write_still_warns", PY,
        ('st["foreign_bt"] = now["bt"]  # check: foreign-sticky',
         'st.pop("foreign_bt", None)  # check: foreign-sticky'))
+# --- D2 fix round 1
+mutant("a refusal's swept state saved unpruned",
+       DP + "Prune.test_refused_request_after_a_sweep_stays_loadable", PY,
+       ("prune_outcomes(st, clock())  # check: prune-on-save", "pass  # check: prune-on-save"))
+mutant("a stored ticket's dependency fields read as present",
+       DP + "Compat.test_ticket_without_dependency_fields", PY,
+       ('named = set(t.get("after", [])) | set(t.get("after_ok", []))  # check: stored-deps',
+        'named = set(t["after"]) | set(t["after_ok"])  # check: stored-deps'))
+mutant("an ended ticket's reason kept only in ended",
+       DP + "Fail.test_every_dependent_of_one_end_gets_13", PY,
+       ('record_outcome(st, t["id"], "cancelled", now, why, code)  # check: ended-in-outcome',
+        'record_outcome(st, t["id"], "cancelled", now)  # check: ended-in-outcome'))
+mutant("--outcome on a ticket ignored", DP + "Outcomes.test_release_outcome_flag", PY,
+       ('        if kind == "ticket" and args.outcome:\n            raise Fail(2,',
+        '        if False:\n            raise Fail(2,'))
 mutant("the write's mtime not chosen", DP + "Foreign.test_inode_reuse_with_same_coarse_mtime_detected",
        PY, ("os.utime(fd, ns=(chosen, chosen))  # check: foreign-mtime",
             "pass  # check: foreign-mtime"))
