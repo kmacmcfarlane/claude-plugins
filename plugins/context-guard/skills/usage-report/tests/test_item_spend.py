@@ -7,7 +7,9 @@ timestamps, message ids and usage blocks (one line per API response, user-text
 turns kept as bare markers, no content). Their expected figures are the plan
 series f65b's evidence table (evidence/item-costs.md, regenerated for serial
 05 by evidence/item_cost.py), priced at the shipped prices.json, which carries
-the same rates as the series' prices_cited.json.
+the same rates as the series' prices_cited.json except one: Sonnet 5.5's cache
+read, corrected to the pricing page's $0.10 per 1M tokens (fetched 2026-12-20),
+which moves caef's figures (its Sonnet 5.5 segments) by 0.02-0.03.
 """
 import importlib.util
 import json
@@ -105,7 +107,9 @@ class ReproductionTests(unittest.TestCase):
         "09f1": ("build", 4.19, [2.55, 3.78, 4.19], 0, 0),
         "6394": ("build", 6.37, [2.63, 4.52, 5.52, 6.37], 3, 0),
         "0426": ("build", 13.47, [5.58, 10.44, 13.47], 4, 1),
-        "caef": ("plan", 29.93, [6.82, 12.39, 13.68, 15.71, 22.10], 1, 2),
+        # the evidence table's 29.93 [6.82, 12.39, 13.68, 15.71, 22.10], at
+        # Sonnet 5.5's corrected cache read
+        "caef": ("plan", 29.90, [6.80, 12.37, 13.66, 15.69, 22.07], 1, 2),
     }
 
     def test_evidence_items_reproduce(self):

@@ -831,16 +831,15 @@ class ShippedPriceTableTests(unittest.TestCase):
                 self.assertGreater(prices[price_class], 0, (model, price_class))
 
 
-# The pricing page's own figures, per 1M tokens, as fetched 2026-10-02 from
+# The pricing page's own figures, per 1M tokens, as fetched 2026-12-20 from
 # https://platform.claude.com/docs/en/about-claude/pricing:
 # (input, output, cache_write_5m, cache_write_1h, cache_read).
 CITED_PRICES = {
     "claude-opus-5-5": (4.0, 20.0, 5.0, 8.0, 0.2),
-    "claude-sonnet-5-5": (2.0, 10.0, 2.5, 4.0, 0.2),
+    "claude-sonnet-5-5": (2.0, 10.0, 2.5, 4.0, 0.1),
     "claude-fable-5-1": (10.0, 50.0, 12.5, 20.0, 0.25),
     "claude-fable-5": (10.0, 50.0, 12.5, 20.0, 1.0),
-    # added from the same page, fetched 2026-12-20; Haiku 5.5 at its tier for
-    # prompts up to 100,000 tokens (the test records' prompts are 13,000)
+    # Haiku 5.5 at its tier for prompts up to 100,000 tokens (the test records' prompts are 13,000)
     "claude-fable-5-2": (8.0, 40.0, 10.0, 16.0, 0.2),
     "claude-haiku-5-5": (0.1, 0.5, 0.125, 0.2, 0.01),
 }
@@ -862,7 +861,7 @@ class ShippedPriceRatesTests(unittest.TestCase):
     def test_table_records_its_source(self):
         self.assertEqual(self.table.data["source"],
                          "https://platform.claude.com/docs/en/about-claude/pricing")
-        self.assertEqual(self.table.retrieved, "2026-10-02")
+        self.assertEqual(self.table.retrieved, "2026-12-20")
 
     def test_cited_models_price_at_the_page_rates(self):
         lines = [assistant_line("msg_%d" % i, model, "2026-10-01T00:00:%02d.000Z" % i,
