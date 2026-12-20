@@ -110,6 +110,10 @@ EXIT = {
     6: ("released, but the memory did not drop (report only: the release stands, nothing "
         "recorded)", "free it at the app level; the operator if it stays"),
     9: ("the state was written by a newer format", "update the plugin"),
+    10: ("renew: a ticket waits behind you and could run if you yielded",
+         "release at your next safe break if your run allows"),
+    11: ("renew: a ticket asks you to yield, and you are preemptible (a higher-priority ticket "
+         "with `--preempt`)", "release at your next safe break"),
     12: ("renew: your hold is gone", "stop starting GPU work under it; it was reclaimed or released"),
     13: ("a dependency ended without success; ticket ended",
          "check the dependency's outcome; file again if wanted"),
@@ -131,6 +135,7 @@ DEFAULTS = {
     "poll_s": 10,
     "max_wait_min": 60,
     "verify_timeout_s": 60,
+    "preempt_grace_min": 15,
     "probes": [],
 }
 
@@ -346,6 +351,7 @@ CONFIG_BOUNDS = {
     "poll_s": (POLL_MIN_S, POLL_MAX_S, False),
     "max_wait_min": (1, WEEK_MIN, True),
     "verify_timeout_s": (0, VERIFY_MAX_S, False),
+    "preempt_grace_min": (1, DAY_S // 60, True),
 }
 
 
@@ -772,6 +778,10 @@ def shape_problem(st):
                 return f"{name}[{i}].mode"
             if "clean" in x and not isinstance(x["clean"], bool):
                 return f"{name}[{i}].clean"
+            for k, t in (("preempt", bool), ("preemptible", bool), ("cost_note", str),
+                         ("preempt_since_bt", NUM)):
+                if k in x and not _is(x[k], t):
+                    return f"{name}[{i}].{k}"
             deps = 0
             for k in ("after", "after_ok"):
                 v = x.get(k, [])
@@ -1439,6 +1449,7 @@ def sweep(st, reading, cfg, now, boot):
             keep.append(t)
     st["tickets"] = keep
     ev += end_failed_deps(st, now)
+    mark_preempt(st, reading, cfg, now)
     return ev
 
 
@@ -1602,7 +1613,7 @@ def grant_pass(st, reading, cfg, now):
             break  # strict head-of-line: nothing passes the head
         st["tickets"].remove(t)
         h = dict(t)
-        for k in ("polled_bt", "max_wait_s", "after", "after_ok"):
+        for k in ("polled_bt", "max_wait_s", "after", "after_ok", "preempt"):
             h.pop(k, None)
         h.update(granted_bt=now["bt"], granted_wall=now["wall"], renewed_bt=now["bt"],
                  renewed_wall=now["wall"], claimed=False, pids=[], stale=False,
@@ -1612,6 +1623,130 @@ def grant_pass(st, reading, cfg, now):
         passed += t["vram_mib"]
         ev.append(("granted", h["id"], h["holder"], h["mode"]))
     return ev
+
+
+# ---------------------------------------------------------------- yield and preemption
+
+def u_whatif_of(reading, holds, cfg, B):
+    """The memory no hold accounts for, as it would be with the holds in B gone (for a yield
+    or the unservable flag only; a grant uses the live U). Sighted: the least U recorded at
+    any of their grants, so an app server's temporary memory beside them is not treated as
+    permanent; blind: U less their budgets, since a blind U counts their use."""
+    U = memory_view(reading, holds, cfg)[0]
+    if reading["sighted"]:
+        u_whatif = min([U] + [h["u_at_grant"] for h in B if h.get("u_at_grant") is not None])  # check: whatif-sighted
+    else:
+        u_whatif = max(0, U - sum(h["vram_mib"] for h in B))
+    return u_whatif
+
+
+def fits_without(st, reading, cfg, t, B):
+    """Whether ticket t fits the accounting with the holds in B gone and every other hold
+    at its charge, the unaccounted memory at u_whatif_of."""
+    holds, sighted = st["holds"], reading["sighted"]
+    use, u_whatif = hold_use(reading, holds, cfg), u_whatif_of(reading, holds, cfg, B)
+    gone = {h["id"] for h in B}
+    others = [h for h in holds if h["id"] not in gone]
+    cap = cap_of(reading, cfg)
+    fits = sum(charge(h, use, sighted) for h in others) + u_whatif + t["vram_mib"] <= cap  # check: whatif-fits
+    return fits
+
+
+def blockers(st, reading, cfg):
+    """(head, B): the head (the first ticket in queue order whose dependencies are met) and
+    the holds that block it, each asked to yield at renew. B is the holds whose leaving would
+    let the head run: every hold for an exclusive head, none while a higher-priority hold
+    still gates it; the exclusive hold before a shared
+    one; the higher-priority holds the gate reads for a gated one; every hold for one that
+    does not fit; none for one that fits and fails only the measured guard. B counts only
+    when the head would then fit (fits_without); otherwise it is empty, as it is when the
+    head can run now or the reading failed."""
+    head = next((t for t in queue_order(st["tickets"]) if deps_met(st, t)), None)  # check: head-eligible
+    if head is None or (reading["measured"] and not reading["ok"]):
+        return head, []
+    holds = st["holds"]
+    U = memory_view(reading, holds, cfg)[0]
+    use = hold_use(reading, holds, cfg)
+    if why_not(head, holds, U, 0, reading, cfg, use) is None:
+        return head, []  # it can run now: the next grant pass grants it
+    higher = [h for h in gating_holds(holds) if h.get("priority", 0) > head["priority"]]
+    if head["mode"] == "exclusive":
+        # still gated by a higher-priority hold: lower holds yielding would leave the card
+        # idle, so no one is asked, as for a gated shared head (the librarian's decision)
+        B = [] if higher else list(holds)  # check: exclusive-gated
+    elif any(h["mode"] == "exclusive" for h in holds):
+        B = [h for h in holds if h["mode"] == "exclusive"]
+    elif higher:
+        B = higher
+    elif (sum(charge(h, use, reading["sighted"]) for h in holds) + U + head["vram_mib"]
+          > cap_of(reading, cfg)):
+        B = list(holds)
+    else:
+        B = []  # it fits the accounting and fails only the measured guard
+    return head, (B if B and fits_without(st, reading, cfg, head, B) else [])
+
+
+def yield_code(h, head):
+    """renew's code for a hold h in the head's B: 0 when h runs at a higher priority than the
+    head (a lower-priority ticket never asks a higher-priority hold to yield); 11 when the
+    head carries --preempt at a strictly higher priority and h is preemptible; else 10."""
+    if h.get("priority", 0) > head["priority"]: return 0  # check: no-yield-up
+    return 11 if (head.get("preempt") and head["priority"] > h.get("priority", 0) and h.get("preemptible")) else 10  # check: preempt-code
+
+
+def asked_to_yield(st, reading, cfg):
+    """(head, {hold id: 10 or 11}): the holds in the head's B that get a code."""
+    head, B = blockers(st, reading, cfg)
+    codes = {h["id"]: yield_code(h, head) for h in B}
+    return head, {k: v for k, v in codes.items() if v}
+
+
+def mark_preempt(st, reading, cfg, now):
+    """Kept by every sweep: preempt_since_bt is set when a hold first gets 11's condition and
+    dropped when it lapses (the ticket granted, gone or no longer the head). A failed reading
+    decides nothing, so it changes nothing."""
+    if reading["measured"] and not reading["ok"]:
+        return
+    _, codes = asked_to_yield(st, reading, cfg)
+    for h in st["holds"]:
+        if codes.get(h["id"]) == 11:
+            h.setdefault("preempt_since_bt", now["bt"])
+        else:
+            h.pop("preempt_since_bt", None)
+
+
+def preempt_ignored(h, now, cfg):
+    """status's flag for a hold asked to yield (11) for longer than preempt_grace_min."""
+    if not _is(h.get("preempt_since_bt"), NUM):
+        return None
+    if now["bt"] - h["preempt_since_bt"] > cfg["preempt_grace_min"] * 60:  # check: preempt-ignored
+        return (f"PREEMPTION IGNORED: asked to yield "
+                f"{round((now['bt'] - h['preempt_since_bt']) / 60)} min ago, past the "
+                f"{cfg['preempt_grace_min']} min grace: the operator decides "
+                "(references/recovery.md)")
+    return None
+
+
+def unservable(st, reading, cfg, head):
+    """The sentence flagging a head that cannot fit even with every hold gone (so no hold is
+    asked to yield for it), else None."""
+    if head is None or (reading["measured"] and not reading["ok"]):
+        return None
+    if fits_without(st, reading, cfg, head, st["holds"]):
+        return None
+    u = u_whatif_of(reading, st["holds"], cfg, st["holds"])
+    return (f"unservable: ticket {head['id']} ({head['holder']}) at the head cannot fit even "
+            f"with every hold gone ({head['vram_mib']} MiB + {u} MiB unaccounted > "
+            f"{cap_of(reading, cfg)} MiB): no hold is asked to yield for it; it waits until "
+            "memory no hold accounts for is freed, or until its --max-wait")
+
+
+def cost_notes(st, h):
+    """The other holds' cost notes, shown on a shared grant made beside them."""
+    if h["mode"] != "shared":
+        return []
+    return [{"id": o["id"], "holder": o["holder"], "cost_note": o["cost_note"]}
+            for o in st["holds"] if o["id"] != h["id"] and o.get("cost_note")]
 
 
 class Ctx:
@@ -1776,8 +1911,9 @@ def reading_line(reading, U):
 
 
 def queue_lines(st, now, mine=None, under=None, behind=None, charges=None, gate=(),
-                deps=None):
-    """Each hold (with the lines under(h) gives, indented), then the queue in order; with
+                deps=None, flags=None, notes=None):
+    """Each hold (with flags[h id] appended to its line, and the lines under(h) gives,
+    indented), then the queue in order, with notes[t id] under a ticket; with
     behind (the whole state), each placed ticket's "behind N" line under it, counting the
     higher-priority holds in gate (the whole state's holds) too, and under a ticket the
     gate holds back the gate's sentence; with charges ({hold id: MiB}), each hold's charge
@@ -1786,12 +1922,14 @@ def queue_lines(st, now, mine=None, under=None, behind=None, charges=None, gate=
     place: it gets no behind or gated line."""
     lines = []
     for h in st["holds"]:
-        lines.append(hold_line(h, now, (charges or {}).get(h["id"])))
+        lines.append("; ".join([hold_line(h, now, (charges or {}).get(h["id"]))]
+                               + (flags or {}).get(h["id"], [])))
         lines += ["  " + ln for ln in (under(h) if under else [])]
     lines = lines or ["no holds"]
     full = deps if deps is not None else behind
     for pos, t in enumerate(queue_order(st["tickets"]), 1):
         lines.append(ticket_line(t, pos, now) + (" (yours)" if t["id"] == mine else ""))
+        lines += ["  " + ln for ln in (notes or {}).get(t["id"], [])]
         if full is not None and (t.get("after") or t.get("after_ok")):
             met = deps_met(full, t)
             lines.append(f"  {dep_text(full, t)}: "
@@ -1861,13 +1999,22 @@ def ticket_from(args, cfg, st, now):
                           "measure is false on this host")
     after, after_ok = dep_args(args)
     st["seq"] += 1
-    return {"id": new_id("g-"), "holder": holder, "purpose": clean(args.purpose),
-            "job": clean(args.job or ""), "mode": args.mode, "vram_mib": args.vram,
-            "priority": args.priority, "est_min": args.est_min,
-            "lease_s": cfg["lease_s"] if args.lease is None else args.lease,
-            "ttl_s": ttl, "max_wait_s": max_wait * 60, "seq": st["seq"],
-            "requested_bt": now["bt"], "requested_wall": now["wall"], "polled_bt": now["bt"],
-            "clean": bool(getattr(args, "clean", False)), "after": after, "after_ok": after_ok}
+    t = {"id": new_id("g-"), "holder": holder, "purpose": clean(args.purpose),
+         "job": clean(args.job or ""), "mode": args.mode, "vram_mib": args.vram,
+         "priority": args.priority, "est_min": args.est_min,
+         "lease_s": cfg["lease_s"] if args.lease is None else args.lease,
+         "ttl_s": ttl, "max_wait_s": max_wait * 60, "seq": st["seq"],
+         "requested_bt": now["bt"], "requested_wall": now["wall"], "polled_bt": now["bt"],
+         "clean": bool(getattr(args, "clean", False)), "after": after, "after_ok": after_ok}
+    # the yield options (protocol.md § Yield), stored only when given
+    if getattr(args, "preempt", False):
+        t["preempt"] = True
+    if getattr(args, "preemptible", False):
+        t["preemptible"] = True
+    note = clean(getattr(args, "cost_note", None) or "")
+    if note:
+        t["cost_note"] = note
+    return t
 
 
 def do_request(d, cfg, args, reading):
@@ -1884,7 +2031,7 @@ def do_request(d, cfg, args, reading):
         granted = find(st["holds"], "id", t["id"])
         if granted is not None:
             granted["claimed"] = True
-            return 0, granted, None
+            return 0, granted, {"beside": cost_notes(st, granted)}
         if ended_why(st, t["id"]):
             return ended_code(st, t["id"]), t, {"ended": ended_why(st, t["id"])}
         foreign = bool(t.get("after") or t.get("after_ok")) and foreign_recent(st, now)
@@ -1899,16 +2046,20 @@ def do_request(d, cfg, args, reading):
         why = why_not(head, st["holds"], U, 0, reading, cfg,
                       hold_use(reading, st["holds"], cfg)) if head else None
         return 3, t, {"warning": warn, "why": why, "foreign": foreign,
+                      "unservable": unservable(st, reading, cfg, head),
                       "lines": queue_lines(st, now, t["id"], deps=st),
                       "head": head_lines(d, st)}
     return transact(d, cfg, reading, body)[0]
 
 
-def granted_out(d, h, reading, prefix="GRANTED"):
+def granted_out(d, h, reading, prefix="GRANTED", beside=()):
+    """The grant's lines; beside, the cost notes of the holds a shared grant runs beside."""
     lines = [f"{prefix} {h['id']} {h['mode']} {h['vram_mib']} MiB for {h['holder']}"]
     if not reading["measured"]:
         lines.append("unmeasured: the host config turns the VRAM check off")
-    return 0, lines, {"hold": h}
+    for o in beside:
+        lines.append(f"beside {o['holder']}: {o['cost_note']}")  # check: cost-note
+    return 0, lines, {"hold": h, "beside": list(beside)}
 
 
 def queued_out(t, extra, cancelled=False, timeout=False):
@@ -1925,6 +2076,8 @@ def queued_out(t, extra, cancelled=False, timeout=False):
     lines += extra["lines"]
     if extra.get("warning"):
         lines.append("warning: " + extra["warning"])
+    if extra.get("unservable"):
+        lines.append("warning: " + extra["unservable"])
     if extra.get("foreign"):
         lines.append("warning: " + FOREIGN_WARN)
     return lines
@@ -1954,7 +2107,7 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
     while True:
         if _SIGNALS:
             return on_signal(d, cfg, tid)
-        reading = take_reading(cfg)
+        reading, beside = take_reading(cfg), []
 
         def body(ctx):
             st, now = ctx.st, ctx.now
@@ -1963,6 +2116,7 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
             if h is not None:
                 fresh = not h["claimed"]
                 h["claimed"] = True
+                beside[:] = cost_notes(st, h)  # shown with the grant
                 return "granted", h, fresh
             t = find(st["tickets"], "id", tid)
             if t is None and ended_why(st, tid):
@@ -2011,7 +2165,7 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
         if kind == "granted":
             if _SIGNALS:
                 return on_signal(d, cfg, tid, ours=extra)
-            return granted_out(d, x, reading)
+            return granted_out(d, x, reading, beside=beside)
         if kind == "max-wait":
             lines = list(extra["head"]) + [
                 f"MAX-WAIT reached; ticket {tid} cancelled: ask the operator, with these lines"]
@@ -2121,10 +2275,10 @@ def cmd_request(d, cfg, args):
         if _SIGNALS:  # the caller never saw this answer: undo it
             return on_signal(d, cfg, x["id"], ours=(code == 0))
     if code == 0:
-        return granted_out(d, x, reading)
+        return granted_out(d, x, reading, beside=extra["beside"])
     if code != 3:
         return ended_out(code, x, extra)
-    data = {"ticket": x, "warning": extra["warning"]}
+    data = {"ticket": x, "warning": extra["warning"], "unservable": extra["unservable"]}
     if extra["foreign"]:
         data["foreign_warning"] = FOREIGN_WARN
     return 3, queued_out(x, extra), data
@@ -2148,7 +2302,7 @@ def _acquire(d, cfg, args):
     if code == 0:
         if _SIGNALS:
             return on_signal(d, cfg, x["id"], ours=True)
-        return granted_out(d, x, reading)
+        return granted_out(d, x, reading, beside=extra["beside"])
     if code != 3:
         return ended_out(code, x, extra)
     code, lines, data = wait_loop(d, cfg, x["id"], args.timeout, poll_of(args, cfg),
@@ -2156,6 +2310,9 @@ def _acquire(d, cfg, args):
     if code == 3 and extra.get("warning"):
         lines.append("warning: " + extra["warning"])
         data = dict(data, warning=extra["warning"])
+    if code == 3 and extra.get("unservable"):
+        lines.append("warning: " + extra["unservable"])
+        data = dict(data, unservable=extra["unservable"])
     if extra.get("foreign"):  # it was queued while an older script could write
         lines.append("warning: " + FOREIGN_WARN)
         data = dict(data, foreign_warning=FOREIGN_WARN)
@@ -2327,7 +2484,21 @@ def cmd_renew(d, cfg, args):
             lines.append(f"warning: hold {hold['id']} is {round(ot[0] / 60)} min past its "
                          f"expected end; the operator may break it from {round(ot[1] / 60)} "
                          "min over: finish, or move the end with `extend`")
-        return 0, lines, data
+        # the yield signal (protocol.md § Yield): computed now, from the live queue
+        head, codes = asked_to_yield(st, ctx.reading, ctx.cfg)
+        code = codes.get(hold["id"], 0)
+        if code:
+            data.update(head=head["id"], head_holder=head["holder"])
+            if code == 11:
+                lines.append(f"yield: ticket {head['id']} ({head['holder']}, priority "
+                             f"{head['priority']}, --preempt) asks you to yield, and your hold "
+                             "is preemptible: release at your next safe break")
+            else:
+                lines.append(f"yield: ticket {head['id']} ({head['holder']}) waits at the head "
+                             "of the queue and could run if you released: release at your "
+                             "next safe break if your run allows")
+        data["yield"] = code
+        return code, lines, data
     out, _ = transact(d, cfg, reading, body)
     return out
 
@@ -2350,16 +2521,36 @@ def cmd_status(d, cfg, args):
     shown = dict(st, holds=holds, tickets=tickets)
     procs, pid_view = Procs(), {}
 
+    # the yield view, from the swept copy: who is asked to yield, for how long, and a head
+    # no yield can serve
+    head, codes = asked_to_yield(probe, reading, cfg)
+    swept = {h["id"]: h for h in probe["holds"]}
+    flags = {}
+    for h in st["holds"]:
+        f = []
+        if h.get("preemptible"):
+            f.append("preemptible")
+        if h.get("cost_note"):
+            f.append(f"cost note: {h['cost_note']}")
+        if codes.get(h["id"]):
+            f.append(f"asked to yield (renew exits {codes[h['id']]}) for ticket {head['id']}")
+        ignored = preempt_ignored(swept.get(h["id"], {}), now, cfg)
+        if ignored:
+            f.append(ignored)
+        flags[h["id"]] = f
+    unserved = unservable(probe, reading, cfg, head)
+
     def under(h):
         pid_view[h["id"]] = views = pid_views(d, h, procs)
         return [v["line"] for v in views]
     raising = [t for t in queue_order(st["tickets"]) if t.get("after") or t.get("after_ok")]
     fmt = [f"format 3: raised by ticket {raising[0]['id']} ({raising[0]['holder']}), which "
            "carries dependencies" + (f" (and {len(raising) - 1} more)" if raising[1:] else "")
-           + "; older gpu-sharing scripts are refused (exit 9) until no such ticket waits"
-           ] if raising else []
+           + "; older gpu-sharing scripts are refused (exit 9) while any queued ticket "
+           "carries dependencies, met or not"] if raising else []
     lines = head_lines(d, st) + fmt + [reading_line(reading, U)] + queue_lines(
-        shown, now, under=under, behind=st, charges=charges, gate=st["holds"])
+        shown, now, under=under, behind=st, charges=charges, gate=st["holds"], flags=flags,
+        notes={head["id"]: [unserved]} if unserved else None)
     for kind, i, holder, why in ev:
         if kind != "granted":
             lines.append(f"next command would mark {i} ({holder}) {kind}: {why}")
@@ -2372,6 +2563,9 @@ def cmd_status(d, cfg, args):
             "format": 3 if raising else 2, "format_raised_by": [t["id"] for t in raising],
             "behind": {t["id"]: behind_count(placed(st, t), t) for t in tickets},
             "behind_holds": {t["id"]: gate_count(st["holds"], t) for t in tickets},
+            "yield": codes, "unservable": unserved,
+            "preemption_ignored": [h["id"] for h in probe["holds"]
+                                   if preempt_ignored(h, now, cfg)],
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
     return 0, lines, data
 
@@ -2931,7 +3125,8 @@ def signal_checked(rec, pid, sig, wait_s):
 # ---------------------------------------------------------------- run
 
 RUN_REQUIRED = ("holder", "purpose", "mode", "vram", "est_min", "timeout")
-RUN_ACQUIRE = RUN_REQUIRED + ("job", "lease", "max_wait", "ttl", "poll", "after", "after_ok")
+RUN_ACQUIRE = RUN_REQUIRED + ("job", "lease", "max_wait", "ttl", "poll", "after", "after_ok",
+                              "cost_note")
 
 
 def cmd_run(d, cfg, args):
@@ -2942,7 +3137,7 @@ def cmd_run(d, cfg, args):
         raise Fail(2, "run needs the command after --")
     if args.id is not None:
         extra = [k for k in RUN_ACQUIRE if getattr(args, k) is not None]
-        if extra or args.priority or args.clean:
+        if extra or args.priority or args.clean or args.preempt or args.preemptible:
             raise Fail(2, "run --id uses a hold you have: no request options with it")
     else:
         missing = [k for k in RUN_REQUIRED if getattr(args, k) is None]
@@ -2967,6 +3162,9 @@ def cmd_run(d, cfg, args):
             if code != 0:
                 return code, lines, data
             hid, acquired = data["hold"]["id"], True
+            if not args.json:  # the cost notes of the holds this one runs beside
+                for o in data.get("beside") or []:
+                    print(f"beside {o['holder']}: {o['cost_note']}", file=sys.stderr, flush=True)
         if _SIGNALS:
             if acquired:
                 return on_signal(d, cfg, hid, ours=True)
@@ -3439,6 +3637,13 @@ def parser():
         sp.add_argument("--after-ok", action="extend", nargs="+", metavar="ID",
                         help="placed only once each has ended ok; ended otherwise (exit 13) "
                         "when one does not")
+        sp.add_argument("--preemptible", action="store_true",
+                        help="your hold may be asked to yield (renew exit 11) by a "
+                        "higher-priority --preempt ticket")
+        sp.add_argument("--preempt", action="store_true",
+                        help="ask preemptible lower-priority holds in your way to yield")
+        sp.add_argument("--cost-note", help="shown on every shared grant made beside your "
+                        "hold, e.g. what co-running costs your job")
 
     req(sub.add_parser("request", parents=[common], help="queue a ticket"))
     a = sub.add_parser("acquire", parents=[common], help="request, then wait")
@@ -3549,7 +3754,8 @@ def main(argv=None):
         print(json.dumps(dict(data, exit=code, meaning=meaning[0], next=meaning[1]),
                          sort_keys=True))
     else:
-        stream = sys.stdout if code in (0, 3, 4) or ran else sys.stderr
+        # 10 and 11 are a renewed lease with a request to yield: an answer, not a failure
+        stream = sys.stdout if code in (0, 3, 4, 10, 11) or ran else sys.stderr
         for line in lines:
             print(line, file=stream)
         if code in EXIT and code not in (0, 2) and code < 128 and not ran:

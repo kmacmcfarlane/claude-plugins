@@ -195,6 +195,44 @@ mutant("--outcome on a ticket ignored", DP + "Outcomes.test_release_outcome_flag
 mutant("the write's mtime not chosen", DP + "Foreign.test_inode_reuse_with_same_coarse_mtime_detected",
        PY, ("os.utime(fd, ns=(chosen, chosen))  # check: foreign-mtime",
             "pass  # check: foreign-mtime"))
+# --- yield and preemption (08ad D3)
+PE = "test_preempt."
+WF = ('fits = sum(charge(h, use, sighted) for h in others) + u_whatif + t["vram_mib"] <= cap  '
+      '# check: whatif-fits')
+mutant("the what-if always fits", PE + "Yield.test_no_yield_for_head_that_cannot_run", PY,
+       (WF, "fits = True  # check: whatif-fits"))
+mutant("the what-if counts budgets, not charges", PE + "Yield.test_whatif_uses_charges", PY,
+       (WF, 'fits = sum(h["vram_mib"] for h in others) + u_whatif + t["vram_mib"] <= cap  '
+            '# check: whatif-fits'))
+mutant("the sighted what-if uses the live U", PE + "Yield.test_app_server_memory_not_permanent",
+       PY, ('u_whatif = min([U] + [h["u_at_grant"] for h in B if h.get("u_at_grant") is not None])  '
+            '# check: whatif-sighted', "u_whatif = U  # check: whatif-sighted"))
+mutant("a higher-priority hold asked to yield",
+       PE + "Yield.test_higher_hold_not_asked_to_yield_for_lower_head", PY,
+       ('if h.get("priority", 0) > head["priority"]: return 0  # check: no-yield-up',
+        "if False: return 0  # check: no-yield-up"))
+PC = ('return 11 if (head.get("preempt") and head["priority"] > h.get("priority", 0) and '
+      'h.get("preemptible")) else 10  # check: preempt-code')
+mutant("equal priority preempts", PE + "Preempt.test_equal_priority_gets_10", PY,
+       (PC, 'return 11 if (head.get("preempt") and head["priority"] >= h.get("priority", 0) and '
+            'h.get("preemptible")) else 10  # check: preempt-code'))
+mutant("a hold not preemptible gets 11", PE + "Preempt.test_non_preemptible_gets_10", PY,
+       (PC, 'return 11 if (head.get("preempt") and head["priority"] > h.get("priority", 0)) '
+            'else 10  # check: preempt-code'))
+mutant("a dependency-blocked ticket is the head",
+       PE + "Yield.test_dependency_blocked_ticket_raises_nothing", PY,
+       ('head = next((t for t in queue_order(st["tickets"]) if deps_met(st, t)), None)  '
+        '# check: head-eligible',
+        'head = next(iter(queue_order(st["tickets"])), None)  # check: head-eligible'))
+mutant("a gated exclusive head asks the lower holds", PE + "Yield.test_gated_exclusive_head_asks_no_one",
+       PY, ("B = [] if higher else list(holds)  # check: exclusive-gated",
+            "B = list(holds)  # check: exclusive-gated"))
+mutant("no cost note on a shared grant", PE + "CostNote.test_shared_grant_prints_cost_note", PY,
+       ("lines.append(f\"beside {o['holder']}: {o['cost_note']}\")  # check: cost-note",
+        "pass  # check: cost-note"))
+mutant("preemption never flagged ignored", PE + "Preempt.test_ignored_after_grace", PY,
+       ('if now["bt"] - h["preempt_since_bt"] > cfg["preempt_grace_min"] * 60:  '
+        '# check: preempt-ignored', "if False:  # check: preempt-ignored"))
 mutant("no reserve", E + "FitsBeside.test_fits_beside", PY,
        ('return reading["total"] - cfg["reserve_mib"]', 'return reading["total"]'))
 mutant("vram above the cap queued", E + "FitsBeside.test_vram_above_cap_refused", PY,

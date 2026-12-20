@@ -12,5 +12,6 @@
   "poll_s": 10,
   "max_wait_min": 60,
   "verify_timeout_s": 60,
+  "preempt_grace_min": 15,
   "probes": []
 }

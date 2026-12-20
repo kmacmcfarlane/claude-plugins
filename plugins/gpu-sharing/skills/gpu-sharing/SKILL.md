@@ -62,10 +62,10 @@ reading (its wait exits 5), so it never holds the queue.
 | Command | Does |
 |---|---|
 | `init` | makes the state dir, its lock file and an empty state, once |
-| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S] [--clean] [--after ID…] [--after-ok ID…]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id; `--clean` (with `--mode exclusive`) is a clean-measurement slot, granted only on a card `inspect` would call idle, and ended (exit 7) when no hold is left and the card still is not; `--after` and `--after-ok` place it only once other entries have ended (§ Dependencies) |
+| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S] [--clean] [--after ID…] [--after-ok ID…] [--preemptible] [--preempt] [--cost-note T]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id; `--clean` (with `--mode exclusive`) is a clean-measurement slot, granted only on a card `inspect` would call idle, and ended (exit 7) when no hold is left and the card still is not; `--after` and `--after-ok` place it only once other entries have ended (§ Dependencies); `--preemptible`, `--preempt` and `--cost-note` are in § Yielding at a break |
 | `wait --ticket T --timeout S [--poll S] [--ttl S]` | polls until the ticket is granted (exit 0), the timeout passes (exit 3, ticket kept) or `--max-wait` does (exit 4, ticket cancelled); asking again about a hold already granted to T exits 0 |
 | `acquire <request options> --timeout S [--poll S] [--keep-ticket]` | `request` then `wait`; at the timeout it cancels its ticket unless `--keep-ticket` |
-| `renew --id H \| --holder S` | the lease heartbeat; exit 12 when the hold is gone; it also claims a hold granted to you that no wait has claimed yet |
+| `renew --id H \| --holder S` | the lease heartbeat; exit 12 when the hold is gone; exit 10 or 11 (the lease renewed) when the ticket at the head of the queue asks you to yield (§ Yielding at a break); it also claims a hold granted to you that no wait has claimed yet |
 | `release --id H \| --ticket T \| --holder S [--outcome ok\|failed] [--verify-timeout S]` | ends the hold, or cancels the ticket; `--outcome` records how the hold's work ended, for tickets filed `--after-ok` it (default `released`); `--holder` with no entry exits 0; after ending a hold it watches the hold's memory leave the card (default 60 s) and exits 6 when it does not: report only, the release stands |
 | `attach --id H \| --holder S --pid P…` | records each PID on your hold (start time, a digest of its command line, its namespaces); a hold with a live PID never expires by lease |
 | `detach --id H \| --holder S --pid P…` | removes those PIDs and renews the lease; `--holder` with no hold exits 0 |
@@ -77,7 +77,7 @@ reading (its wait exits 5), so it never holds the queue.
 | `fetch --tag T [--max-mib N]` | writes `out/T/` to stdout as a tar whose top entry is `T/`: folders and regular files only, at most 10000 entries, 32 deep and `--max-mib` (default 1024, at most 16384), refused whole when larger; no lock |
 | `break --id H \| --holder S --operator-approved --reason R` | drops a hold no sweep can (a stale one); refused while any recorded PID is alive or not provably dead |
 | `kill --id H \| --holder S --pid P --operator-approved [--signal TERM\|KILL] [--wait S]` | signals one recorded PID after checking its start time, command-line digest and PID namespace, through a pidfd; waits up to `--wait` and says `gone` or `STILL RUNNING`; never escalates |
-| `status [--id H]` | the reading, holds (each PID alive, dead or unknown, a run's log and EXIT line, and `counts N MiB` when measured above its budget), queue, overtime, and what the next command would reclaim, read-only |
+| `status [--id H]` | the reading, holds (each PID alive, dead or unknown, a run's log and EXIT line, and `counts N MiB` when measured above its budget), queue, overtime, the holds asked to yield and a head no yield can serve (§ Yielding at a break), and what the next command would reclaim, read-only |
 | `inspect [--no-probe]` | what is loaded on the card, which hold each app belongs to, the holds and the queue, the host's probes, and a verdict (`idle`, `idle-resident`, `busy` or `unknown`) with its evidence; read-only, takes no lock, runs before `init`, always exits 0 |
 | `config show` | the values in force and their source |
 
@@ -138,6 +138,8 @@ never permission.
 | 7 | refused by a rule | the rule's sentence |
 | 8 | state dir missing, unusable or not writable, config refused, or the lock not taken in 10 s | fail closed; the operator |
 | 9 | the state was written by a newer format | update the plugin |
+| 10 | renew: a ticket waits behind you and could run if you yielded | release at your next safe break if your run allows |
+| 11 | renew: a ticket asks you to yield, and you are preemptible (a higher-priority ticket with `--preempt`) | release at your next safe break |
 | 12 | renew: your hold is gone | stop starting GPU work under it; it was reclaimed or released |
 | 13 | a dependency ended without success; ticket ended | check the dependency's outcome; file again if wanted |
 
@@ -191,10 +193,34 @@ A holder with a hold may file one ticket that names every hold it has, to queue 
 before it lets go: `request --holder S … --after <its hold id>`. Its `wait` exits 7 (`release
 <id> first`) while that hold lives: release, then wait.
 
-While any ticket carries a dependency the state is written in format 3, which an older
-gpu-sharing script refuses (exit 9) until no such ticket is left; `status` names the ticket.
+While any queued ticket carries a dependency, met or not, the state is written in format 3,
+which an older gpu-sharing script refuses (exit 9) until no such ticket is left; `status`
+names the ticket.
 Update every session and the host copy before the first `--after`: a request with
 dependencies warns when an older script has written the state within the last day.
+
+## Yielding at a break
+
+`renew` also tells you when you are in the way. A job that renews between steps (a series
+of runs, a server between requests) learns there whether to give the card up:
+
+- **exit 10**: the ticket at the head of the queue is waiting on your hold, and could run
+  if you released it;
+- **exit 11**: that ticket filed `--preempt` at a strictly higher priority than yours, and
+  your hold is `--preemptible`.
+
+On 10 or 11, release at your next safe break if your run allows; then ask again for your
+next step, and it waits its turn. The lease is renewed either way, and nothing is ever
+killed or released for you: a hold that keeps running past 11 is flagged `PREEMPTION
+IGNORED` in `status` once `preempt_grace_min` (default 15) has passed, and the operator
+decides. A ticket of lower priority than your hold never asks you to yield, a ticket still
+waiting on its dependencies asks nothing, and a head that could not fit even if every hold
+ended asks no one (`request` and `status` flag it `unservable`).
+
+`--preemptible` (on `request`, `acquire` or `run`) offers your hold to a higher-priority
+`--preempt` ticket; `--preempt` asks preemptible lower-priority holds in your way to yield
+with 11, and plain holds still get 10. `--cost-note T` is printed on every shared grant
+made beside your hold and in `status`, to say what co-running costs your job.
 
 ## Releasing, clean slots and inspecting the card
 
@@ -277,11 +303,12 @@ own stop path, and `kill` or `break` only on the operator's word, passing
 
 - `references/protocol.md`: the model, the lock and atomic writes, the sweep and what
   reclaim needs as proof, recorded processes across PID namespaces, `run`, `kill` and
-  `break`, the grant pass and why it cannot deadlock, dependencies and outcomes, the
-  state's format and older scripts, readings and the memory
-  no hold accounts for, clean slots, release verification, `inspect` and its verdicts, the
+  `break`, the grant pass and why it cannot deadlock, yield and preemption, dependencies
+  and outcomes, the state's format and older scripts, readings and the memory no hold
+  accounts for, clean slots, release verification, `inspect` and its verdicts, the
   soundness of each mode, clocks and defaults.
-- `references/recovery.md`: overtime, stale and unknown holds, what to put to the operator,
+- `references/recovery.md`: overtime, stale and unknown holds, preemption ignored, what to
+  put to the operator,
   and the order of recovery.
 - `references/integration.md`: how a host's own tools plug in: the wrapper, service units
   (one job per unit; one run of a series), a runner across a series and its yield at a

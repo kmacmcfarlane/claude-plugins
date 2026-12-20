@@ -34,7 +34,7 @@ class Strict(Case):
         self.assertEqual(self.req("a", "shared", 18000)[0], 0)
         self.assertEqual(self.req("b", "shared", 6000, 30, "--priority", 5)[0], 3)
         self.assertEqual(self.req("c", "shared", 1000)[0], 3)
-        self.assertEqual(self.j("renew", "--holder", "a")[0], 0)
+        self.assertEqual(self.j("renew", "--holder", "a")[0], 10)  # b, at the head, waits on a (protocol.md § Yield)
         self.assertEqual(set(self.holds()), {"a"})
         self.assertEqual(set(self.tickets()), {"b", "c"})
 
