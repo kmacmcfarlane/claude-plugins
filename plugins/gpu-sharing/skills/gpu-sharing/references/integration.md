@@ -296,7 +296,11 @@ report: no grant, sweep or release reads its result.
   symlink on the way sits in. A script's `#!` interpreter is held to the same rule: name
   it by its absolute path (`#!/bin/sh`), not through `/usr/bin/env`, whose `PATH` lookup
   is not checked. That checked real file is what runs. Keep probes in a folder only you or
-  root can write, such as one in your home that is `0700` or `0755`.
+  root can write, such as one in your home that is `0700` or `0755`. An interpreter (or
+  `nvidia-smi`, for the reading commands) that belongs to a third account, neither root nor
+  you, is refused: copy it into a folder of your own and name the copy, or, for the
+  readings, set `measure: false`. `binfmt_misc` handlers and a program's dynamic loader and
+  libraries are not checked.
 - The `pid_file` must be no older than the process it names (written when the app started),
   belong to the user or root, writable by neither group nor others, not be a symlink, and
   sit below folders only you or root can write, or it covers nothing.

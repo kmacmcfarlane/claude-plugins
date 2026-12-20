@@ -214,6 +214,8 @@ def driver(args, **kw):
 def real_dir(tmp, config=None):
     """A state dir made through the driver, for real-time subprocess tests."""
     d = str(tmp / "state")
+    os.makedirs(tmp, mode=0o700, exist_ok=True)
+    os.chmod(tmp, 0o700)  # whatever the umask: the folders above the state dir must be private
     p = driver(["init", "--dir", d])
     p.communicate(timeout=30)
     assert p.returncode == 0

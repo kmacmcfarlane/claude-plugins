@@ -158,7 +158,10 @@ depend on the working folder); a relative path is refused. The file found is the
 the probes' rule (§ Inspect, **Probes**: the real file, the folders above it, the folders
 each symlink on the way sits in, its `#!` interpreter) and that checked file runs, never
 the name looked up again. A refused `smi_cmd` is a failed reading, run never; a refused
-`apps_cmd` leaves the reading blind.
+`apps_cmd` leaves the reading blind. When the interpreter or `nvidia-smi` itself belongs to
+a third account (neither root nor the user), or sits in a folder others can write, copy it
+into a folder of your own (`0700` or `0755`) and name that copy, or set `measure: false`
+(and pin `total_mib`).
 A reading command that outlives its 10 s timeout is killed with its process group, and the
 caller gives up after a further second. A total at or below the reserve counts as a failed
 reading. Memory only: utilisation is never read, because an idle card has been seen reading full
@@ -273,26 +276,33 @@ timeout_s}`: `cmd` an argv list whose first word is an absolute path, run with n
 stdin from `/dev/null`, in its own session, killed with its group at `timeout_s` (default
 5, at most 60); exit 0 is `idle`, 1 `busy`, anything else, a timeout or a failed start
 `unknown`. All the probes of one `inspect` share 60 s: past it, the rest are not run and
-are `unknown`. A probe's program (`cmd[0]`) is resolved through every symlink, and the real
+are `unknown`. A probe's program (`cmd[0]`) is resolved through every symlink, by one walk
+whose end is the file judged and run (never a second resolution), and the real
 file must be a regular file owned by the user or root and writable by neither group nor
 others, and so must every folder above it up to `/` (the sticky `/tmp` rule above). The
 same folder rule holds for every place a symlink sits on the way there, `cmd[0]`'s own
 folders among them (whoever can write the folder a link sits in can point it elsewhere),
 and at most 40 links are followed. A script's interpreter is held to the same rule: the
 first word of its `#!` line must be an absolute path, and that program is checked as
-above, its own `#!` too, at most 4 deep. An interpreter that looks its program up again,
-such as `/usr/bin/env python3`, is checked only as itself; the program it finds on `PATH`
-is not, so name the interpreter by its absolute path. A script passed to an interpreter as
+above, its own `#!` too, at most 4 deep; the line is split at a space or a tab, as the
+kernel splits it. A program this user cannot read is refused: the kernel reads a script's
+`#!` line without read permission, so its interpreter could not be checked. An
+interpreter that looks its program up again, such as `/usr/bin/env python3`, is checked
+only as itself; the program it finds on `PATH` is not, so name the interpreter by its
+absolute path. A script passed to an interpreter as
 an argument (`cmd: [<python>, <script>]`) is only an argument and is not checked: make the
-script `cmd[0]`, with its `#!` line. A program that fails any of this is refused, not run,
-and `unknown`. The probe then runs that checked real file, never `cmd[0]` looked up again,
+script `cmd[0]`, with its `#!` line. Not checked at all: `binfmt_misc` handlers, and a
+program's dynamic loader and the libraries it loads. A program that fails any of this is
+refused, not run, and `unknown`. The probe then runs that checked real file, never `cmd[0]` looked up again,
 so a symlink swapped after the check changes nothing. Its
 first output line (capped, control characters stripped) is shown; at most 4096 bytes of
 output are kept. A probe covers an app only through its `pid_file`: the PID it holds and
 every app below it, and only when the file is no older than that process (an older file is
 stale and vouches for nothing) and belongs to the user or root, writable by neither group
 nor others; it is opened without following a symlink at its own name, and the folders
-above it, and those each symlink on the way sits in, follow the program's folder rule. A probe with no `pid_file`, or one that cannot be read,
+above it, and those each symlink on the way sits in, follow the program's folder rule; a
+walk of its path that ends anywhere but the file opened (a link changed between the two)
+vouches for nothing. A probe with no `pid_file`, or one that cannot be read,
 covers nothing and is shown as evidence only. Probes come only from an owner-only
 `config.json` (§ The state dir). `--no-probe` runs none. The contract and an example
 are in `integration.md` § Probes.

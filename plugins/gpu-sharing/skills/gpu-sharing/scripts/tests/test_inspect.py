@@ -59,6 +59,7 @@ class Inspect(Case):
         self.host.apps, self.host.used = [[301, mib]], 512 + mib
         pf = self.tmp / "server.pid"
         pf.write_text("300\n")
+        os.chmod(pf, 0o644)  # whatever the umask: a 002 umask makes it 664, which vouches for nothing
         return str(pf)
 
     # --- the memory test
@@ -387,9 +388,10 @@ class Inspect(Case):
         self.script("bin/ok", 0o755)
         os.symlink("bin", self.tmp / "rel")  # relative, resolved from its own folder
         os.symlink("../bin/ok", b / "up")
-        spots, why = gs.link_spots(str(self.tmp / "rel" / "up"))
+        spots, end, why = gs.link_spots(str(self.tmp / "rel" / "up"))
         self.assertIsNone(why)
         self.assertEqual(spots, [str(self.tmp / "rel"), str(b / "up")])
+        self.assertEqual(end, str(b / "ok"))
 
     def test_too_many_symlinks_refused(self):
         self.bin_dir()
@@ -398,7 +400,7 @@ class Inspect(Case):
             link = self.tmp / f"l{i}"
             os.symlink(prev, link)
             prev = str(link)
-        spots, why = gs.link_spots(prev)
+        spots, end, why = gs.link_spots(prev)
         self.assertIsNone(spots)
         self.assertIn(f"more than {gs.SYMLINK_HOPS} symlinks", why)
 
@@ -419,6 +421,69 @@ class Inspect(Case):
         # the same interpreter in a safe folder runs
         os.chmod(self.tmp / "open", 0o700)
         self.assertEqual(self.probe_cmd(str(prog))["verdict"], "idle-resident")
+
+    def swap_on_walk(self, link, plant):
+        """Before the walk runs, the link at link is replaced by plant(): a writer of that
+        folder racing the check."""
+        real_walk = gs.link_spots
+
+        def walk(path):
+            if link.is_symlink() and path.startswith(str(link)):
+                os.unlink(link)
+                plant()
+            return real_walk(path)
+        gs.link_spots = walk
+        self.addCleanup(setattr, gs, "link_spots", real_walk)
+
+    def test_link_swapped_for_a_file_before_the_walk_refused(self):
+        """A link to a safe program, in a folder others can write, is swapped for a plain
+        file just before the walk: the one walk ends at that file, whose folder is judged
+        and refused; the safe program a second resolution would have found never runs."""
+        self.bin_dir()
+        real = self.script("bin/ok", 0o755)
+        self.bin_dir(0o777, "open")
+        link = self.tmp / "open" / "x"
+        os.symlink(real, link)
+        self.swap_on_walk(link, lambda: self.script("open/x", 0o755))
+        data = self.probe_cmd(str(link))
+        self.assertIn("refused, not run", data["probes"][0]["why"])
+        self.assertIn("open", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+
+    def test_pid_file_folder_link_swapped_before_the_walk_vouches_for_nothing(self):
+        """The pid_file's folder is a link in a folder others can write, swapped for a
+        real folder between the open and the walk: the walk ends elsewhere than the file
+        opened, so it vouches for nothing."""
+        pf = Path(self.server())
+        self.bin_dir(0o777, "open")
+        link = self.tmp / "open" / "d"
+        os.symlink(pf.parent, link)
+
+        def plant():
+            link.mkdir(mode=0o700)
+            (link / pf.name).write_text("300\n")
+        self.swap_on_walk(link, plant)
+        self.config_with(probes=[probe("srv", 0, pid_file=str(link / pf.name))])
+        data = self.inspect()
+        self.assertIsNone(data["probes"][0]["pid"])
+        self.assertIn("a link on the way changed", data["probes"][0]["pid_why"])
+        self.assertEqual(data["verdict"], "busy")
+
+    def test_interpreter_split_at_space_and_tab_only(self):
+        self.bin_dir()
+        prog = self.tmp / "bin" / "s"
+        prog.write_bytes(b"#! /x/a\x0bb\tc d\n")
+        os.chmod(prog, 0o755)
+        self.assertEqual(gs.interpreter(str(prog)), "/x/a\x0bb")
+
+    def test_unreadable_program_refused(self):
+        """The kernel reads a script's #! line without read permission; this user cannot,
+        so the interpreter it names cannot be checked: refused."""
+        self.bin_dir()
+        prog = self.script("bin/ok", 0o311)
+        real, why = gs.trusted_exec(prog)
+        self.assertIsNone(real)
+        self.assertIn("cannot be read", why)
 
     def test_self_naming_interpreter_bounded(self):
         """A script whose #! names itself is followed only to the kernel's depth."""

@@ -255,6 +255,18 @@ class RunLog(Case):
         self.assertFalse(data["ran"])
         self.assertEqual(self.holds(), {})
 
+    def test_fifo_with_a_reader_at_the_log_path(self):
+        """A FIFO someone holds open for reading opens without blocking; it is still not a
+        regular file, so the run is refused (70), cleanly, and releases."""
+        os.mkfifo(self.path)
+        reader = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        rc, lines, data = self.supervise()
+        self.assertEqual(rc, 70)
+        self.assertFalse(data["ran"])
+        self.assertIn("not a regular file", " ".join(data["notes"]))
+        self.assertEqual(self.holds(), {})
+
     def test_symlink_at_the_log_path(self):
         target = self.tmp / "elsewhere"
         os.symlink(target, self.path)

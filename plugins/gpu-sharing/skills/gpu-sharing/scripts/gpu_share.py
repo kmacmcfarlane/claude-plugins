@@ -385,10 +385,19 @@ def dir_fd(d):
     are opened relative to it. Raises Fail(8) when refused."""
     if d in _DIRFD:
         return _DIRFD[d]
+    return keep_dir(d, open_state_dir(d))
+
+
+def open_state_dir(d):
     try:
-        fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        return os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     except OSError as e:
         raise Fail(8, f"the state dir {d} cannot be opened ({e.strerror}); refused")
+
+
+def keep_dir(d, fd):
+    """Judge the state dir's open descriptor fd (closed when refused, Fail(8)), and keep it
+    as d's descriptor for this command."""
     bad = owner_only(os.fstat(fd), f"the state dir {d}")
     if bad:
         bad += "; refused: chmod 700 it" if "writable" in bad else "; refused"
@@ -420,10 +429,13 @@ def dir_problem(d):
 
 
 def link_spots(path):
-    """(each place a symlink sits while path resolves, None), or (None, why). Each place
-    is a symlink-free folder plus the link's name: whoever can write that folder can
-    retarget the link, so its folder chain is judged as the real file's is. Every folder
-    the lookup passes through is above one of these places or above the real file."""
+    """(each place a symlink sits while path resolves, the symlink-free path the walk ended
+    at, None), or (None, None, why). Each place is a symlink-free folder plus the link's
+    name: whoever can write that folder can retarget the link, so its folder chain is
+    judged as the real file's is. Every folder the lookup passes through is above one of
+    these places or above the end. The path is resolved by this one walk only: the end it
+    returns is the real path its callers judge and open, never a second resolution, so a
+    link swapped for a file between two walks cannot slip past both."""
     spots, cur, todo, hops = [], "/", path.split("/"), 0
     while todo:
         name = todo.pop(0)
@@ -436,31 +448,28 @@ def link_spots(path):
         try:
             info = os.lstat(nxt)
         except OSError as e:
-            return None, f"{nxt} cannot be read ({e.strerror})"
+            return None, None, f"{nxt} cannot be read ({e.strerror})"
         if not stat.S_ISLNK(info.st_mode):
             cur = nxt
             continue
         hops += 1
         if hops > SYMLINK_HOPS:
-            return None, f"{path} passes through more than {SYMLINK_HOPS} symlinks"
+            return None, None, f"{path} passes through more than {SYMLINK_HOPS} symlinks"
         try:
             target = os.readlink(nxt)
         except OSError as e:
-            return None, f"{nxt} cannot be read ({e.strerror})"
+            return None, None, f"{nxt} cannot be read ({e.strerror})"
         spots.append(nxt)
         if target.startswith("/"):
             cur = "/"
         todo[:0] = target.split("/")
-    return spots, None
+    return spots, cur, None
 
 
-def links_problem(path, real):
-    """Why a symlink on the way from path to real may be retargeted by someone else (its
-    own folder chain fails tree_problem), or None. Covers path's own folders: each is
-    either above a link's place or above real."""
-    spots, why = link_spots(path)
-    if why:
-        return why
+def links_problem(spots, real):
+    """Why a symlink on the way to real (spots, from link_spots) may be retargeted by
+    someone else (its own folder chain fails tree_problem), or None. With tree_problem on
+    real, this covers path's own folders: each is above a link's place or above real."""
     for s in spots:
         bad = tree_problem(s, f"the symlink {s} on the way to {real}")
         if bad:
@@ -469,8 +478,9 @@ def links_problem(path, real):
 
 
 def interpreter(real):
-    """The interpreter a script's #! line names (its first word), or None: a binary, or a
-    file this user cannot read (the kernel cannot run such a script either)."""
+    """The interpreter a script's #! line names (its first word, split at a space or a
+    tab only, as the kernel splits it), or None: a binary, or a file this user cannot read
+    (the kernel still reads its #! line; interpreter_problem refuses such a file)."""
     try:
         fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError:
@@ -483,8 +493,9 @@ def interpreter(real):
         os.close(fd)
     if not head.startswith(b"#!"):
         return None
-    words = head[2:].split(b"\n", 1)[0].split()
-    return os.fsdecode(words[0]) if words else ""
+    line = head[2:].split(b"\n", 1)[0].lstrip(b" \t")
+    end = min((i for i in (line.find(b" "), line.find(b"\t")) if i >= 0), default=len(line))
+    return os.fsdecode(line[:end])
 
 
 def trusted_exec(path, depth=0):
@@ -495,7 +506,9 @@ def trusted_exec(path, depth=0):
     symlink sits on the way there (links_problem), path's own folders among them. A script's
     #! interpreter is held to the same rule, and so on to the kernel's depth. The program
     then runs that checked path, never the name it was given."""
-    real = os.path.realpath(path)
+    spots, real, why = link_spots(path)
+    if why:
+        return None, why
     try:
         fd = os.open(real, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError as e:
@@ -510,7 +523,7 @@ def trusted_exec(path, depth=0):
         return None, f"{real} belongs to uid {info.st_uid}, neither this user nor root"
     if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         return None, f"{real} is group- or world-writable"
-    bad = tree_problem(real, real) or links_problem(path, real)
+    bad = tree_problem(real, real) or links_problem(spots, real)
     if not bad:
         bad = interpreter_problem(real, depth)
     return (None, bad) if bad else (real, None)
@@ -518,6 +531,8 @@ def trusted_exec(path, depth=0):
 
 def interpreter_problem(real, depth):
     """Why the #! interpreter of the script real is not trusted (trusted_exec), or None."""
+    if not os.access(real, os.R_OK):
+        return f"{real} cannot be read by this user, so its #! line cannot be checked"
     interp = interpreter(real)
     if interp is None:
         return None
@@ -1667,12 +1682,13 @@ def _init(args):
     os.makedirs(d, mode=0o700, exist_ok=True)
     made = []
     try:
-        fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        fd = open_state_dir(d)
         try:
-            os.fchmod(fd, 0o700)  # on the folder opened, judged again by dir_fd below
-        finally:
+            os.fchmod(fd, 0o700)  # on the folder opened, then that same descriptor judged
+        except OSError:
             os.close(fd)
-        dfd = dir_fd(d)  # refuses a dir below a folder others can write
+            raise
+        dfd = keep_dir(d, fd)  # refuses a dir below a folder others can write
         os.close(os.open(LOCK, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
                          dir_fd=dfd))
         made.append(os.path.join(d, LOCK))
@@ -1959,7 +1975,11 @@ def read_pid_file(path):
             return None, ("pid_file belongs to another user, or others can write it: it "
                           "vouches for nothing")
         real = fd_path(fd, path)
-        bad = tree_problem(real, "pid_file") or links_problem(path, real)
+        spots, end, bad = link_spots(path)
+        if not bad and end != real:
+            bad = (f"{path} resolved to {end} when walked, but {real} was opened: a link on "
+                   "the way changed")
+        bad = bad or tree_problem(real, "pid_file") or links_problem(spots, real)
         if bad:
             return None, f"{bad}: the pid_file vouches for nothing"
         raw = os.read(fd, 64)
@@ -2634,7 +2654,7 @@ def open_log(d, name):
         os.close(runs)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError(f"{path} is not a regular file")
+            raise OSError(f"run log {name} is not a regular file")
         fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
     except BaseException:
         os.close(fd)

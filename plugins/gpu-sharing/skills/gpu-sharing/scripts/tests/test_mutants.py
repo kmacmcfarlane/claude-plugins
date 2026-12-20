@@ -467,15 +467,16 @@ mutant("inspect: a pid_file that is not a file read", IN + "Inspect.test_fifo_pi
        PY, ('            return None, "pid_file is not a regular file"', "            pass"))
 mutant("a probe's name run, not its real file",
        IN + "Inspect.test_symlinked_probe_program_runs_its_real_file", PY,
-       ("    real = os.path.realpath(path)\n", "    real = path\n"))
+       ("    spots, real, why = link_spots(path)\n",
+        "    spots, _, why = link_spots(path)\n    real = path\n"))
 mutant("folders above a probe program unchecked",
        IN + "Inspect.test_program_in_a_writable_folder_refused", PY,
-       ("    bad = tree_problem(real, real) or links_problem(path, real)\n",
-        "    bad = links_problem(path, real)\n"))
+       ("    bad = tree_problem(real, real) or links_problem(spots, real)\n",
+        "    bad = links_problem(spots, real)\n"))
 mutant("a symlinked probe program judged by its link's folder",
        IN + "Inspect.test_symlink_to_a_program_in_a_writable_folder_refused", PY,
-       ("    bad = tree_problem(real, real) or links_problem(path, real)\n",
-        "    bad = tree_problem(path, path) or links_problem(path, real)\n"))
+       ("    bad = tree_problem(real, real) or links_problem(spots, real)\n",
+        "    bad = tree_problem(path, path) or links_problem(spots, real)\n"))
 mutant("a probe run by its name again", IN + "Inspect.test_a_swap_after_the_check_runs_the_checked_file",
        PY, ("left), executable=real)", "left), executable=None)"))
 mutant("a pid_file others can write vouches",
@@ -665,7 +666,7 @@ mutant("the tag made after the hold", FE + "RunTag.test_refused_tag_takes_no_hol
         "        if args.detach:\n            return detach(d, cfg, hid, acquired, cmd, env)"))
 
 # --- path hardening (b89c): link places, interpreters, reading commands, pid_file, runs/
-NO_LINKS = ("    bad = tree_problem(real, real) or links_problem(path, real)\n",
+NO_LINKS = ("    bad = tree_problem(real, real) or links_problem(spots, real)\n",
             "    bad = tree_problem(real, real)\n")
 mutant("a probe link in a writable folder trusted",
        IN + "Inspect.test_symlink_sitting_in_a_writable_folder_refused", PY, NO_LINKS)
@@ -710,12 +711,12 @@ mutant("a symlinked pid_file followed", IN + "Inspect.test_symlinked_pid_file_vo
             "    except OSError as e:\n        return None, f\"pid_file"))
 mutant("folders above a pid_file unchecked",
        IN + "Inspect.test_pid_file_in_a_writable_folder_vouches_for_nothing", PY,
-       ('bad = tree_problem(real, "pid_file") or links_problem(path, real)',
-        "bad = links_problem(path, real)"))
+       ('bad = bad or tree_problem(real, "pid_file") or links_problem(spots, real)',
+        "bad = bad or links_problem(spots, real)"))
 mutant("links on the way to a pid_file unchecked",
        IN + "Inspect.test_pid_file_through_a_folder_link_in_a_writable_folder_vouches_for_nothing",
-       PY, ('bad = tree_problem(real, "pid_file") or links_problem(path, real)',
-            'bad = tree_problem(real, "pid_file")'))
+       PY, ('bad = bad or tree_problem(real, "pid_file") or links_problem(spots, real)',
+            'bad = bad or tree_problem(real, "pid_file")'))
 mutant("run logs opened by path, not under the state dir's descriptor",
        R + "RunLog.test_log_lands_in_the_state_dir_opened", PY,
        ("sub_dir(dir_fd(d), RUNS,", "sub_dir(None, os.path.join(d, RUNS),"))
@@ -728,6 +729,26 @@ mutant("a symlinked runs/ followed", R + "RunLog.test_runs_symlink_refused", PY,
         "                     dir_fd=parent)"))
 mutant("init leaves an existing dir's mode", E + "Init.test_existing_empty_dir_made_private", PY,
        ("            os.fchmod(fd, 0o700)", "            pass"))
+# --- fix round 1 (b89c)
+mutant("a program resolved twice", IN + "Inspect.test_link_swapped_for_a_file_before_the_walk_refused",
+       PY, ("    spots, real, why = link_spots(path)\n",
+            "    real = os.path.realpath(path)\n    spots, _, why = link_spots(path)\n"))
+mutant("a pid_file's walk not matched to the file opened",
+       IN + "Inspect.test_pid_file_folder_link_swapped_before_the_walk_vouches_for_nothing", PY,
+       ("        if not bad and end != real:", "        if False:"))
+mutant("a #! line split at any whitespace", IN + "Inspect.test_interpreter_split_at_space_and_tab_only",
+       PY, ('    line = head[2:].split(b"\\n", 1)[0].lstrip(b" \\t")\n'
+            "    end = min((i for i in (line.find(b\" \"), line.find(b\"\\t\")) if i >= 0), "
+            "default=len(line))\n    return os.fsdecode(line[:end])",
+            '    words = head[2:].split(b"\\n", 1)[0].split()\n'
+            '    return os.fsdecode(words[0]) if words else ""'))
+mutant("an unreadable program's #! line unchecked", IN + "Inspect.test_unreadable_program_refused",
+       PY, ("    if not os.access(real, os.R_OK):", "    if False:"))
+mutant("a run log that is not a file written", R + "RunLog.test_fifo_with_a_reader_at_the_log_path",
+       PY, ('        if not stat.S_ISREG(os.fstat(fd).st_mode):\n            raise OSError(f"run log',
+            '        if False:\n            raise OSError(f"run log'))
+mutant("init judges a second open, not the dir it set", E + "Init.test_init_judges_the_dir_it_opened",
+       PY, ("        dfd = keep_dir(d, fd)  # refuses", "        dfd = dir_fd(d)  # refuses"))
 
 
 def apply(root, file, pairs):

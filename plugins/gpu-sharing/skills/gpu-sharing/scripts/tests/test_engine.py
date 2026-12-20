@@ -55,6 +55,27 @@ class Init(Case):
                     self.assertEqual(gs.main(["init", "--dir", str(d)]), 0)
                 self.assertEqual(os.stat(d).st_mode & 0o777, 0o700)
 
+    def test_init_judges_the_dir_it_opened(self):
+        """init sets the mode on the folder it opened and judges and keeps that same
+        descriptor: a path swapped to another folder after the open changes nothing."""
+        d, other = self.tmp / "via", self.tmp / "other"
+        (self.tmp / "real").mkdir(mode=0o700)
+        other.mkdir(mode=0o700)
+        os.symlink(self.tmp / "real", d)
+        real_open = gs.open_state_dir
+
+        def open_then_swap(path):
+            fd = real_open(path)
+            os.unlink(d)
+            os.symlink(other, d)
+            return fd
+        gs.open_state_dir = open_then_swap
+        self.addCleanup(setattr, gs, "open_state_dir", real_open)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gs.main(["init", "--dir", str(d)]), 0)
+        self.assertEqual(sorted(os.listdir(self.tmp / "real")), ["lock", "state.json"])
+        self.assertEqual(os.listdir(other), [])
+
     def test_status_names_dir_and_instance(self):
         code, data = self.j("status")
         self.assertEqual(code, 0)
