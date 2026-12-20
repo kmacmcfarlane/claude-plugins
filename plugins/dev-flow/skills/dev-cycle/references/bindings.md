@@ -361,9 +361,10 @@ reserve, and whether it is below), taken fresh with the quota sense `--read-only
 `librarian-mode` skill's `references/budget.md` § Running it); the time a round takes here
 (the gap between this phase's last two `must-fix:` lines, or else the run's own rounds);
 the must-fix trend (`4 → 2 → 2`), from this phase's `must-fix:` lines
-(and an older phase's `cost:` must-fix count), one entry per review `<n>`, the `must-fix:`
-line preferred where both name a review, so a resumed older phase is never counted twice;
-and one more answer from the user if the round does not clear. With no reading, say so.
+(and an older phase's `cost:` must-fix count), one entry per review `<n>` — an older
+spend-check line counts for the counted verdict before it, its last one per verdict — the
+`must-fix:` line preferred where both name a review, so a resumed older phase is never
+counted twice; and one more answer from the user if the round does not clear. With no reading, say so.
 The `decision:` line carries the justification after its question, so it can still be put
 verbatim — except under a caller that stores a card (librarian-mode), where the card's own
 lines carry them and the headline keeps the question alone. With the skill loaded, its

@@ -91,12 +91,14 @@ PINNED = [
     (BINDINGS, "Under a caller, a finish round the guard lets open carries the `decided:` "
                "line above; standalone, its `dispatch:` signal."),
     # the trend counts each review once, an older phase's two lines for one review included
-    (BINDINGS, "one entry per review `<n>`, the `must-fix:` line preferred where both name a "
-               "review, so a resumed older phase is never counted twice"),
+    (BINDINGS, "one entry per review `<n>` — an older spend-check line counts for the "
+               "counted verdict before it, its last one per verdict — the `must-fix:` line "
+               "preferred where both name a review, so a resumed older phase is never counted "
+               "twice"),
     # an older spend waiver is honoured only under the cap
     (RESUME, "or, while CAP is `UNDER`, an older record's"),
-    (RESUME, "At `AT_CAP` an older waiver is not honoured: apply SKILL.md § Step 4.3, a "
-             "finish round under its guard or a raise."),
+    (RESUME, "At `AT_CAP` an older waiver is not honoured: apply SKILL.md § Step 4.3: a "
+             "stop and carry, a finish round under its guard, or a raise."),
 ]
 # The loosening answer 416 reverted: no round but the finish round opens unasked past the
 # fourth review, so none is "an ordinary round" there.

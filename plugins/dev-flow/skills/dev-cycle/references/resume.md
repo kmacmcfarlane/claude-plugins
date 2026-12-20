@@ -241,7 +241,7 @@ verdict: a decided-alone record of the cap (librarian-mode: a `decided:` line of
 `decided:` line of class `spend` (authority `answer 176`), recorded after the last verdict
 means Step 4.3 already ran: take its action — for the older waiver, the round it opened —
 and write nothing new. At `AT_CAP` an older waiver is not honoured: apply SKILL.md
-§ Step 4.3, a finish round under its guard or a raise.
+§ Step 4.3: a stop and carry, a finish round under its guard, or a raise.
 
 | verdict | FRESH | CAP | State | The single next action |
 |---|---|---|---|---|
