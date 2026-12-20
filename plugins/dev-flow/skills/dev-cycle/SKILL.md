@@ -373,8 +373,9 @@ the plan agent revises, by a new serial.
   pair, rule 2); (d) reopen an earlier phase, at a full run's G2 and G3 only; (z) decide
   later. A gate passed this way
   gets a `G<n> passed <date> (<repo>#<N>)` line, never `reported`. **At gate G3**, at a
-  `CLEAR` or after a carry, the plan decision always goes to the operator, carrying a
-  short architecture summary when gate G2 was reported rather than approved; after they
+  `CLEAR` or after a carry, the plan decision always goes to the operator, showing the
+  item set it files and carrying a short architecture summary when gate G2 was reported
+  rather than approved (the `foundation` skill's `references/gates.md` § 3); after they
   approve it, file the work and close the plan item and U exactly as the `foundation`
   skill's `references/state.md` § The work item says, then Step 6.
 - **A feature in full mode:** no separate dispatch; the implementer runs /investigate

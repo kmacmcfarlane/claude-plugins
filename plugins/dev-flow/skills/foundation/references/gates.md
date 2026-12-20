@@ -76,6 +76,13 @@ draft, or recorded as a hold the checklist allows, before the review.
 - The claim is read again before the plan is final: no feature acts outside its areas, or on
   a boundary item a neighbour defines without a step that coordinates there first.
 - The plan serial carries `Implementation Approach`, holding the Features table.
+- Every Features row has its filing columns, each within what `references/artifacts.md`
+  § Templates, The filing columns, allows: an Action, a Title, a Name, a Type, a Priority.
+- Deps are acyclic, each naming an earlier row's `F<n>` or an existing item.
+- No row duplicates an open item in the store, checked against the store's open items the
+  review brief pastes at this gate (with no store, the check is skipped and says so); at a
+  G3 re-run, a revised row's own item (found as `references/state.md` § The work item,
+  How a row's item is found, says) is not a duplicate.
 
 **The lite size** runs one gate: G3's checklist, plus G1's lines for requirements, quality
 scenarios and inferred lines, and G0's lines when discovery ran.
@@ -118,6 +125,10 @@ carried findings. The G3
 decision then carries a short architecture summary (the strategy bullets, the ADRs and the
 H risks, a few lines), so the operator has read the architecture before approving the plan
 built on it.
+
+**The G3 decision shows the item set**, always: one line per Features row, its `F<n>`,
+Title, Name, Type, Priority and Deps, so the operator approves the exact items the filing
+files (`references/state.md` § The work item, After gate G3 is approved).
 
 After an approval at gate G1 or G2 (or a reported G2's `CLEAR`), the phase lands before its
 item closes (`references/state.md` § Landing); a lite run lands after its one gate, before

@@ -24,7 +24,7 @@ contracts"), never a silent omission.
 | Risks and spikes | core | 2 | `K<n>`: risk, likelihood and impact (H/M/L), the mitigation or the spike that retires it |
 | Data contracts | conditional: the system publishes data or an API others read | 2 | contract, producer, consumers, versioning and compatibility rule |
 | Threat and privacy model | conditional: a trust boundary, credentials, personal or account data | 2 | the four threat-modelling questions as headings (what are we working on, what can go wrong, what are we going to do about it, did we do a good job); a pass over LINDDUN's seven privacy categories |
-| Features | core | 3 | `F<n>`: requirements served, acceptance, test plan, deps, horizon; a walking skeleton first |
+| Features | core | 3 | `F<n>`: requirements served, acceptance, test plan, deps, horizon, and the filing columns (action, title, name, type, priority); a walking skeleton first |
 | Roadmap | conditional: more than one horizon | 3 | Now / Next / Later, no dates |
 | Test strategy | folded into Features | 3 | one paragraph of levels, then a test plan per feature |
 | Factored out | core when non-empty | any | aspect, where it went (an item), the seam kept for it |
@@ -146,9 +146,9 @@ Phase 3, in the plan serial (`NN_plan.md`), under its `Implementation Approach`:
 
 ```markdown
 ## Features
-| Id | Feature | Serves | Acceptance | Test plan | Deps | Horizon |
-|---|---|---|---|---|---|---|
-| F1 | walking skeleton: <thinnest end-to-end slice> | R1, Q1 | … | … | — | now |
+| Id | Feature | Serves | Acceptance | Test plan | Deps | Horizon | Action | Title | Name | Type | Priority |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| F1 | walking skeleton: <thinnest end-to-end slice> | R1, Q1 | … | … | — | now | add | <item title> | <short name> | feature | 1 |
 ## Factored out
 | Aspect | Went to | Seam kept |
 |---|---|---|
@@ -156,6 +156,15 @@ Phase 3, in the plan serial (`NN_plan.md`), under its `Implementation Approach`:
 
 The walking skeleton is always the first feature. The docs are not a feature: they land
 after gates G1 and G2 (§ Landing map).
+
+**The filing columns** make the Features table the item set gate G3 reviews and approves:
+each row is one item, filed exactly as written (`references/state.md` § The work item,
+After gate G3 is approved, step 2), and no item is filed outside it. **Action** is `add`.
+**Title** is the item's title, 1–120 characters; **Name** its short display name, at most
+40; **Type** one of the store's item types (`feature` for most rows); **Priority** 0
+(highest) to 4. **Deps** names each dependency as an earlier row's `F<n>` or an existing
+item's id. The item's description is built from the row at filing: its Acceptance with
+its ids, then `test plan: <series path> § Features, F<n>`.
 
 Each serial still follows the series format's standard outline (Summary, Confirmed
 Assumptions, Risk Assessment, Open Questions and the rest, per the `investigate` skill's
