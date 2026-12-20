@@ -49,7 +49,8 @@ launch plans) are out of scope.
 
 ## Templates
 
-Phase 0, in the first serial (`00_initial.md`), after the frame:
+Phase 0, in the first serial (`00_initial.md`), after the frame; a late discovery in
+`NN_discovery.md`:
 
 ```markdown
 ## Discovery

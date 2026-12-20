@@ -143,6 +143,10 @@ phase, with or without discovery.
 
 ## Step 2 — Requirements
 
+**In a lite run**, Steps 2–4 draft into the `all` phase: no serial, block or gate until its
+end, when `00_initial.md` is written once and the one gate runs. Each step's Write
+sentence below is a full run's.
+
 Open by reading the discovery serial and the G0 answer: build, extend or adopt enters
 phase 1 as a constraint `C<n>` with source `gate G0`. Draft the phase-1 artifacts: intent,
 goals and non-goals, requirements, quality scenarios, constraints, glossary, scope and
@@ -177,8 +181,8 @@ default) for a fact a requirement rests on, landing in `<series>/research/`;
 in the session, § Composition, Without research, applies.
 
 Write the charter serial at the next free number (`NN_charter.md`, the charter draft;
-lite: `00_initial.md`; `references/state.md` § The series), regenerate `INDEX.md` with its
-Foundation block, then **gate G1** (§ The gates).
+`references/state.md` § The series), regenerate `INDEX.md` with its Foundation block, then
+**gate G1** (§ The gates).
 
 ## Step 3 — Architecture
 
@@ -258,7 +262,9 @@ discovery ran), and the operator's approval.
 The build decision and the requirements belong to the operator. An unattended run runs
 discovery with every question held, writes `00_initial.md`, runs gate G0's checklist and
 review, and stops at gate G0 with the approval asked as a `decision N:` line on the item
-(or in the Report), never drafting requirements past it. It never approves a gate itself.
+(or in the Report), never drafting requirements past it. A lite run stops after the
+`all` phase's checklist and review, at its one gate, with the approval asked the same way.
+It never approves a gate itself.
 
 ## Running under an orchestrator
 

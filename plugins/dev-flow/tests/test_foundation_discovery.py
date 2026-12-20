@@ -156,8 +156,12 @@ def skill_problems(s):
                    "line once, at the end of the `all` phase, with or without discovery"):
         if phrase not in disc:
             out.append(f"Step 1 without: {phrase[:40]}")
-    if "(`NN_charter.md`, the charter draft; lite: `00_initial.md`;" not in req:
-        out.append("Step 2's charter sentence without the lite exception")
+    if "**In a lite run**, Steps 2–4 draft into the `all` phase: no serial, block or gate " \
+            "until its end, when `00_initial.md` is written once and the one gate runs." \
+            not in req:
+        out.append("Step 2 without the lite sentence for Steps 2-4")
+    if "lite: `00_initial.md`" in req:
+        out.append("a per-step lite parenthetical in Step 2")
     orch = flat(section(s, "Running under an orchestrator"))
     if "and at discovery the spike reports under `<series>/research/`" not in orch:
         out.append("the orchestrated write list without the spike reports")
@@ -169,6 +173,9 @@ def skill_problems(s):
     unattended = flat(section(s, "Running unattended"))
     if "stops at gate G0" not in unattended or "gate G1" in unattended:
         out.append("an unattended run does not stop at gate G0")
+    if "A lite run stops after the `all` phase's checklist and review, at its one gate" \
+            not in unattended:
+        out.append("an unattended lite run has no stop point")
     gates = flat(section(s, "The gates"))
     if "gates G0 and G1 always" not in gates:
         out.append("the gates section without G0 always the operator's")
@@ -383,6 +390,8 @@ def artifacts_problems(s):
             out.append(f"no phase-0 {row} row")
     if "Phase 0, in the first serial (`00_initial.md`)" not in s:
         out.append("no phase-0 template")
+    if "after the frame; a late discovery in `NN_discovery.md`:" not in flat(s):
+        out.append("the phase-0 template without a late discovery's serial")
     if "Phase 1, in the charter serial (`NN_charter.md`" not in s:
         out.append("phase 1 not in the charter serial")
     return out
@@ -576,8 +585,14 @@ class TestFoundationSkill(unittest.TestCase):
             "no lite write-once": mutate(
                 s, "A lite run writes `00_initial.md`, its Foundation block and the foundation "
                    "line once, at the end of the `all` phase, with or without discovery.", ""),
-            "no lite charter exception": mutate(
-                s, "the charter draft; lite: `00_initial.md`;", "the charter draft;"),
+            "no lite sentence": mutate(
+                s, "**In a lite run**, Steps 2–4 draft into the `all` phase", "Steps 2–4 draft"),
+            "the lite parenthetical back": mutate(
+                s, "(`NN_charter.md`, the charter draft;",
+                "(`NN_charter.md`, the charter draft; lite: `00_initial.md`;"),
+            "no unattended lite stop": mutate(
+                s, "A lite run stops after the `all` phase's checklist and review, at its one "
+                   "gate, with the approval asked the same way.", ""),
             "no spike reports": mutate(
                 s, ", and at discovery the spike reports under `<series>/research/`", ""),
             "probe filed": mutate(s, "a Probe-ahead spike is an Open Question, never a filed item",
@@ -688,6 +703,7 @@ class TestOtherFiles(unittest.TestCase):
         (ARTIFACTS, artifacts_problems, [("unless the operator waived it | 0 |",
                                           "unless the operator waived it | 1 |"),
                                          ("Phase 0, in the first serial", "Phase 0, elsewhere"),
+                                         ("; a late discovery in `NN_discovery.md`", ""),
                                          ("Phase 1, in the charter serial", "Phase 1, in the first serial")]),
         (PROMPTS, prompts_problems, [("## Prior-art round", "## Prior art")]),
         (RETROFIT, retrofit_problems, [("`skipped (retrofit)`", "`retrofit`"),
