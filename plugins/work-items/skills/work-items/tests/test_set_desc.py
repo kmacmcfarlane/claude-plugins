@@ -1,9 +1,12 @@
 """`wi set <id> desc` (133b): replace an item's description, the body text
-before its first `## ` heading, from stdin (`-`) or inline. Front matter
-(but its `updated` date), every section and every byte from the first
-heading on stay as they were. Refused with exit 1 and the file unchanged:
-an empty description, a line starting `## `, a fence the description opens
-and does not close. The write goes through `save_item` (atomic_write) under
+before its first `## ` heading, from stdin (`-`) or inline. Every byte from
+the first heading on stays as it was; the front matter is rewritten as every
+`set` writes it (values unchanged, `updated` today: byte for byte here, where
+wi wrote it). Refused with exit 1 and the file unchanged: an empty
+description, `—` or `--clear`, a line starting `## `, a fence the
+description opens and does not close, a decision record line, a secret.
+Refused with exit 3: an old description holding a fenced `## ` line or a
+decision record. The write goes through `save_item` (atomic_write) under
 the store's Lock, and `ls --json`'s summary is the new first paragraph.
 
 Each check here was proved against a mutant of wi.py (the mutant named in
@@ -20,9 +23,12 @@ import json
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from test_wi import WI, WiTestCase, _clean_env, run, wi
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_wi  # noqa: E402
+from test_wi import WI, WiTestCase, _clean_env, run, wi  # noqa: E402
 
 IID = "thing-1111"
 FRONT = (f"---\nid: {IID}\ntitle: Thing\ntype: task\nstatus: todo\n"
@@ -62,8 +68,8 @@ class SetDescCase(WiTestCase):
 class TestReplace(SetDescCase):
 
     def test_stdin_replaces_only_the_description(self):
-        """Front matter (but updated) and everything from the first heading
-        byte-identical. Mutant: the body rebuilt with emit_body from the
+        """Everything from the first heading byte-identical, and the
+        wi-written front matter too but `updated`. Mutant: the body rebuilt with emit_body from the
         parsed sections."""
         path = self.raw("\nOld desc.\n\nOld para two.\n\n" + REST)
         before = path.read_bytes()
@@ -137,6 +143,32 @@ class TestReplace(SetDescCase):
                       path.read_bytes())
 
 
+    def test_inline_crlf_and_lone_cr_normalised(self):
+        """Inline CRLF and a lone CR become the item's own line ending, and
+        a lone CR cannot hide a `## ` line. Mutant: CR not normalised."""
+        path = self.raw("\nOld.\n\n" + REST)
+        self.wi_ok(["set", IID, "desc", "One\r\nTwo\rThree"])
+        data = path.read_bytes()
+        self.assertIn(b"---\n\nOne\nTwo\nThree\n\n## Handoff", data)
+        self.assertNotIn(b"\r", data)
+        before = data
+        r = run(["set", IID, "desc", "ok\r## Notes"], self.root)
+        self.assert_unchanged(path, before, r)
+
+    def test_archived_item_is_replaced(self):
+        """An archived item is found and written in place. Mutant: the
+        archive not loaded."""
+        front = FRONT.replace("status: todo", "status: done").replace(
+            "updated: 2026-08-01\n", "updated: 2026-08-01\nclosed: 2026-08-02\n")
+        live = self.raw("\nOld.\n\n" + REST, front=front)
+        path = self.root / "archive" / "2026" / live.name
+        path.parent.mkdir(parents=True)
+        live.rename(path)
+        self.wi_ok(["set", IID, "desc", "Archived new."])
+        self.assertIn(b"---\n\nArchived new.\n\n## Handoff", path.read_bytes())
+        self.assertFalse(live.exists())
+
+
 class TestRefusals(SetDescCase):
 
     def test_empty_refused(self):
@@ -178,6 +210,90 @@ class TestRefusals(SetDescCase):
                 self.assert_unchanged(path, before, r)
                 self.assertIn("opens a fence", r.stderr)
 
+    def test_clear_tokens_refused(self):
+        """`—` and `--clear` clear other fields, never the description.
+        Mutant: the clear-token check removed."""
+        path = self.raw("\nOld.\n\n" + REST)
+        before = path.read_bytes()
+        for text in ("—", " — ", "--clear"):
+            with self.subTest(text=text):
+                r = run_in(["set", IID, "desc", "-"], self.root, text)
+                self.assert_unchanged(path, before, r)
+                self.assertIn("use real text", r.stderr)
+        r = run(["set", IID, "desc", "--", "--clear"], self.root)
+        self.assert_unchanged(path, before, r)
+
+    def test_decision_line_refused_unquoted(self):
+        """A line opening `decision N:` (column 0, indented or fenced) is
+        refused and its text never quoted. Mutant: the decision check
+        removed."""
+        path = self.raw("\nOld.\n\n" + REST)
+        before = path.read_bytes()
+        for text in ("decision 99: zzqq?", "ok\n  decision 99: zzqq?",
+                     "```\ndecision 99: zzqq?\n```"):
+            with self.subTest(text=text):
+                r = run(["set", IID, "desc", text], self.root)
+                self.assert_unchanged(path, before, r)
+                self.assertIn("opens `decision N:`", r.stderr)
+                self.assertNotIn("zzqq", r.stderr)
+        # prose naming a decision mid-line is description
+        self.wi_ok(["set", IID, "desc", "See decision 5: settled."])
+
+    def test_answer_line_refused_unquoted(self):
+        """An unfenced column-0 `answer N:` line is refused, unquoted; fenced
+        or mid-line it is text. Mutant: the answer check removed."""
+        path = self.raw("\nOld.\n\n" + REST)
+        before = path.read_bytes()
+        r = run(["set", IID, "desc", "ok\nanswer 99: zzqq"], self.root)
+        self.assert_unchanged(path, before, r)
+        self.assertIn("opens `answer N:`", r.stderr)
+        self.assertNotIn("zzqq", r.stderr)
+        self.wi_ok(["set", IID, "desc", "```\nanswer 9: x\n```"])
+
+    def test_answer_check_honours_fences(self):
+        """Mutant: the answer check ignores fences."""
+        path = self.raw("\nOld.\n\n" + REST)
+        self.wi_ok(["set", IID, "desc", "Ex:\n```\nanswer 9: x\n```"])
+        self.assertIn(b"```\nanswer 9: x\n```", path.read_bytes())
+
+    def test_secret_refused_unquoted(self):
+        """A line lint would flag as a secret: exit 1, the value never on
+        stderr. Mutant: the secret scan removed."""
+        path = self.raw("\nOld.\n\n" + REST)
+        before = path.read_bytes()
+        fake = test_wi.TestLint.ASSIGN_FAKE
+        for text in ("ok\n" + fake, "-----BEGIN RSA PRIVATE KEY-----"):
+            with self.subTest(text=text):
+                r = run_in(["set", IID, "desc", "-"], self.root, text)
+                self.assert_unchanged(path, before, r)
+                self.assertIn("desc line", r.stderr)
+                self.assertNotIn(fake.split("=", 1)[1], r.stderr)
+
+    def test_old_description_holding_a_decision_record_refused(self):
+        """An unfenced column-0 `decision N:` or `answer N:` line, or an
+        unfenced indented `card:` line, in the old description: exit 3,
+        file unchanged, a hand edit named. Mutants: each of the three
+        matches dropped from set_desc's record guard."""
+        for name, old in (("decision", "decision 7: which?\n"),
+                          ("answer", "answer 7: this one\n"),
+                          ("card", "  card: cards/x/7/a.json\n")):
+            with self.subTest(name=name):
+                path = self.raw("\nOld.\n" + old + "\n" + REST)
+                before = path.read_bytes()
+                r = run(["set", IID, "desc", "New."], self.root)
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                self.assertIn("decision record", r.stderr)
+                self.assertIn("replace the description by hand", r.stderr)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_old_description_fenced_record_is_text(self):
+        """A record line inside a closed fence is description text and is
+        replaced. Mutant: the record guard ignores fences."""
+        path = self.raw("\nOld.\n```\ndecision 7: x\nanswer 7: y\n"
+                        "  card: z\n```\n\n" + REST)
+        self.wi_ok(["set", IID, "desc", "New."])
+        self.assertNotIn(b"decision 7", path.read_bytes())
+
     def test_old_description_with_a_fenced_hash_line_refused(self):
         """An unclosed fence in the old description that pairs with one in a
         later section hides the headings between; replacing the description
@@ -192,6 +308,7 @@ class TestRefusals(SetDescCase):
                 r = run(["set", IID, "desc", "New."], self.root)
                 self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
                 self.assertIn("fenced code block", r.stderr)
+                self.assertIn("replace the description by hand", r.stderr)
                 self.assertEqual(path.read_bytes(), before)
 
     def test_unknown_id_writes_nothing(self):

@@ -1058,21 +1058,41 @@ class Item:
 
     def set_desc(self, desc):
         """Replace the description: every body byte before the first `## `
-        heading. That heading and every byte after it stay as they are. The
-        text is checked first (_desc_arg). Refused, the item unchanged: an
-        old description holding a `## ` line inside a fenced code block. It
-        may be a closed example, or an unclosed fence pairing with one in a
-        later section and hiding the headings between (_fence_hides_section's
-        case); replacing the description would then drop those sections, and
-        the two cannot be told apart, so both are left to a hand edit."""
+        heading. That heading and every byte after it stay as they are (the
+        front matter is the caller's: save_item rewrites it as every `set`
+        does). The text is checked first (_desc_arg). Refused with exit 3,
+        the item unchanged, an old description holding:
+        - a `## ` line inside a fenced code block. It may be a closed
+          example, or an unclosed fence pairing with one in a later section
+          and hiding the headings between (_fence_hides_section's case);
+          replacing the description would then drop those sections, and the
+          two cannot be told apart;
+        - an unfenced column-0 `decision N:` or `answer N:` line, or an
+          unfenced indented `card:` line: a decision record the replacement
+          would drop.
+        Both are left to a hand edit."""
         lines = _raw_lines(self.body)
         flags = _heading_flags(lines)
         first = next((i for i, h in enumerate(flags) if h), len(lines))
         if any(line.startswith("## ") for line in lines[:first]):
             raise WiError(3, f"{self.path or self.id}: the description holds "
                              "a '## ' line inside a fenced code block, which "
-                             "may hide sections; edit it by hand (close any "
-                             "unclosed ``` or ~~~ above it)")
+                             "may hide sections; close any unclosed ``` or "
+                             "~~~ above it, or replace the description by "
+                             "hand")
+        fenced = set()
+        for i, j in _fence_spans(lines):
+            fenced.update(range(i, j + 1))
+        for i, line in enumerate(lines[:first]):
+            text = _content(line)
+            if i not in fenced and (DECISION_RE.match(text)
+                                    or ANSWER_RE.match(text)
+                                    or _CARD_OPEN_RE.match(text)):
+                raise WiError(3, f"{self.path or self.id}: the description "
+                                 f"holds a decision record (line {i + 1} of "
+                                 "the body), which replacing it would drop; "
+                                 "replace the description by hand, keeping "
+                                 "the record")
         eol = self.eol
         head = eol + desc.replace("\n", eol) + eol
         if first < len(lines):
@@ -5201,16 +5221,23 @@ def cmd_repair_escapes(args):
     return 0
 
 
-def _desc_arg(value):
+def _desc_arg(value, iid="<id>"):
     """The text for `wi set <id> desc`: `-` reads stdin. Line endings become
     `\n` and the text is stripped, as `add --desc` strips it. Refused (exit
-    1, before anything is written): empty text, a line starting `## ` (it
-    would start a section), and a ``` or ~~~ fence left open (it could pair
-    with a fence below and hide a heading)."""
+    1, before anything is written; a reason never quotes the text): empty
+    text, and `—` or `--clear`, which clear other fields but never the
+    description; a line starting `## ` (it would start a section); a ``` or
+    ~~~ fence left open (it could pair with a fence below and hide a
+    heading); a line opening `decision N:` (_note_decision_refusal's rule,
+    fenced or not) or an unfenced column-0 `answer N:` line, which readers
+    would count as a decision record (only `wi raise` and `wi note` write
+    those); a line lint would flag as a secret."""
     text = sys.stdin.read() if value == "-" else value
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text:
         raise WiError(1, "desc must not be empty")
+    if text in ("—", "--clear"):
+        raise WiError(1, "desc cannot be cleared; use real text")
     lines = text.split("\n")
     for n, line in enumerate(lines, 1):
         if line.startswith("## "):
@@ -5223,11 +5250,24 @@ def _desc_arg(value):
         if n not in fenced and _fence_open(line):
             raise WiError(1, f"desc line {n + 1} opens a fence that the "
                              "description does not close; nothing written")
+    for n, line in enumerate(lines):
+        if _note_decision_refusal(line, False, iid):
+            raise WiError(1, f"desc line {n + 1} opens `decision N:`, which "
+                             "is a decision record, not description; a new "
+                             f"decision is raised with `wi raise {iid} -- "
+                             "'<question>'`; nothing written")
+        if n not in fenced and ANSWER_RE.match(line):
+            raise WiError(1, f"desc line {n + 1} opens `answer N:`, which "
+                             "is a decision record, not description; an "
+                             f"answer goes in Notes with `wi note {iid} "
+                             "--raw -- 'answer N: …'`; nothing written")
+    for n, why in secret_findings(text):
+        raise WiError(1, f"desc line {n}: {why}; nothing written")
     return text
 
 
 def _set_desc(args, root):
-    desc = _desc_arg(args.value)
+    desc = _desc_arg(args.value, args.id)
     with Lock(root):
         item = resolve_id(load_all(root, archived=True), args.id)
         item.set_desc(desc)
