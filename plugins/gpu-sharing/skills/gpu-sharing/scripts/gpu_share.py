@@ -12,6 +12,7 @@ SKILL.md.
 import argparse
 import contextlib
 import copy
+import errno
 import fcntl
 import hashlib
 import json
@@ -148,9 +149,9 @@ class Host:
         with open(os.path.join(self.proc, "sys", "kernel", "random", "boot_id")) as f:
             return f.read().strip()
 
-    def reader(self, name):
+    def reader(self, name, notes=None):
         """A reading command's checked real file, or why it is refused (reader_exec)."""
-        return reader_exec(name)
+        return reader_exec(name, notes)
 
     def run(self, argv, timeout, executable=None):
         """Run a reading command; never inside a locked section (no fork under the lock).
@@ -430,9 +431,9 @@ def dir_problem(d):
 
 def link_spots(path):
     """(each place a symlink sits while path resolves, the symlink-free path the walk ended
-    at, None), or (None, None, why). Each place is a symlink-free folder plus the link's
-    name: whoever can write that folder can retarget the link, so its folder chain is
-    judged as the real file's is. Every folder the lookup passes through is above one of
+    at, None), or (None, None, why). Each place is (a symlink-free folder plus the link's
+    name, the link's owner as this walk's lstat read it): whoever can write that folder
+    can retarget the link, so its folder chain is judged as the real file's is. Every folder the lookup passes through is above one of
     these places or above the end. The path is resolved by this one walk only: the end it
     returns is the real path its callers judge and open, never a second resolution, so a
     link swapped for a file between two walks cannot slip past both."""
@@ -459,7 +460,7 @@ def link_spots(path):
             target = os.readlink(nxt)
         except OSError as e:
             return None, None, f"{nxt} cannot be read ({e.strerror})"
-        spots.append(nxt)
+        spots.append((nxt, info.st_uid))
         if target.startswith("/"):
             cur = "/"
         todo[:0] = target.split("/")
@@ -467,10 +468,16 @@ def link_spots(path):
 
 
 def links_problem(spots, real):
-    """Why a symlink on the way to real (spots, from link_spots) may be retargeted by
-    someone else (its own folder chain fails tree_problem), or None. With tree_problem on
-    real, this covers path's own folders: each is above a link's place or above real."""
-    for s in spots:
+    """Why a symlink on the way to real (spots, from link_spots) may not be trusted, or
+    None: it must belong to this user or root (a link another user planted in a root-owned
+    sticky folder such as /tmp is theirs to point anywhere; the walk reads links itself, so
+    the kernel's protected_symlinks never applies), and its own folder chain must pass
+    tree_problem. With tree_problem on real, this covers path's own folders: each is above
+    a link's place or above real."""
+    for s, uid in spots:
+        if uid not in (os.getuid(), 0):
+            return (f"the symlink {s} on the way to {real} belongs to uid {uid}, neither "
+                    "this user nor root")
         bad = tree_problem(s, f"the symlink {s} on the way to {real}")
         if bad:
             return bad
@@ -478,34 +485,46 @@ def links_problem(spots, real):
 
 
 def interpreter(real):
-    """The interpreter a script's #! line names (its first word, split at a space or a
-    tab only, as the kernel splits it), or None: a binary, or a file this user cannot read
-    (the kernel still reads its #! line; interpreter_problem refuses such a file)."""
+    """(the interpreter a script's #! line names, None), (None, None) for a file with no
+    #! line, or (None, the OSError) when the file could not be read. The name runs from
+    after the #! and any spaces or tabs to the first space, tab, NUL or end of line, as
+    the kernel reads it."""
     try:
         fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    except OSError:
-        return None
+    except OSError as e:
+        return None, e
     try:
         head = os.read(fd, SHEBANG_MAX)
-    except OSError:
-        return None
+    except OSError as e:
+        return None, e
     finally:
         os.close(fd)
     if not head.startswith(b"#!"):
-        return None
+        return None, None
     line = head[2:].split(b"\n", 1)[0].lstrip(b" \t")
-    end = min((i for i in (line.find(b" "), line.find(b"\t")) if i >= 0), default=len(line))
-    return os.fsdecode(line[:end])
+    end = min((i for i in (line.find(b" "), line.find(b"\t"), line.find(b"\0")) if i >= 0),
+              default=len(line))
+    return os.fsdecode(line[:end]), None
 
 
-def trusted_exec(path, depth=0):
+def mode_lets_read(info):
+    """Whether a file's mode bits let this user read it (owner, then group, then others)."""
+    if info.st_uid == os.getuid():
+        return bool(info.st_mode & stat.S_IRUSR)
+    if info.st_gid == os.getgid() or info.st_gid in os.getgroups():
+        return bool(info.st_mode & stat.S_IRGRP)
+    return bool(info.st_mode & stat.S_IROTH)
+
+
+def trusted_exec(path, depth=0, notes=None):
     """(the real path to run, None), or (None, why): a program this script runs (a probe's,
     or a reading command's) is resolved through every symlink, and that real file must be
     a regular file owned by this user or root and writable by neither group nor others, and
     so must every folder above it (tree_problem) and every folder above each place a
     symlink sits on the way there (links_problem), path's own folders among them. A script's
     #! interpreter is held to the same rule, and so on to the kernel's depth. The program
-    then runs that checked path, never the name it was given."""
+    then runs that checked path, never the name it was given. notes, a list, collects what
+    was accepted unchecked (a #! line this user's mode bits do not let it read)."""
     spots, real, why = link_spots(path)
     if why:
         return None, why
@@ -525,26 +544,35 @@ def trusted_exec(path, depth=0):
         return None, f"{real} is group- or world-writable"
     bad = tree_problem(real, real) or links_problem(spots, real)
     if not bad:
-        bad = interpreter_problem(real, depth)
+        bad = interpreter_problem(real, info, depth, notes)
     return (None, bad) if bad else (real, None)
 
 
-def interpreter_problem(real, depth):
-    """Why the #! interpreter of the script real is not trusted (trusted_exec), or None."""
-    if not os.access(real, os.R_OK):
-        return f"{real} cannot be read by this user, so its #! line cannot be checked"
-    interp = interpreter(real)
+def interpreter_problem(real, info, depth, notes=None):
+    """Why the #! interpreter of the script real is not trusted (trusted_exec), or None.
+    One rule for a file that cannot be read: when its mode bits deny this user read (an
+    exec-only file of this user's or root's, in trusted folders), it is accepted and a note
+    says its #! line went unchecked; a read that fails for any other reason (an LSM's
+    denial, an I/O error) is refused."""
+    interp, err = interpreter(real)
+    if err is not None:
+        if err.errno == errno.EACCES and not mode_lets_read(info):
+            if notes is not None:
+                notes.append(f"{real} is not readable by this user (its mode bits), so its "
+                             "#! line went unchecked")
+            return None
+        return f"{real} could not be read ({err.strerror}), so its #! line cannot be checked"
     if interp is None:
         return None
     if not os.path.isabs(interp):
         return f"{real} names an interpreter that is not an absolute path ({interp!r})"
     if depth >= SHEBANG_DEPTH:
         return f"{real} nests interpreters more than {SHEBANG_DEPTH} deep"
-    why = trusted_exec(interp, depth + 1)[1]
+    why = trusted_exec(interp, depth + 1, notes)[1]
     return why and f"{real}'s interpreter: {why}"
 
 
-def reader_exec(name):
+def reader_exec(name, notes=None):
     """(the real path to run, None), or (None, why), for a reading command's first word
     (smi_cmd, apps_cmd): a bare name is looked up on PATH once, here, and only an absolute
     hit counts (a relative PATH entry would make the lookup depend on the working folder);
@@ -559,7 +587,7 @@ def reader_exec(name):
         name = found
     elif not os.path.isabs(name):
         return None, f"{name} is a relative path; give an absolute path or a bare name"
-    return trusted_exec(name)
+    return trusted_exec(name, notes=notes)
 
 
 def probes_problem(v):
@@ -811,11 +839,11 @@ def _argv(cmd, cfg):
     return [a.replace("{device}", str(cfg["device"])) for a in cmd]
 
 
-def run_reader(cfg, key):
+def run_reader(cfg, key, notes=None):
     """Run the reading command cfg[key]: its first word resolved and checked once
     (HOST.reader), then that checked file run, never the name looked up again."""
     argv = _argv(cfg[key], cfg)
-    real, why = HOST.reader(argv[0])
+    real, why = HOST.reader(argv[0], notes)
     if why:
         raise ValueError(f"{key} refused, not run: {why}")
     return HOST.run(argv, READ_TIMEOUT_S, executable=real)
@@ -824,12 +852,13 @@ def run_reader(cfg, key):
 def take_reading(cfg):
     """used, total and the apps list, taken before the lock (a subprocess, bounded)."""
     r = {"bt": HOST.boottime(), "measured": cfg["measure"], "ok": False, "error": None,
-         "used": None, "total": cfg["total_mib"], "apps": None, "sighted": False}
+         "used": None, "total": cfg["total_mib"], "apps": None, "sighted": False,
+         "notes": []}
     if not cfg["measure"]:
         r["ok"] = True
         return r
     try:
-        rc, out = run_reader(cfg, "smi_cmd")
+        rc, out = run_reader(cfg, "smi_cmd", r["notes"])
         if rc != 0:
             raise ValueError(f"exit {rc}")
         fields = out.strip().splitlines()[0].split(",")
@@ -845,7 +874,7 @@ def take_reading(cfg):
     r.update(ok=True, used=used, total=cfg["total_mib"] or total)
     apps = None
     try:
-        rc, out = run_reader(cfg, "apps_cmd")
+        rc, out = run_reader(cfg, "apps_cmd", r["notes"])
         if rc == 0:
             apps = []
             for line in out.splitlines():
@@ -1966,7 +1995,8 @@ def read_pid_file(path):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError as e:
-        return None, f"pid_file cannot be read ({e.strerror}; a symlink is refused)"
+        return None, (f"pid_file cannot be read ({e.strerror}"
+                      + ("; a symlink is refused)" if e.errno == errno.ELOOP else ")"))
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -2022,7 +2052,8 @@ def run_probes(cfg):
     out, end = [], time.monotonic() + PROBES_BUDGET_S
     for p in cfg["probes"]:
         left = end - time.monotonic()
-        real, refused = trusted_exec(p["cmd"][0])
+        unchecked = []
+        real, refused = trusted_exec(p["cmd"][0], notes=unchecked)
         if refused:
             rc, raw, why = None, b"", f"refused, not run: {refused}"
         elif left <= 0:
@@ -2036,7 +2067,7 @@ def run_probes(cfg):
         pid, pid_why = read_pid_file(p["pid_file"]) if p.get("pid_file") else (None, None)
         out.append({"name": clean(p["name"]), "result": result, "line": line,
                     "why": why or (None if result != "unknown" else f"exit {rc}"),
-                    "pid": pid, "pid_why": pid_why})
+                    "pid": pid, "pid_why": pid_why, "notes": unchecked})
     return out
 
 
@@ -2207,10 +2238,13 @@ def _inspect(args):
                      + (f" ({p['why']})" if p["why"] else "")
                      + (f": {p['line']}" if p["line"] else "")
                      + ("" if p["pid"] is not None else
-                        f"; covers no app ({p['pid_why'] or 'no pid_file'})"))
+                        f"; covers no app ({p['pid_why'] or 'no pid_file'})")
+                     + "".join(f"; note: {n}" for n in p["notes"]))
+    lines += [f"reading note: {n}" for n in reading.get("notes") or []]
     verdict, evidence = judge(reading, cfg, apps, probes)
     lines += notes + [f"verdict: {verdict}"] + ["  " + e for e in evidence] + [NOT_A_GRANT]
-    return 0, lines, dict(data, reading={k: reading[k] for k in ("used", "total", "ok", "error")},
+    return 0, lines, dict(data, reading={k: reading.get(k) for k in ("used", "total", "ok", "error",
+                                                                     "notes")},
                           mode=mode, blind_reason=why_blind, idle_floor_mib=floor,
                           apps=apps, unlisted_mib=unlisted,
                           holds=holds, queue=queue_order((st or {}).get("tickets", [])),
@@ -2338,7 +2372,7 @@ def runs_fd(d, create=False):
 def exit_line(d, name):
     """The last EXIT line of run log name, or None (still running, or killed by SIGKILL)."""
     try:
-        runs = runs_fd(d)
+        runs = runs_fd(d)  # a runs/ that is a symlink, not a folder, or not private: unread
     except Fail:
         return None
     try:

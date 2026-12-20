@@ -682,7 +682,7 @@ mutant("a link's .. ignored", IN + "Inspect.test_link_spots_follow_relative_and_
        PY, ("            cur = os.path.dirname(cur)\n            continue", "            continue"))
 mutant("a script's interpreter unchecked",
        IN + "Inspect.test_interpreter_in_a_writable_folder_refused", PY,
-       ("        bad = interpreter_problem(real, depth)", "        bad = None"))
+       ("        bad = interpreter_problem(real, info, depth, notes)", "        bad = None"))
 mutant("a relative interpreter looked up", IN + "Inspect.test_relative_interpreter_refused", PY,
        ('    if not os.path.isabs(interp):\n        return f"{real} names',
         '    if False:\n        return f"{real} names'))
@@ -706,9 +706,9 @@ mutant("a reading command run by its name again",
         "return HOST.run(argv, READ_TIMEOUT_S, executable=None)"))
 mutant("a symlinked pid_file followed", IN + "Inspect.test_symlinked_pid_file_vouches_for_nothing",
        PY, ("fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)\n"
-            "    except OSError as e:\n        return None, f\"pid_file",
+            "    except OSError as e:\n        return None, (f\"pid_file",
             "fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)\n"
-            "    except OSError as e:\n        return None, f\"pid_file"))
+            "    except OSError as e:\n        return None, (f\"pid_file"))
 mutant("folders above a pid_file unchecked",
        IN + "Inspect.test_pid_file_in_a_writable_folder_vouches_for_nothing", PY,
        ('bad = bad or tree_problem(real, "pid_file") or links_problem(spots, real)',
@@ -737,16 +737,38 @@ mutant("a pid_file's walk not matched to the file opened",
        IN + "Inspect.test_pid_file_folder_link_swapped_before_the_walk_vouches_for_nothing", PY,
        ("        if not bad and end != real:", "        if False:"))
 mutant("a #! line split at any whitespace", IN + "Inspect.test_interpreter_split_at_space_and_tab_only",
-       PY, ('    line = head[2:].split(b"\\n", 1)[0].lstrip(b" \\t")\n'
-            "    end = min((i for i in (line.find(b\" \"), line.find(b\"\\t\")) if i >= 0), "
-            "default=len(line))\n    return os.fsdecode(line[:end])",
-            '    words = head[2:].split(b"\\n", 1)[0].split()\n'
-            '    return os.fsdecode(words[0]) if words else ""'))
-mutant("an unreadable program's #! line unchecked", IN + "Inspect.test_unreadable_program_refused",
-       PY, ("    if not os.access(real, os.R_OK):", "    if False:"))
+       PY, ('    end = min((i for i in (line.find(b" "), line.find(b"\\t"), line.find(b"\\0")) if i >= 0),\n'
+            '              default=len(line))',
+            '    end = len(line.split()[0]) if line.split() else 0'))
+mutant("an exec-only program refused",
+       IN + "Inspect.test_program_its_mode_bits_do_not_let_us_read_accepted_with_a_note",
+       PY, ("        if err.errno == errno.EACCES and not mode_lets_read(info):", "        if False:"))
 mutant("a run log that is not a file written", R + "RunLog.test_fifo_with_a_reader_at_the_log_path",
        PY, ('        if not stat.S_ISREG(os.fstat(fd).st_mode):\n            raise OSError(f"run log',
             '        if False:\n            raise OSError(f"run log'))
+# --- fix round 2 (b89c)
+mutant("a link another user owns trusted", IN + "Inspect.test_link_owned_by_another_user_refused",
+       PY, ("        if uid not in (os.getuid(), 0):\n            return (f\"the symlink",
+            "        if False:\n            return (f\"the symlink"))
+mutant("a #! name not ended at NUL", IN + "Inspect.test_interpreter_name_ends_at_nul", PY,
+       ('line.find(b"\\t"), line.find(b"\\0"))', 'line.find(b"\\t"))'))
+mutant("a read refused by more than the mode bits accepted",
+       IN + "Inspect.test_a_read_refused_despite_the_mode_bits_is_refused", PY,
+       ("        if err.errno == errno.EACCES and not mode_lets_read(info):",
+        "        if err.errno == errno.EACCES:"))
+mutant("status reads a run log by path", P + "RunLogsFolderLink.test_symlinked_runs_is_never_read",
+       PY, ("        runs = runs_fd(d)  # a runs/ that is a symlink, not a folder, or not private: unread\n"
+            "    except Fail:\n        return None\n    try:\n"
+            "        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,\n"
+            "                     dir_fd=runs)\n    except OSError:\n        return None\n"
+            "    finally:\n        os.close(runs)",
+            "        runs = None\n    except Fail:\n        return None\n    try:\n"
+            "        fd = os.open(os.path.join(d, RUNS, name), os.O_RDONLY | os.O_NONBLOCK\n"
+            "                     | os.O_NOFOLLOW | os.O_CLOEXEC)\n    except OSError:\n"
+            "        return None"))
+mutant("every pid_file open error blamed on a symlink",
+       IN + "Inspect.test_missing_pid_file_names_no_symlink", PY,
+       ('if e.errno == errno.ELOOP else ")"', 'if True else ")"'))
 mutant("init judges a second open, not the dir it set", E + "Init.test_init_judges_the_dir_it_opened",
        PY, ("        dfd = keep_dir(d, fd)  # refuses", "        dfd = dir_fd(d)  # refuses"))
 

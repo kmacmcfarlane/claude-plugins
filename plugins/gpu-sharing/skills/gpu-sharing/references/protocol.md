@@ -161,7 +161,8 @@ the name looked up again. A refused `smi_cmd` is a failed reading, run never; a 
 `apps_cmd` leaves the reading blind. When the interpreter or `nvidia-smi` itself belongs to
 a third account (neither root nor the user), or sits in a folder others can write, copy it
 into a folder of your own (`0700` or `0755`) and name that copy, or set `measure: false`
-(and pin `total_mib`).
+(and pin `total_mib`). A program of the user's or root's that the user cannot read is
+accepted as the probes' rule says, with a reading note; it needs no copy.
 A reading command that outlives its 10 s timeout is killed with its process group, and the
 caller gives up after a further second. A total at or below the reserve counts as a failed
 reading. Memory only: utilisation is never read, because an idle card has been seen reading full
@@ -282,19 +283,25 @@ file must be a regular file owned by the user or root and writable by neither gr
 others, and so must every folder above it up to `/` (the sticky `/tmp` rule above). The
 same folder rule holds for every place a symlink sits on the way there, `cmd[0]`'s own
 folders among them (whoever can write the folder a link sits in can point it elsewhere),
-and at most 40 links are followed. A script's interpreter is held to the same rule: the
+and each link must itself belong to the user or root (a link another user made in a
+root-owned sticky folder such as `/tmp` is theirs to repoint; the script reads links
+itself, so the kernel's `protected_symlinks` does not apply); at most 40 links are
+followed. A script's interpreter is held to the same rule: the
 first word of its `#!` line must be an absolute path, and that program is checked as
-above, its own `#!` too, at most 4 deep; the line is split at a space or a tab, as the
-kernel splits it. A program this user cannot read is refused: the kernel reads a script's
-`#!` line without read permission, so its interpreter could not be checked. An
+above, its own `#!` too, at most 4 deep; the name runs to the first space, tab, NUL or
+end of line, as the kernel reads it. One rule covers a program the script cannot read:
+when its mode bits deny the user read (an exec-only file of the user's or root's, in
+trusted folders), it is accepted and its evidence says its `#!` line went unchecked (the
+kernel reads that line without read permission); a read that fails for any other reason,
+such as a security module's denial or an I/O error, is refused. An
 interpreter that looks its program up again, such as `/usr/bin/env python3`, is checked
 only as itself; the program it finds on `PATH` is not, so name the interpreter by its
-absolute path. A script passed to an interpreter as
-an argument (`cmd: [<python>, <script>]`) is only an argument and is not checked: make the
-script `cmd[0]`, with its `#!` line. Not checked at all: `binfmt_misc` handlers, and a
-program's dynamic loader and the libraries it loads. A program that fails any of this is
-refused, not run, and `unknown`. The probe then runs that checked real file, never `cmd[0]` looked up again,
-so a symlink swapped after the check changes nothing. Its
+absolute path. A script passed to an interpreter as an argument
+(`cmd: [<python>, <script>]`) is only an argument and is not checked: make the script
+`cmd[0]`, with its `#!` line. Not checked at all: `binfmt_misc` handlers, and a program's
+dynamic loader and the libraries it loads. A program that fails any of this is refused,
+not run, and `unknown`. The probe then runs that checked real file, never `cmd[0]` looked
+up again, so a symlink swapped after the check changes nothing. Its
 first output line (capped, control characters stripped) is shown; at most 4096 bytes of
 output are kept. A probe covers an app only through its `pid_file`: the PID it holds and
 every app below it, and only when the file is no older than that process (an older file is

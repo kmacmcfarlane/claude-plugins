@@ -34,8 +34,8 @@ def fake_run(self, argv, timeout, executable=None):
 _reader = gs.Host.reader
 
 
-def fake_reader(self, name):
-    return (name, None) if name in ("fake-smi", "fake-apps") else _reader(self, name)
+def fake_reader(self, name, notes=None):
+    return (name, None) if name in ("fake-smi", "fake-apps") else _reader(self, name, notes)
 
 
 gs.Host.run = fake_run

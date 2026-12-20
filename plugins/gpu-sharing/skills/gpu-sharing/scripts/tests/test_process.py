@@ -451,6 +451,26 @@ class RunLogs(Proc):
         self.assertNotIn(True, seen)
 
 
+class RunLogsFolderLink(Proc):
+    """status reads a run log only under a private runs/ opened by descriptor: a runs/ that
+    is a symlink to a folder holding a log with an EXIT line shows no EXIT line."""
+
+    def test_symlinked_runs_is_never_read(self):
+        self.host.add_proc(700, 1, 77)
+        self.hold("a")
+        self.plant("a", {"pid": 700, "start_ticks": 77, "pidns": INIT, "role": "wrapper",
+                         "log": "g-x.700.log"})
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir(mode=0o700)
+        os.chmod(elsewhere, 0o700)
+        (elsewhere / "g-x.700.log").write_text("START g-x\nEXIT 0\n")
+        os.symlink(elsewhere, Path(self.dir, "runs"))
+        code, out, _ = self.gs("status")
+        self.assertEqual(code, 0)
+        self.assertIn("pid 700 ? (wrapper): alive; log ", out)
+        self.assertNotIn("EXIT", out)
+
+
 class ForkGuard(Case):
     def test_no_fork_under_the_lock(self):
         with gs.locked(self.dir):

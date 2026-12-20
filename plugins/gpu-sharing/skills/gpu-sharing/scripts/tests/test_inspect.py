@@ -5,6 +5,7 @@ by the real probe runner, with real timeouts. Each check has a mutant in test_mu
 Invented figures, card of 24000 MiB, idle floor 512 MiB (slack_card 1200 MiB).
 """
 import contextlib
+import errno
 import fcntl
 import io
 import json
@@ -390,7 +391,8 @@ class Inspect(Case):
         os.symlink("../bin/ok", b / "up")
         spots, end, why = gs.link_spots(str(self.tmp / "rel" / "up"))
         self.assertIsNone(why)
-        self.assertEqual(spots, [str(self.tmp / "rel"), str(b / "up")])
+        self.assertEqual([s for s, _ in spots], [str(self.tmp / "rel"), str(b / "up")])
+        self.assertEqual({uid for _, uid in spots}, {os.getuid()})
         self.assertEqual(end, str(b / "ok"))
 
     def test_too_many_symlinks_refused(self):
@@ -474,16 +476,73 @@ class Inspect(Case):
         prog = self.tmp / "bin" / "s"
         prog.write_bytes(b"#! /x/a\x0bb\tc d\n")
         os.chmod(prog, 0o755)
-        self.assertEqual(gs.interpreter(str(prog)), "/x/a\x0bb")
+        self.assertEqual(gs.interpreter(str(prog)), ("/x/a\x0bb", None))
 
-    def test_unreadable_program_refused(self):
-        """The kernel reads a script's #! line without read permission; this user cannot,
-        so the interpreter it names cannot be checked: refused."""
+    def test_interpreter_name_ends_at_nul(self):
+        """The name ends at a NUL, as the kernel reads it: never a NUL handed to the walk
+        (which would raise and crash inspect)."""
+        self.bin_dir()
+        prog = self.tmp / "bin" / "s"
+        prog.write_bytes(b"#!/bin/sh\0junk\necho queue empty\n")
+        os.chmod(prog, 0o755)
+        self.assertEqual(gs.interpreter(str(prog)), ("/bin/sh", None))
+        real, why = gs.trusted_exec(str(prog))
+        self.assertIsNone(why)
+        self.assertEqual(real, str(prog))
+
+    def test_link_owned_by_another_user_refused(self):
+        """A link in a root-owned sticky folder such as /tmp may belong to another user, who
+        can point it anywhere: refused. The owner the check reads is faked (making a real
+        link of another user's needs root)."""
+        self.bin_dir()
+        real = self.script("bin/ok", 0o755)
+        link = self.tmp / "probe-link"
+        os.symlink(real, link)
+        self.assertEqual(gs.trusted_exec(str(link))[0], real)
+        walk = gs.link_spots
+
+        def foreign(path):
+            spots, end, why = walk(path)
+            return [(s, 4242) for s, _ in spots or []], end, why
+        gs.link_spots = foreign
+        self.addCleanup(setattr, gs, "link_spots", walk)
+        got, why = gs.trusted_exec(str(link))
+        self.assertIsNone(got)
+        self.assertIn("belongs to uid 4242", why)
+
+    def test_program_its_mode_bits_do_not_let_us_read_accepted_with_a_note(self):
+        """An exec-only file of this user's, in trusted folders: accepted, and its evidence
+        says its #! line went unchecked."""
         self.bin_dir()
         prog = self.script("bin/ok", 0o311)
+        notes = []
+        real, why = gs.trusted_exec(prog, notes=notes)
+        self.assertIsNone(why)
+        self.assertEqual(real, prog)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("went unchecked", notes[0])
+        self.config_with(probes=[{"name": "srv", "cmd": [prog], "pid_file": self.server()}])
+        self.assertIn("#! line went unchecked", self.text())
+        self.assertIn("went unchecked", self.inspect()["probes"][0]["notes"][0])
+
+    def test_a_read_refused_despite_the_mode_bits_is_refused(self):
+        """The mode bits let this user read the file, but the read fails anyway (an LSM's
+        denial, faked): its #! line cannot be checked, so it is refused."""
+        self.bin_dir()
+        prog = self.script("bin/ok", 0o755)
+        real_interp = gs.interpreter
+        gs.interpreter = lambda path: (None, PermissionError(errno.EACCES, "Permission denied"))
+        self.addCleanup(setattr, gs, "interpreter", real_interp)
         real, why = gs.trusted_exec(prog)
         self.assertIsNone(real)
+        self.assertIn("could not be read", why)
+
+    def test_missing_pid_file_names_no_symlink(self):
+        self.server()
+        self.config_with(probes=[probe("srv", 0, pid_file=str(self.tmp / "absent.pid"))])
+        why = self.inspect()["probes"][0]["pid_why"]
         self.assertIn("cannot be read", why)
+        self.assertNotIn("symlink", why)
 
     def test_self_naming_interpreter_bounded(self):
         """A script whose #! names itself is followed only to the kernel's depth."""

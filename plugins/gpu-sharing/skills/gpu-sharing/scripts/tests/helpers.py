@@ -116,9 +116,9 @@ class FakeHost(gs.Host):
 
     FAKES = ("nvidia-smi", "fake-smi", "fake-apps")
 
-    def reader(self, name):
+    def reader(self, name, notes=None):
         """The fake reading commands pass; any other is checked as on a real host."""
-        return (name, None) if name in self.FAKES else gs.Host.reader(self, name)
+        return (name, None) if name in self.FAKES else gs.Host.reader(self, name, notes)
 
     def run(self, argv, timeout, executable=None):
         assert not gs.LOCK_HELD, "a subprocess under the lock"
