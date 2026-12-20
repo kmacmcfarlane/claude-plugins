@@ -122,7 +122,8 @@ Work
     `waiting (<decision N on <phase item> | reopen <plain name> | the session drives
     <phase>>)`, and a phase item under it is never dispatched. Otherwise the row's `next`
     is `dispatch now` or `resume`, and the dispatch runs the umbrella's record (the
-    `dev-cycle` skill's Step 0.2).
+    `dev-cycle` skill's Step 0.2). A reopen item (`reopen <what>`) is not a phase item:
+    it is its own row and runs its own record.
 
   `next` says what happens to each row: `dispatch now`, `resume`, `after <plain name>`
   (a dependency or the same files; its tag too when the message has not yet shown that

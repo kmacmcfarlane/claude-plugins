@@ -238,11 +238,12 @@ item. Inside it these rows are read in order, first match wins, and rows 0–16 
 | # | Found | Place |
 |---|---|---|
 | R1 | the reopened phase's gate (G1 for Reopen requirements, G2 for Reopen architecture), or a later gate its impact list names, with no Gates passed line ending `after <its serial>`, taken in gate order, and only gates before the held gate (`references/gates.md` § 3, (d)) | that gate's re-run: pair `<R>:<phase>`; with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's reopen words (the `answer N:` on the item U's `gate:` rider names; store-less, the `answer:` line in U's scratchpad record) and its impact list, which never names the held gate or any later gate; then the review on the delta, the gate decision on R, and on its approval the line `G<n> passed <date> (<ref>) after <its serial>` |
-| R3 | the reopen has no held gate (raised after G3), its impact list names G3, and the revised features are not all filed | the G3 re-run's filing (§ The work item, After a later reopen) |
+| R3 | with a store, the reopen has no held gate (raised after G3), its impact list names G3, and the revised features are not all filed | the G3 re-run's filing (§ The work item, After a later reopen) |
 | R4 | otherwise | close: a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a store, `$WI done <R>` and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
 
 R2, the reopen's landing of the docs it touched, comes with the landings; rows keep their
-numbers. Once R is done (store-less: its closed line written), row 1 no longer matches in
+numbers. Store-less, R3 never matches: the Report lists the revised features to file, and
+R4 closes. Once R is done (store-less: its closed line written), row 1 no longer matches in
 U's record; the phase item's dep on R is resolved, so U's run is ready again, and the step
 whose gate was answered with the reopen writes a fresh pair: a planner revision against the
 reopen serial (a new serial with its `Supersedes`), its gate review, and a new gate decision
@@ -333,15 +334,22 @@ items carry the run:
   ```bash
   $WI add "Reopen <what>: <project>" -t task --parent <U> --tag foundation-phase \
       --desc "foundation <slug>: reopen <what>" --ref <series path> --json
-  $WI claim <reopen id>
   $WI note <reopen id> -- "reopened by decision N on <phase item>"
+  $WI claim <reopen id>
   ```
 
-  The last line keys it to its answer: a (d) answer whose reopen already exists, an item
-  recording `reopened by decision N` for this N (store-less, a reopen record whose first
-  line is this pair's (d) `answer:` line), is not filed again. A second reopen of the
-  same phase, from another answer, is filed, its `<what>` taking the next free suffix
-  (`requirements-2`).
+  **Its key** is the answer that filed it, written right after the add and before the
+  claim: with a store, the item recording `reopened by decision N on <phase item>` for that
+  answer's N; store-less, the reopen record whose first line is that pair's (d) `answer:`
+  line. Every reader of "that reopen" finds it by this key: the not-filed-again check
+  here, and the `dev-cycle` skill's foundation bullet, rules 2 and 4. Before filing:
+  - a reopen this answer keys already exists, open or done: it is not filed again, only
+    claimed when it is open and not yet yours;
+  - otherwise an open `reopen <what>` item under U with no `reopened by` line (a filing
+    cut short between its add and its note) is adopted: the note is added to it, then the
+    claim;
+  - otherwise it is filed as above. A second reopen of the same phase, from another
+    answer, is filed, its `<what>` taking the next free suffix (`requirements-2`).
 
   It is the root of its own record: pair refs `<R>:<step>`, worktrees and branches
   `<R>-<step>`. Store-less, R is `<slug>-reopen-<what>`, its record
@@ -468,7 +476,8 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
   where it was reported.
 - **A reopen in flight** — a `re-run after <reopen serial>` row with no line ending
   `after <that serial>`, and no reopen item for it: adoption files R for that serial
-  (§ The work item, A reopen; store-less, it opens R's record from the serial), so row
+  (§ The work item, A reopen, its key line `reopened by <reopen serial> (adopted)`, since
+  no answer filed it; store-less, it opens R's record from the serial), so row
   1's open-reopen arms find it and its record runs by § Reopens.
 - A decisions item stays what it is. Parked features already depending on the plan item
   are recorded as provisional, never re-parked.

@@ -222,8 +222,10 @@ the plan agent revises, by a new serial.
      - **The pair.** Keep the record's last pair when its ref is `<U>:<the step § Finding
        the place names now>` (a reopen's record: `<R>:<step>`); otherwise write that
        step's pair (rule 7). The keep yields to a gate answer that ends the pass. A pair is
-       never kept when its gate decision was answered (c) revise, or (d) reopen and that
-       reopen's item is done (store-less: its `reopen <what> closed` line exists): the step
+       never kept when its gate decision was answered (c) revise, or (d) reopen and the
+       reopen that answer keys is done (the `foundation` skill's `references/state.md`
+       § The work item, A reopen, its key; store-less: the keyed record's `reopen <what>
+       closed` line exists): the step
        writes a fresh pair with the same ref. **Where the fresh pass reads the answer**:
        its planner dispatch reads the operator's revise words from the pair before — the
        `answer N:` on the phase item that the earlier pair's `gate:` rider names
@@ -278,7 +280,8 @@ the plan agent revises, by a new serial.
      - **After any carry**, the step's gate decision is raised with the carried findings,
        even at a `reported` gate (below).
      - **A fresh pair per pass.** A pair whose gate was answered with revise (option (c)),
-       or with a reopen (option (d)) whose reopen is now closed, is never kept: the step
+       or with a reopen (option (d)) whose reopen, found by that answer's key (rule 2), is
+       now closed, is never kept: the step
        writes a fresh pair with the same ref, and its count starts at zero (rule 2). A
        resume of the same step otherwise keeps its pair and its count.
 
@@ -316,7 +319,9 @@ the plan agent revises, by a new serial.
   record), makes the phase item depend on it, and the loop meets row 1. A (d) answer that
   already has its reopen, keyed on this answer (an item recording `reopened by decision N`
   for this N; store-less, a reopen record whose first line is this pair's (d) `answer:`), is
-  not filed again. The reopen re-runs only gates before the held gate (that skill's
+  not filed again, only claimed when open and not yet yours; an open unkeyed `reopen
+  <what>` item under U is adopted and keyed first (that file's § The work item, A
+  reopen). The reopen re-runs only gates before the held gate (that skill's
   `references/gates.md` § 3, (d)), which stays U's; the reopen's record then runs by that file's § Reopens, rows R1, R3
   and R4, and its R4 hands U back. An adopt answer at gate G0 ends
   the run as the `foundation` skill's `references/state.md` § The work item, After an

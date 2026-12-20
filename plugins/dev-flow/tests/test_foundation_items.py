@@ -143,8 +143,7 @@ PRESENT = [
      "never kept when its gate decision was answered (c) revise,",
      ("answered (c) revise, or (d) reopen", "answered (d) reopen")),
     ("fresh pair: closed-reopen arm", DC, "bullet",
-     "(d) reopen and that reopen's item is done (store-less: its `reopen <what> closed` line "
-     "exists)", None),
+     "(d) reopen and the reopen that answer keys is done", None),
     ("fresh pass reads the revise words", DC, "bullet",
      "its planner dispatch reads the operator's revise words from the pair before", None),
     ("fresh pair kept on resume", DC, "bullet",
@@ -549,7 +548,7 @@ PRESENT += [
     ("R1: never names the held gate or later", STATE, "reopens",
      "which never names the held gate or any later gate", (" or any later gate", "")),
     ("R3: no held gate", STATE, "reopens",
-     "| R3 | the reopen has no held gate (raised after G3), its impact list names G3",
+     "the reopen has no held gate (raised after G3), its impact list names G3",
      ("the reopen has no held gate (raised after G3), ", "")),
     ("row 1: third arm ignores the held gate", STATE, "row1",
      "the held gate's row and later ones ignored", None),
@@ -589,8 +588,7 @@ PRESENT += [
     ("R records its answer", STATE, "work_item",
      "$WI note <reopen id> -- \"reopened by decision N on <phase item>\"", None),
     ("not filed again: keyed on the answer (state)", STATE, "work_item",
-     "an item recording `reopened by decision N` for this N (store-less, a reopen record "
-     "whose first line is this pair's (d) `answer:` line), is not filed again", None),
+     "a reopen this answer keys already exists, open or done: it is not filed again", None),
     ("a second reopen of the same phase is filed", STATE, "work_item",
      "A second reopen of the same phase, from another answer, is filed", None),
     ("not filed again: keyed on the answer (SKILL)", DC, "bullet",
@@ -599,9 +597,49 @@ PRESENT += [
      "its first line a copy of U's (d) `answer:` line", None),
     # adoption of an in-flight reopen
     ("adoption: a reopen in flight gets its R", STATE, "older",
-     "adoption files R for that serial (§ The work item, A reopen; store-less, it opens R's "
-     "record from the serial)", None),
+     "adoption files R for that serial (§ The work item, A reopen, its key line `reopened by "
+     "<reopen serial> (adopted)`, since no answer filed it; store-less, it opens R's record "
+     "from the serial)", None),
 ]
+# Finish round (review 4): one key for "that reopen", written before the claim; store-less
+# R3; a reopen item is its own idle-turn row.
+PRESENT += [
+    ("the key defined", STATE, "work_item",
+     "**Its key** is the answer that filed it, written right after the add and before the "
+     "claim", None),
+    ("the key, store-less", STATE, "work_item",
+     "store-less, the reopen record whose first line is that pair's (d) `answer:` line",
+     None),
+    ("every reader uses the key", STATE, "work_item",
+     "Every reader of \"that reopen\" finds it by this key: the not-filed-again check here, "
+     "and the `dev-cycle` skill's foundation bullet, rules 2 and 4.", None),
+    ("an existing reopen is only claimed", STATE, "work_item",
+     "only claimed when it is open and not yet yours", None),
+    ("an unkeyed reopen is adopted and keyed", STATE, "work_item",
+     "otherwise an open `reopen <what>` item under U with no `reopened by` line (a filing cut "
+     "short between its add and its note) is adopted: the note is added to it, then the "
+     "claim", None),
+    ("rule 2 reads the key", DC, "bullet",
+     "§ The work item, A reopen, its key; store-less: the keyed record's `reopen <what> "
+     "closed` line exists", None),
+    ("rule 4 reads the key", DC, "bullet",
+     "whose reopen, found by that answer's key (rule 2), is now closed", None),
+    ("(d): unkeyed item adopted first (SKILL)", DC, "bullet",
+     "an open unkeyed `reopen <what>` item under U is adopted and keyed first", None),
+    ("(d): existing reopen only claimed (SKILL)", DC, "bullet",
+     "not filed again, only claimed when open and not yet yours", None),
+    ("bindings: the key before the claim", BIND, None,
+     "then its key, `$WI note <reopen id> -- \"reopened by decision N on <this item>\"`, then "
+     "`$WI claim <reopen id>`", None),
+    ("R3 is a store's", STATE, "reopens", "| R3 | with a store,", ("| R3 | with a store,", "| R3 |")),
+    ("store-less R3 never matches", STATE, "reopens",
+     "Store-less, R3 never matches: the Report lists the revised features to file, and R4 "
+     "closes.", None),
+    ("idle: a reopen item is its own row", IDLE, "work_rows",
+     "A reopen item (`reopen <what>`) is not a phase item: it is its own row and runs its "
+     "own record.", None),
+]
+
 ABSENT += [
     ("one held-gate wording: no 'U holds open'", STATE, None, "the one U holds open"),
     ("one rider home: not the umbrella's record", RECORD, None,
@@ -654,7 +692,18 @@ def order_problems(texts):
         out.append("the adopt path's order")
     if not in_order(scoped(texts, STATE, "reopens"), REOPEN_ORDER):
         out.append("the reopen rows' order")
+    if not in_order(reopen_block(texts), KEY_ORDER):
+        out.append("the reopen filing's order")
     return out
+
+
+KEY_ORDER = ["$WI add \"Reopen <what>", "$WI note <reopen id>", "$WI claim <reopen id>"]
+
+
+def reopen_block(texts):
+    sec = between(texts[STATE], "- **A reopen** is its own item", "**Its key**")
+    m = re.search(r"```bash\n(.*?)```", sec, re.S)
+    return m.group(1) if m else ""
 
 
 # ---- the filing block -------------------------------------------------------------------
@@ -794,6 +843,14 @@ class TestMutants(unittest.TestCase):
         s = mutate(s, "1. **Raise only what is unrecorded.**",
                    "1. **Write U's line last**. **Raise only what is unrecorded.**")
         self.assertIn("the adopt path's order", order_problems(with_file(self.texts, STATE, s)))
+
+    def test_reopen_claim_before_key(self):
+        s = self.texts[STATE]
+        note = '  $WI note <reopen id> -- "reopened by decision N on <phase item>"\n'
+        claim = "  $WI claim <reopen id>\n"
+        self.assertIn(note + claim, s)
+        texts = with_file(self.texts, STATE, s.replace(note + claim, claim + note, 1))
+        self.assertIn("the reopen filing's order", order_problems(texts))
 
     def test_reopen_rows_swapped(self):
         s = mutate(self.texts[STATE], "| R3 |", "| RX |")
