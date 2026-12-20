@@ -47,6 +47,7 @@ class FakeHost(gs.Host):
         self.slept = 0.0
         self.on_sleep = None  # a test's hook, called after each sleep with the host
         self.readings = 0
+        self.before_run = None
         self.set_ns(INIT)
         self.mounts("ext4")
         # the boot time in wall seconds: a fake process started at tick N began N/100 s after
@@ -113,8 +114,18 @@ class FakeHost(gs.Host):
         self.wall += s
         self.slept += s
 
-    def run(self, argv, timeout):
+    FAKES = ("nvidia-smi", "fake-smi", "fake-apps")
+
+    def reader(self, name, notes=None):
+        """The fake reading commands pass; any other is checked as on a real host."""
+        return (name, None) if name in self.FAKES else gs.Host.reader(self, name, notes)
+
+    def run(self, argv, timeout, executable=None):
         assert not gs.LOCK_HELD, "a subprocess under the lock"
+        if argv[0] not in self.FAKES:  # a real program a test wrote: run as on a host
+            if self.before_run:  # a test's hook, between the check and the run
+                self.before_run()
+            return gs.Host.run(self, argv, timeout, executable=executable)
         if argv[0] == "nvidia-smi":  # the defaults, when no config.json names the fakes
             argv = ["fake-smi" if "--query-gpu=memory.used,memory.total" in argv
                     else "fake-apps"]
@@ -203,6 +214,8 @@ def driver(args, **kw):
 def real_dir(tmp, config=None):
     """A state dir made through the driver, for real-time subprocess tests."""
     d = str(tmp / "state")
+    os.makedirs(tmp, mode=0o700, exist_ok=True)
+    os.chmod(tmp, 0o700)  # whatever the umask: the folders above the state dir must be private
     p = driver(["init", "--dir", d])
     p.communicate(timeout=30)
     assert p.returncode == 0

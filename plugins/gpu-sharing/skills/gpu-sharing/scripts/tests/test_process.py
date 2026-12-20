@@ -418,7 +418,8 @@ class RunLogs(Proc):
         self.hold("a")
         self.plant("a", {"pid": 700, "start_ticks": 77, "pidns": INIT, "role": "wrapper",
                          "log": "g-x.700.log"})
-        os.makedirs(Path(self.dir, "runs"))
+        os.makedirs(Path(self.dir, "runs"), mode=0o700)
+        os.chmod(Path(self.dir, "runs"), 0o700)  # whatever the umask
         os.mkfifo(Path(self.dir, "runs", "g-x.700.log"))
 
     def bounded(self, *args):
@@ -438,9 +439,9 @@ class RunLogs(Proc):
     def test_break_reads_no_log_under_the_lock(self):
         seen, real = [], gs.exit_line
 
-        def spy(path):
+        def spy(*a):
             seen.append(gs.LOCK_HELD)
-            return real(path)
+            return real(*a)
         gs.exit_line = spy
         self.addCleanup(setattr, gs, "exit_line", real)
         code, _, err = self.bounded("break", "--holder", "a", "--operator-approved",
@@ -448,6 +449,26 @@ class RunLogs(Proc):
         self.assertEqual(code, 7)
         self.assertIn("pid 700", err)
         self.assertNotIn(True, seen)
+
+
+class RunLogsFolderLink(Proc):
+    """status reads a run log only under a private runs/ opened by descriptor: a runs/ that
+    is a symlink to a folder holding a log with an EXIT line shows no EXIT line."""
+
+    def test_symlinked_runs_is_never_read(self):
+        self.host.add_proc(700, 1, 77)
+        self.hold("a")
+        self.plant("a", {"pid": 700, "start_ticks": 77, "pidns": INIT, "role": "wrapper",
+                         "log": "g-x.700.log"})
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir(mode=0o700)
+        os.chmod(elsewhere, 0o700)
+        (elsewhere / "g-x.700.log").write_text("START g-x\nEXIT 0\n")
+        os.symlink(elsewhere, Path(self.dir, "runs"))
+        code, out, _ = self.gs("status")
+        self.assertEqual(code, 0)
+        self.assertIn("pid 700 ? (wrapper): alive; log ", out)
+        self.assertNotIn("EXIT", out)
 
 
 class ForkGuard(Case):

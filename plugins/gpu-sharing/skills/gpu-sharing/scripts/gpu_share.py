@@ -12,6 +12,7 @@ SKILL.md.
 import argparse
 import contextlib
 import copy
+import errno
 import fcntl
 import hashlib
 import json
@@ -19,6 +20,7 @@ import math
 import os
 import secrets
 import select
+import shutil
 import signal
 import stat
 import subprocess
@@ -51,6 +53,10 @@ ANCESTRY_STEPS = 64
 PID_MAX = 1 << 22  # the kernel's highest possible PID
 MAX_PIDS = 64  # PIDs attached to one hold
 NSPID_MAX = 33  # PID namespaces nest at most 32 deep
+SYMLINK_HOPS = 40  # the kernel's own limit on the symlinks one lookup follows
+SHEBANG_MAX = 256  # bytes of a script's #! line read
+SHEBANG_DEPTH = 4  # interpreters the kernel nests at most
+RUNS = "runs"  # the run logs, under the state dir
 KILL_WAIT_MAX_S = 30
 OVERTIME_MIN_S = 600  # a hold is breakable this long past its expected end, or 25 % of its estimate
 REPORT_WAIT_S = 2 * READ_TIMEOUT_S + LOCK_TIMEOUT_S + 15  # a detached wrapper's attach report
@@ -143,12 +149,18 @@ class Host:
         with open(os.path.join(self.proc, "sys", "kernel", "random", "boot_id")) as f:
             return f.read().strip()
 
-    def run(self, argv, timeout):
-        """Run a reading command; never inside a locked section (no fork under the lock)."""
+    def reader(self, name, notes=None):
+        """A reading command's checked real file, or why it is refused (reader_exec)."""
+        return reader_exec(name, notes)
+
+    def run(self, argv, timeout, executable=None):
+        """Run a reading command; never inside a locked section (no fork under the lock).
+        executable is the checked real file; argv[0] is only the name it is shown by."""
         if LOCK_HELD:
             raise RuntimeError("a subprocess was started inside a locked section")
-        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        p = subprocess.Popen(argv, executable=executable, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             start_new_session=True)
         try:
             out, _ = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -374,10 +386,19 @@ def dir_fd(d):
     are opened relative to it. Raises Fail(8) when refused."""
     if d in _DIRFD:
         return _DIRFD[d]
+    return keep_dir(d, open_state_dir(d))
+
+
+def open_state_dir(d):
     try:
-        fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        return os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     except OSError as e:
         raise Fail(8, f"the state dir {d} cannot be opened ({e.strerror}); refused")
+
+
+def keep_dir(d, fd):
+    """Judge the state dir's open descriptor fd (closed when refused, Fail(8)), and keep it
+    as d's descriptor for this command."""
     bad = owner_only(os.fstat(fd), f"the state dir {d}")
     if bad:
         bad += "; refused: chmod 700 it" if "writable" in bad else "; refused"
@@ -408,12 +429,105 @@ def dir_problem(d):
     return None
 
 
-def trusted_exec(path):
-    """(the real path to run, None), or (None, why): a probe's program is resolved through
-    every symlink, and that real file must be a regular file owned by this user or root and
-    writable by neither group nor others, and so must every folder above it (tree_problem).
-    The probe then runs that checked path, never the name it was given."""
-    real = os.path.realpath(path)
+def link_spots(path):
+    """(each place a symlink sits while path resolves, the symlink-free path the walk ended
+    at, None), or (None, None, why). Each place is (a symlink-free folder plus the link's
+    name, the link's owner as this walk's lstat read it): whoever can write that folder
+    can retarget the link, so its folder chain is judged as the real file's is. Every folder the lookup passes through is above one of
+    these places or above the end. The path is resolved by this one walk only: the end it
+    returns is the real path its callers judge and open, never a second resolution, so a
+    link swapped for a file between two walks cannot slip past both."""
+    spots, cur, todo, hops = [], "/", path.split("/"), 0
+    while todo:
+        name = todo.pop(0)
+        if name in ("", "."):
+            continue
+        if name == "..":
+            cur = os.path.dirname(cur)
+            continue
+        nxt = os.path.join(cur, name)
+        try:
+            info = os.lstat(nxt)
+        except OSError as e:
+            return None, None, f"{nxt} cannot be read ({e.strerror})"
+        if not stat.S_ISLNK(info.st_mode):
+            cur = nxt
+            continue
+        hops += 1
+        if hops > SYMLINK_HOPS:
+            return None, None, f"{path} passes through more than {SYMLINK_HOPS} symlinks"
+        try:
+            target = os.readlink(nxt)
+        except OSError as e:
+            return None, None, f"{nxt} cannot be read ({e.strerror})"
+        spots.append((nxt, info.st_uid))
+        if target.startswith("/"):
+            cur = "/"
+        todo[:0] = target.split("/")
+    return spots, cur, None
+
+
+def links_problem(spots, real):
+    """Why a symlink on the way to real (spots, from link_spots) may not be trusted, or
+    None: it must belong to this user or root (a link another user planted in a root-owned
+    sticky folder such as /tmp is theirs to point anywhere; the walk reads links itself, so
+    the kernel's protected_symlinks never applies), and its own folder chain must pass
+    tree_problem. With tree_problem on real, this covers path's own folders: each is above
+    a link's place or above real."""
+    for s, uid in spots:
+        if uid not in (os.getuid(), 0):
+            return (f"the symlink {s} on the way to {real} belongs to uid {uid}, neither "
+                    "this user nor root")
+        bad = tree_problem(s, f"the symlink {s} on the way to {real}")
+        if bad:
+            return bad
+    return None
+
+
+def interpreter(real):
+    """(the interpreter a script's #! line names, None), (None, None) for a file with no
+    #! line, or (None, the OSError) when the file could not be read. The name runs from
+    after the #! and any spaces or tabs to the first space, tab, NUL or end of line, as
+    the kernel reads it."""
+    try:
+        fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as e:
+        return None, e
+    try:
+        head = os.read(fd, SHEBANG_MAX)
+    except OSError as e:
+        return None, e
+    finally:
+        os.close(fd)
+    if not head.startswith(b"#!"):
+        return None, None
+    line = head[2:].split(b"\n", 1)[0].lstrip(b" \t")
+    end = min((i for i in (line.find(b" "), line.find(b"\t"), line.find(b"\0")) if i >= 0),
+              default=len(line))
+    return os.fsdecode(line[:end]), None
+
+
+def mode_lets_read(info):
+    """Whether a file's mode bits let this user read it (owner, then group, then others)."""
+    if info.st_uid == os.getuid():
+        return bool(info.st_mode & stat.S_IRUSR)
+    if info.st_gid == os.getgid() or info.st_gid in os.getgroups():
+        return bool(info.st_mode & stat.S_IRGRP)
+    return bool(info.st_mode & stat.S_IROTH)
+
+
+def trusted_exec(path, depth=0, notes=None):
+    """(the real path to run, None), or (None, why): a program this script runs (a probe's,
+    or a reading command's) is resolved through every symlink, and that real file must be
+    a regular file owned by this user or root and writable by neither group nor others, and
+    so must every folder above it (tree_problem) and every folder above each place a
+    symlink sits on the way there (links_problem), path's own folders among them. A script's
+    #! interpreter is held to the same rule, and so on to the kernel's depth. The program
+    then runs that checked path, never the name it was given. notes, a list, collects what
+    was accepted unchecked (a #! line this user's mode bits do not let it read)."""
+    spots, real, why = link_spots(path)
+    if why:
+        return None, why
     try:
         fd = os.open(real, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError as e:
@@ -428,8 +542,52 @@ def trusted_exec(path):
         return None, f"{real} belongs to uid {info.st_uid}, neither this user nor root"
     if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         return None, f"{real} is group- or world-writable"
-    bad = tree_problem(real, real)
+    bad = tree_problem(real, real) or links_problem(spots, real)
+    if not bad:
+        bad = interpreter_problem(real, info, depth, notes)
     return (None, bad) if bad else (real, None)
+
+
+def interpreter_problem(real, info, depth, notes=None):
+    """Why the #! interpreter of the script real is not trusted (trusted_exec), or None.
+    One rule for a file that cannot be read: when its mode bits deny this user read (an
+    exec-only file of this user's or root's, in trusted folders), it is accepted and a note
+    says its #! line went unchecked; a read that fails for any other reason (an LSM's
+    denial, an I/O error) is refused."""
+    interp, err = interpreter(real)
+    if err is not None:
+        if err.errno == errno.EACCES and not mode_lets_read(info):
+            if notes is not None:
+                notes.append(f"{real} is not readable by this user (its mode bits), so its "
+                             "#! line went unchecked")
+            return None
+        return f"{real} could not be read ({err.strerror}), so its #! line cannot be checked"
+    if interp is None:
+        return None
+    if not os.path.isabs(interp):
+        return f"{real} names an interpreter that is not an absolute path ({interp!r})"
+    if depth >= SHEBANG_DEPTH:
+        return f"{real} nests interpreters more than {SHEBANG_DEPTH} deep"
+    why = trusted_exec(interp, depth + 1, notes)[1]
+    return why and f"{real}'s interpreter: {why}"
+
+
+def reader_exec(name, notes=None):
+    """(the real path to run, None), or (None, why), for a reading command's first word
+    (smi_cmd, apps_cmd): a bare name is looked up on PATH once, here, and only an absolute
+    hit counts (a relative PATH entry would make the lookup depend on the working folder);
+    then the file found is held to trusted_exec like a probe's program."""
+    if "/" not in name:
+        found = shutil.which(name)
+        if found is None:
+            return None, f"{name} is not found on PATH"
+        if not os.path.isabs(found):
+            return None, (f"{name} was found at {found}, through a relative PATH entry; "
+                          "give its absolute path in the host config")
+        name = found
+    elif not os.path.isabs(name):
+        return None, f"{name} is a relative path; give an absolute path or a bare name"
+    return trusted_exec(name, notes=notes)
 
 
 def probes_problem(v):
@@ -681,15 +839,26 @@ def _argv(cmd, cfg):
     return [a.replace("{device}", str(cfg["device"])) for a in cmd]
 
 
+def run_reader(cfg, key, notes=None):
+    """Run the reading command cfg[key]: its first word resolved and checked once
+    (HOST.reader), then that checked file run, never the name looked up again."""
+    argv = _argv(cfg[key], cfg)
+    real, why = HOST.reader(argv[0], notes)
+    if why:
+        raise ValueError(f"{key} refused, not run: {why}")
+    return HOST.run(argv, READ_TIMEOUT_S, executable=real)
+
+
 def take_reading(cfg):
     """used, total and the apps list, taken before the lock (a subprocess, bounded)."""
     r = {"bt": HOST.boottime(), "measured": cfg["measure"], "ok": False, "error": None,
-         "used": None, "total": cfg["total_mib"], "apps": None, "sighted": False}
+         "used": None, "total": cfg["total_mib"], "apps": None, "sighted": False,
+         "notes": []}
     if not cfg["measure"]:
         r["ok"] = True
         return r
     try:
-        rc, out = HOST.run(_argv(cfg["smi_cmd"], cfg), READ_TIMEOUT_S)
+        rc, out = run_reader(cfg, "smi_cmd", r["notes"])
         if rc != 0:
             raise ValueError(f"exit {rc}")
         fields = out.strip().splitlines()[0].split(",")
@@ -705,7 +874,7 @@ def take_reading(cfg):
     r.update(ok=True, used=used, total=cfg["total_mib"] or total)
     apps = None
     try:
-        rc, out = HOST.run(_argv(cfg["apps_cmd"], cfg), READ_TIMEOUT_S)
+        rc, out = run_reader(cfg, "apps_cmd", r["notes"])
         if rc == 0:
             apps = []
             for line in out.splitlines():
@@ -1542,8 +1711,13 @@ def _init(args):
     os.makedirs(d, mode=0o700, exist_ok=True)
     made = []
     try:
-        os.chmod(d, 0o700)
-        dfd = dir_fd(d)  # refuses a dir below a folder others can write
+        fd = open_state_dir(d)
+        try:
+            os.fchmod(fd, 0o700)  # on the folder opened, then that same descriptor judged
+        except OSError:
+            os.close(fd)
+            raise
+        dfd = keep_dir(d, fd)  # refuses a dir below a folder others can write
         os.close(os.open(LOCK, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
                          dir_fd=dfd))
         made.append(os.path.join(d, LOCK))
@@ -1815,11 +1989,14 @@ NOT_A_GRANT = ("inspect is information, never a grant: start GPU work only under
 
 def read_pid_file(path):
     """(PID, None) from a probe's pid_file, or (None, why). A regular file only, opened
-    without blocking, its first 64 bytes read."""
+    without blocking and never through a symlink at its own name, below folders only this
+    user or root can write (tree_problem, on the folder the kernel opened it in, and
+    links_problem on the way there), its first 64 bytes read."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError as e:
-        return None, f"pid_file cannot be read ({e.strerror})"
+        return None, (f"pid_file cannot be read ({e.strerror}"
+                      + ("; a symlink is refused)" if e.errno == errno.ELOOP else ")"))
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -1827,6 +2004,14 @@ def read_pid_file(path):
         if info.st_uid not in (os.getuid(), 0) or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
             return None, ("pid_file belongs to another user, or others can write it: it "
                           "vouches for nothing")
+        real = fd_path(fd, path)
+        spots, end, bad = link_spots(path)
+        if not bad and end != real:
+            bad = (f"{path} resolved to {end} when walked, but {real} was opened: a link on "
+                   "the way changed")
+        bad = bad or tree_problem(real, "pid_file") or links_problem(spots, real)
+        if bad:
+            return None, f"{bad}: the pid_file vouches for nothing"
         raw = os.read(fd, 64)
     except OSError as e:
         return None, f"pid_file cannot be read ({e.strerror})"
@@ -1867,7 +2052,8 @@ def run_probes(cfg):
     out, end = [], time.monotonic() + PROBES_BUDGET_S
     for p in cfg["probes"]:
         left = end - time.monotonic()
-        real, refused = trusted_exec(p["cmd"][0])
+        unchecked = []
+        real, refused = trusted_exec(p["cmd"][0], notes=unchecked)
         if refused:
             rc, raw, why = None, b"", f"refused, not run: {refused}"
         elif left <= 0:
@@ -1881,7 +2067,7 @@ def run_probes(cfg):
         pid, pid_why = read_pid_file(p["pid_file"]) if p.get("pid_file") else (None, None)
         out.append({"name": clean(p["name"]), "result": result, "line": line,
                     "why": why or (None if result != "unknown" else f"exit {rc}"),
-                    "pid": pid, "pid_why": pid_why})
+                    "pid": pid, "pid_why": pid_why, "notes": unchecked})
     return out
 
 
@@ -2052,10 +2238,13 @@ def _inspect(args):
                      + (f" ({p['why']})" if p["why"] else "")
                      + (f": {p['line']}" if p["line"] else "")
                      + ("" if p["pid"] is not None else
-                        f"; covers no app ({p['pid_why'] or 'no pid_file'})"))
+                        f"; covers no app ({p['pid_why'] or 'no pid_file'})")
+                     + "".join(f"; note: {n}" for n in p["notes"]))
+    lines += [f"reading note: {n}" for n in reading.get("notes") or []]
     verdict, evidence = judge(reading, cfg, apps, probes)
     lines += notes + [f"verdict: {verdict}"] + ["  " + e for e in evidence] + [NOT_A_GRANT]
-    return 0, lines, dict(data, reading={k: reading[k] for k in ("used", "total", "ok", "error")},
+    return 0, lines, dict(data, reading={k: reading.get(k) for k in ("used", "total", "ok", "error",
+                                                                     "notes")},
                           mode=mode, blind_reason=why_blind, idle_floor_mib=floor,
                           apps=apps, unlisted_mib=unlisted,
                           holds=holds, queue=queue_order((st or {}).get("tickets", [])),
@@ -2170,15 +2359,29 @@ def log_path(d, rec):
     name = rec.get("log")
     if not name or os.path.basename(name) != name or not name.endswith(".log"):
         return None
-    return os.path.join(d, "runs", name)
+    return os.path.join(d, RUNS, name)
 
 
-def exit_line(path):
-    """The last EXIT line of a run log, or None (still running, or killed by SIGKILL)."""
+def runs_fd(d, create=False):
+    """The run logs folder's descriptor, opened (made 0700 when create) relative to the
+    state dir's descriptor, never through a symlink, and refused unless it is this
+    user's and writable by no one else (sub_dir). Raises Fail(7)."""
+    return sub_dir(dir_fd(d), RUNS, f"the run logs folder {os.path.join(d, RUNS)}", create)
+
+
+def exit_line(d, name):
+    """The last EXIT line of run log name, or None (still running, or killed by SIGKILL)."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+        runs = runs_fd(d)  # a runs/ that is a symlink, not a folder, or not private: unread
+    except Fail:
+        return None
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     dir_fd=runs)
     except OSError:
         return None
+    finally:
+        os.close(runs)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -2214,7 +2417,7 @@ def pid_views(d, h, procs, logs=True):
             line += f": unknown, {at}: the operator decides (references/recovery.md)"
         path = log_path(d, rec) if logs else None
         if path:
-            v["log"], v["exit_line"] = path, exit_line(path)
+            v["log"], v["exit_line"] = path, exit_line(d, rec["log"])
             line += f"; log {path}" + (f", {v['exit_line']}" if v["exit_line"] else "")
         v["line"] = line
         out.append(v)
@@ -2370,10 +2573,8 @@ def cmd_run(d, cfg, args):
 
 
 def run_log(d, hid):
-    runs = os.path.join(d, "runs")
-    os.makedirs(runs, mode=0o700, exist_ok=True)
     name = f"{hid}.{os.getpid()}.log"
-    return name, os.path.join(runs, name)
+    return name, os.path.join(d, RUNS, name)
 
 
 def end_hold(d, cfg, hid, acquired, pids):
@@ -2399,12 +2600,12 @@ def end_hold(d, cfg, hid, acquired, pids):
 def supervise(d, cfg, hid, acquired, cmd, report=None, env=None):
     """Run cmd under hold hid: spawn (never under the lock), then attach this process and
     the job, wait, and on any exit release (or detach) and write the EXIT line."""
-    rc, notes, child, attached, path = None, [], None, [], None
+    rc, notes, child, attached, path, name = None, [], None, [], None, None
     try:
         try:
             name, path = run_log(d, hid)
-            log = open_log(path)
-        except OSError as e:
+            log = open_log(d, name)
+        except (OSError, Fail) as e:
             rc = 70
             notes.append(f"the run log could not be made ({e}); nothing started")
             log = None
@@ -2463,8 +2664,8 @@ def supervise(d, cfg, hid, acquired, cmd, report=None, env=None):
         if rc is None:
             rc = 70  # the wrapper itself failed
         notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()]))
-        with contextlib.suppress(OSError, TypeError):
-            with open_log(path) as log:
+        with contextlib.suppress(OSError, TypeError, Fail):
+            with open_log(d, name) as log:
                 log.write(f"EXIT {rc}\n".encode())
     lines = [f"ran under {hid}: EXIT {rc}; log {path}"] + notes
     data = {"hold": hid, "ran": child is not None, "child_exit": rc, "log": path,
@@ -2475,14 +2676,19 @@ def supervise(d, cfg, hid, acquired, cmd, report=None, env=None):
     return rc, lines, data
 
 
-def open_log(path):
-    """Append to a run log, never through a symlink and only to a regular file: a FIFO or
-    device planted at the path is refused at once instead of blocking the wrapper."""
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-                 | os.O_CLOEXEC, 0o600)
+def open_log(d, name):
+    """Append to run log name, opened relative to the run logs folder's descriptor
+    (runs_fd), never through a symlink and only to a regular file: a FIFO or device
+    planted at the path is refused at once instead of blocking the wrapper."""
+    runs = runs_fd(d, create=True)
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+                     | os.O_CLOEXEC, 0o600, dir_fd=runs)
+    finally:
+        os.close(runs)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError(f"{path} is not a regular file")
+            raise OSError(f"run log {name} is not a regular file")
         fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
     except BaseException:
         os.close(fd)

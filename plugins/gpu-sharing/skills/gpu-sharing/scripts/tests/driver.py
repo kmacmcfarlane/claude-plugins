@@ -21,17 +21,25 @@ USED, TOTAL = int(os.environ.get("GS_USED", "512")), int(os.environ.get("GS_TOTA
 _run = gs.Host.run
 
 
-def fake_run(self, argv, timeout):
+def fake_run(self, argv, timeout, executable=None):
     if argv[0] == "fake-smi":
         if gs.LOCK_HELD:
             raise RuntimeError("a reading under the lock")
         return 0, f"{USED}, {TOTAL}\n"
     if argv[0] == "fake-apps":
         return 1, ""
-    return _run(self, argv, timeout)
+    return _run(self, argv, timeout, executable=executable)
+
+
+_reader = gs.Host.reader
+
+
+def fake_reader(self, name, notes=None):
+    return (name, None) if name in ("fake-smi", "fake-apps") else _reader(self, name, notes)
 
 
 gs.Host.run = fake_run
+gs.Host.reader = fake_reader
 
 DELAY = float(os.environ.get("GS_SAVE_DELAY", "0"))
 MARKER = os.environ.get("GS_SAVE_MARKER")

@@ -292,12 +292,20 @@ report: no grant, sweep or release reads its result.
   write a new file with mode 600 beside it and rename it over `config.json`.
 - The probe's program is resolved through every symlink; the real file must belong to the
   user or root and be writable by neither group nor others, and so must every folder above
-  it up to `/` (a root-owned sticky folder such as `/tmp` excepted). That checked real file
-  is what runs. Keep probes in a folder only you or root can write, such as one in your
-  home that is `0700` or `0755`.
+  it up to `/` (a root-owned sticky folder such as `/tmp` excepted), and every folder a
+  symlink on the way sits in, and each such link must belong to you or root. A script's
+  `#!` interpreter is held to the same rule: name
+  it by its absolute path (`#!/bin/sh`), not through `/usr/bin/env`, whose `PATH` lookup
+  is not checked. That checked real file is what runs. Keep probes in a folder only you or
+  root can write, such as one in your home that is `0700` or `0755`. An interpreter (or
+  `nvidia-smi`, for the reading commands) that belongs to a third account, neither root nor
+  you, is refused: copy it into a folder of your own and name the copy, or, for the
+  readings, set `measure: false`. A program of yours or root's that you cannot read
+  (exec-only) is accepted, with a note that its `#!` line went unchecked; it needs no copy.
+  `binfmt_misc` handlers and a program's dynamic loader and libraries are not checked.
 - The `pid_file` must be no older than the process it names (written when the app started),
-  and belong to the user or root, writable by neither group nor others, or it covers
-  nothing.
+  belong to the user or root, writable by neither group nor others, not be a symlink, and
+  sit below folders only you or root can write, or it covers nothing.
 
 **A generic example.** The host's `config.json`, with placeholders in angle brackets:
 

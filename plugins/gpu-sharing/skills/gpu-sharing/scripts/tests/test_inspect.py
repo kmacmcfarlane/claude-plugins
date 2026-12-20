@@ -5,10 +5,12 @@ by the real probe runner, with real timeouts. Each check has a mutant in test_mu
 Invented figures, card of 24000 MiB, idle floor 512 MiB (slack_card 1200 MiB).
 """
 import contextlib
+import errno
 import fcntl
 import io
 import json
 import os
+import shutil
 import sys
 import time
 import unittest
@@ -58,6 +60,7 @@ class Inspect(Case):
         self.host.apps, self.host.used = [[301, mib]], 512 + mib
         pf = self.tmp / "server.pid"
         pf.write_text("300\n")
+        os.chmod(pf, 0o644)  # whatever the umask: a 002 umask makes it 664, which vouches for nothing
         return str(pf)
 
     # --- the memory test
@@ -346,6 +349,255 @@ class Inspect(Case):
         self.assertIsNone(rc)
         self.assertIn("timed out", why)
 
+    # --- the folders a probe's program is reached through
+
+    def probe_cmd(self, cmd, pf=None):
+        self.config_with(probes=[{"name": "srv", "cmd": [cmd], "pid_file": pf or self.server()}])
+        return self.inspect()
+
+    def test_symlink_sitting_in_a_writable_folder_refused(self):
+        """The real program is safe, but the link to it sits where others can write, so
+        they could point it elsewhere: refused."""
+        self.bin_dir()
+        real = self.script("bin/ok", 0o755)
+        self.bin_dir(0o777, "open")
+        link = self.tmp / "open" / "probe-link"
+        os.symlink(real, link)
+        data = self.probe_cmd(str(link))
+        self.assertIn("the symlink", data["probes"][0]["why"])
+        self.assertIn("refused, not run", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+
+    def test_folder_link_on_the_programs_own_path_refused(self):
+        """cmd[0]'s own path passes through a folder link that sits in a writable folder:
+        refused, though the real file and its folders are safe."""
+        self.bin_dir()
+        self.script("bin/ok", 0o755)
+        self.bin_dir(0o777, "open")
+        os.symlink(self.tmp / "bin", self.tmp / "open" / "binlink")
+        data = self.probe_cmd(str(self.tmp / "open" / "binlink" / "ok"))
+        self.assertIn("binlink", data["probes"][0]["why"])
+        self.assertIn("refused, not run", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+        # the same program reached through a link in a safe folder runs
+        os.symlink(self.tmp / "bin", self.tmp / "safelink")
+        data = self.probe_cmd(str(self.tmp / "safelink" / "ok"))
+        self.assertEqual(data["verdict"], "idle-resident", data["probes"])
+
+    def test_link_spots_follow_relative_and_parent_targets(self):
+        b = self.bin_dir()
+        self.script("bin/ok", 0o755)
+        os.symlink("bin", self.tmp / "rel")  # relative, resolved from its own folder
+        os.symlink("../bin/ok", b / "up")
+        spots, end, why = gs.link_spots(str(self.tmp / "rel" / "up"))
+        self.assertIsNone(why)
+        self.assertEqual([s for s, _ in spots], [str(self.tmp / "rel"), str(b / "up")])
+        self.assertEqual({uid for _, uid in spots}, {os.getuid()})
+        self.assertEqual(end, str(b / "ok"))
+
+    def test_too_many_symlinks_refused(self):
+        self.bin_dir()
+        prev = self.script("bin/ok", 0o755)
+        for i in range(gs.SYMLINK_HOPS + 1):
+            link = self.tmp / f"l{i}"
+            os.symlink(prev, link)
+            prev = str(link)
+        spots, end, why = gs.link_spots(prev)
+        self.assertIsNone(spots)
+        self.assertIn(f"more than {gs.SYMLINK_HOPS} symlinks", why)
+
+    def test_interpreter_in_a_writable_folder_refused(self):
+        """A script's #! interpreter is held to the same rule as the script."""
+        self.bin_dir(0o777, "open")
+        sh = self.tmp / "open" / "sh"
+        shutil.copy("/bin/sh", sh)
+        os.chmod(sh, 0o755)
+        self.bin_dir()
+        prog = self.tmp / "bin" / "ok"
+        prog.write_text(f"#!{sh}\necho queue empty; exit 0\n")
+        os.chmod(prog, 0o755)
+        data = self.probe_cmd(str(prog))
+        self.assertIn("interpreter", data["probes"][0]["why"])
+        self.assertIn("refused, not run", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+        # the same interpreter in a safe folder runs
+        os.chmod(self.tmp / "open", 0o700)
+        self.assertEqual(self.probe_cmd(str(prog))["verdict"], "idle-resident")
+
+    def swap_on_walk(self, link, plant):
+        """Before the walk runs, the link at link is replaced by plant(): a writer of that
+        folder racing the check."""
+        real_walk = gs.link_spots
+
+        def walk(path):
+            if link.is_symlink() and path.startswith(str(link)):
+                os.unlink(link)
+                plant()
+            return real_walk(path)
+        gs.link_spots = walk
+        self.addCleanup(setattr, gs, "link_spots", real_walk)
+
+    def test_link_swapped_for_a_file_before_the_walk_refused(self):
+        """A link to a safe program, in a folder others can write, is swapped for a plain
+        file just before the walk: the one walk ends at that file, whose folder is judged
+        and refused; the safe program a second resolution would have found never runs."""
+        self.bin_dir()
+        real = self.script("bin/ok", 0o755)
+        self.bin_dir(0o777, "open")
+        link = self.tmp / "open" / "x"
+        os.symlink(real, link)
+        self.swap_on_walk(link, lambda: self.script("open/x", 0o755))
+        data = self.probe_cmd(str(link))
+        self.assertIn("refused, not run", data["probes"][0]["why"])
+        self.assertIn("open", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+
+    def test_pid_file_folder_link_swapped_before_the_walk_vouches_for_nothing(self):
+        """The pid_file's folder is a link in a folder others can write, swapped for a
+        real folder between the open and the walk: the walk ends elsewhere than the file
+        opened, so it vouches for nothing."""
+        pf = Path(self.server())
+        self.bin_dir(0o777, "open")
+        link = self.tmp / "open" / "d"
+        os.symlink(pf.parent, link)
+
+        def plant():
+            link.mkdir(mode=0o700)
+            (link / pf.name).write_text("300\n")
+        self.swap_on_walk(link, plant)
+        self.config_with(probes=[probe("srv", 0, pid_file=str(link / pf.name))])
+        data = self.inspect()
+        self.assertIsNone(data["probes"][0]["pid"])
+        self.assertIn("a link on the way changed", data["probes"][0]["pid_why"])
+        self.assertEqual(data["verdict"], "busy")
+
+    def test_interpreter_split_at_space_and_tab_only(self):
+        self.bin_dir()
+        prog = self.tmp / "bin" / "s"
+        prog.write_bytes(b"#! /x/a\x0bb\tc d\n")
+        os.chmod(prog, 0o755)
+        self.assertEqual(gs.interpreter(str(prog)), ("/x/a\x0bb", None))
+
+    def test_interpreter_name_ends_at_nul(self):
+        """The name ends at a NUL, as the kernel reads it: never a NUL handed to the walk
+        (which would raise and crash inspect)."""
+        self.bin_dir()
+        prog = self.tmp / "bin" / "s"
+        prog.write_bytes(b"#!/bin/sh\0junk\necho queue empty\n")
+        os.chmod(prog, 0o755)
+        self.assertEqual(gs.interpreter(str(prog)), ("/bin/sh", None))
+        real, why = gs.trusted_exec(str(prog))
+        self.assertIsNone(why)
+        self.assertEqual(real, str(prog))
+
+    def test_link_owned_by_another_user_refused(self):
+        """A link in a root-owned sticky folder such as /tmp may belong to another user, who
+        can point it anywhere: refused. The owner the check reads is faked (making a real
+        link of another user's needs root)."""
+        self.bin_dir()
+        real = self.script("bin/ok", 0o755)
+        link = self.tmp / "probe-link"
+        os.symlink(real, link)
+        self.assertEqual(gs.trusted_exec(str(link))[0], real)
+        walk = gs.link_spots
+
+        def foreign(path):
+            spots, end, why = walk(path)
+            return [(s, 4242) for s, _ in spots or []], end, why
+        gs.link_spots = foreign
+        self.addCleanup(setattr, gs, "link_spots", walk)
+        got, why = gs.trusted_exec(str(link))
+        self.assertIsNone(got)
+        self.assertIn("belongs to uid 4242", why)
+
+    def test_program_its_mode_bits_do_not_let_us_read_accepted_with_a_note(self):
+        """An exec-only file of this user's, in trusted folders: accepted, and its evidence
+        says its #! line went unchecked."""
+        self.bin_dir()
+        prog = self.script("bin/ok", 0o311)
+        notes = []
+        real, why = gs.trusted_exec(prog, notes=notes)
+        self.assertIsNone(why)
+        self.assertEqual(real, prog)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("went unchecked", notes[0])
+        self.config_with(probes=[{"name": "srv", "cmd": [prog], "pid_file": self.server()}])
+        self.assertIn("#! line went unchecked", self.text())
+        self.assertIn("went unchecked", self.inspect()["probes"][0]["notes"][0])
+
+    def test_a_read_refused_despite_the_mode_bits_is_refused(self):
+        """The mode bits let this user read the file, but the read fails anyway (an LSM's
+        denial, faked): its #! line cannot be checked, so it is refused."""
+        self.bin_dir()
+        prog = self.script("bin/ok", 0o755)
+        real_interp = gs.interpreter
+        gs.interpreter = lambda path: (None, PermissionError(errno.EACCES, "Permission denied"))
+        self.addCleanup(setattr, gs, "interpreter", real_interp)
+        real, why = gs.trusted_exec(prog)
+        self.assertIsNone(real)
+        self.assertIn("could not be read", why)
+
+    def test_missing_pid_file_names_no_symlink(self):
+        self.server()
+        self.config_with(probes=[probe("srv", 0, pid_file=str(self.tmp / "absent.pid"))])
+        why = self.inspect()["probes"][0]["pid_why"]
+        self.assertIn("cannot be read", why)
+        self.assertNotIn("symlink", why)
+
+    def test_self_naming_interpreter_bounded(self):
+        """A script whose #! names itself is followed only to the kernel's depth."""
+        self.bin_dir()
+        prog = self.tmp / "bin" / "loop"
+        prog.write_text(f"#!{prog}\n")
+        os.chmod(prog, 0o755)
+        real, why = gs.trusted_exec(str(prog))
+        self.assertIsNone(real)
+        self.assertIn(f"more than {gs.SHEBANG_DEPTH} deep", why)
+
+    def test_relative_interpreter_refused(self):
+        self.bin_dir()
+        prog = self.tmp / "bin" / "ok"
+        prog.write_text("#!sh\necho queue empty; exit 0\n")
+        os.chmod(prog, 0o755)
+        data = self.probe_cmd(str(prog))
+        self.assertIn("not an absolute path", data["probes"][0]["why"])
+        self.assertEqual(data["verdict"], "unknown")
+
+    # --- the pid_file's own path
+
+    def test_symlinked_pid_file_vouches_for_nothing(self):
+        pf = self.server()
+        link = self.tmp / "server-link.pid"
+        os.symlink(pf, link)
+        self.config_with(probes=[probe("srv", 0, pid_file=str(link))])
+        data = self.inspect()
+        self.assertIsNone(data["probes"][0]["pid"])
+        self.assertIn("symlink", data["probes"][0]["pid_why"])
+        self.assertEqual(data["verdict"], "busy")
+
+    def test_pid_file_in_a_writable_folder_vouches_for_nothing(self):
+        self.server()
+        self.bin_dir(0o777, "open")
+        pf = self.tmp / "open" / "server.pid"
+        pf.write_text("300\n")
+        os.chmod(pf, 0o644)
+        self.config_with(probes=[probe("srv", 0, pid_file=str(pf))])
+        data = self.inspect()
+        self.assertIsNone(data["probes"][0]["pid"])
+        self.assertIn("above pid_file", data["probes"][0]["pid_why"])
+        self.assertEqual(data["verdict"], "busy")
+
+    def test_pid_file_through_a_folder_link_in_a_writable_folder_vouches_for_nothing(self):
+        pf = Path(self.server())
+        self.bin_dir(0o777, "open")
+        os.symlink(pf.parent, self.tmp / "open" / "dirlink")
+        via = self.tmp / "open" / "dirlink" / pf.name
+        self.config_with(probes=[probe("srv", 0, pid_file=str(via))])
+        data = self.inspect()
+        self.assertIsNone(data["probes"][0]["pid"])
+        self.assertIn("the symlink", data["probes"][0]["pid_why"])
+        self.assertEqual(data["verdict"], "busy")
+
     def test_probes_bounded_in_config(self):
         ok = probe("srv", 0)
         bad = [[ok] * 17, [dict(ok, timeout_s=0)], [dict(ok, timeout_s=61)],
@@ -398,6 +650,97 @@ class Inspect(Case):
 
     def test_says_it_is_never_a_grant(self):
         self.assertIn("information, never a grant", self.text())
+
+
+class ReadingCommands(Case):
+    """smi_cmd and apps_cmd: a bare name is looked up on PATH once, to an absolute path, and
+    the program found is held to the probes' rule; the checked file is what runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.mark = self.tmp / "ran"
+        old_path = os.environ.get("PATH", "")
+        self.addCleanup(os.environ.__setitem__, "PATH", old_path)
+
+    def folder(self, name, mode=0o700):
+        d = self.tmp / name
+        d.mkdir()
+        os.chmod(d, mode)
+        self.addCleanup(os.chmod, d, 0o700)
+        return d
+
+    def smi(self, path, used=700, mode=0o755):
+        Path(path).write_text(f"#!/bin/sh\ntouch '{self.mark}'\necho '{used}, 24000'\n")
+        os.chmod(path, mode)
+        return str(path)
+
+    def reading(self, smi_cmd):
+        self.write_config({"smi_cmd": [smi_cmd]})
+        code, data = self.j("status")
+        self.assertEqual(code, 0, data)
+        return data["reading"]
+
+    def test_absolute_program_checked_and_run(self):
+        prog = self.smi(self.folder("bin") / "gs-smi")
+        self.assertEqual(self.reading(prog)["used"], 700)
+        self.assertTrue(self.mark.exists())
+
+    def test_program_in_a_writable_folder_refused_and_not_run(self):
+        prog = self.smi(self.folder("open", 0o777) / "gs-smi")
+        r = self.reading(prog)
+        self.assertIsNone(r["used"])
+        self.assertIn("smi_cmd refused, not run", r["error"])
+        self.assertFalse(self.mark.exists())
+
+    def test_bare_name_found_on_path_and_checked(self):
+        self.smi(self.folder("bin") / "gs-smi")
+        self.smi(self.folder("open", 0o777) / "gs-smi-open")
+        os.environ["PATH"] = f"{self.tmp / 'bin'}:{self.tmp / 'open'}:/usr/bin:/bin"
+        self.assertEqual(self.reading("gs-smi")["used"], 700)
+        self.mark.unlink()
+        r = self.reading("gs-smi-open")
+        self.assertIn("smi_cmd refused, not run", r["error"])
+        self.assertFalse(self.mark.exists())
+        self.assertIn("not found on PATH", self.reading("gs-no-such")["error"])
+
+    def test_relative_path_entry_refused(self):
+        self.smi(self.folder("bin") / "gs-smi")
+        old = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, old)
+        os.environ["PATH"] = "bin"
+        r = self.reading("gs-smi")
+        self.assertIn("relative PATH entry", r["error"])
+        self.assertFalse(self.mark.exists())
+
+    def test_relative_program_path_refused(self):
+        self.smi(self.folder("bin") / "gs-smi")
+        old = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, old)
+        r = self.reading("bin/gs-smi")
+        self.assertIn("is a relative path", r["error"])
+        self.assertFalse(self.mark.exists())
+
+    def test_a_swap_after_the_check_runs_the_checked_file(self):
+        b = self.folder("bin")
+        good, bad = self.smi(b / "good", 700), self.smi(b / "bad", 900)
+        link = b / "gs-smi"
+        os.symlink(good, link)
+
+        def swap():
+            os.unlink(link)
+            os.symlink(bad, link)
+        self.host.before_run = swap
+        self.assertEqual(self.reading(str(link))["used"], 700)
+
+    def test_apps_cmd_refused_reads_blind_and_runs_nothing(self):
+        prog = self.smi(self.folder("open", 0o777) / "gs-apps")
+        self.write_config({"apps_cmd": [prog]})
+        code, data = self.j("status")
+        self.assertEqual(code, 0, data)
+        self.assertFalse(data["reading"]["sighted"])
+        self.assertFalse(self.mark.exists())
 
 
 if __name__ == "__main__":
