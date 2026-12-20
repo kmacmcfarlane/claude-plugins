@@ -74,11 +74,12 @@ change to the terms, and its reopen serial revises both.
    stays passed for everything the list leaves out.
 7. **Regenerate `INDEX.md`**, its Foundation block naming the reopen and the gates it
    re-ran (`references/state.md`).
+8. **Re-land the docs it touched** through its own record, once its re-run gates pass
+   (`references/state.md` § Reopens, R2): a reopen re-lands, never a feature.
 
 A reopen after gate G3, once features are filed, is the same procedure; the features its
-impact list names are the ones to revise, and `F0`'s re-run is filed as a new item under
-the foundation item, by `dev-cycle` or the standalone session, so the living docs follow
-(`references/state.md` § The work item).
+impact list names are the ones to revise, filed by its own record after its landing
+(`references/state.md` § Reopens, R3), so the landed docs follow.
 A reopen found inside a feature's build is raised by the build: under a foundation,
 `dev-cycle`'s implementer and reviewer briefs report it as a `REOPEN:` line, never a fix,
 and its orchestrator, or a librarian through its channel, raises it to the operator with the

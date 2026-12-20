@@ -282,8 +282,10 @@ routed implementer in its own worktree, a review gate with a capped fix loop, th
 checks, a local merge on the user's say-so). For a new project or a large new aim,
 `foundation` comes first: discovery (has someone built this already?), requirements,
 architecture and a phased plan, each behind a review gate, whose features `dev-cycle` then
-builds; `dev-cycle` can also drive the foundation itself, as one run on its umbrella item
-with each phase in its own capped pair. Plus `deep-investigation`, a multi-agent fan-out that feeds an investigation
+builds. The charter lands in the repo after the requirements gate, and the architecture docs
+and ADRs after the architecture gate, each as a reviewed `dev-cycle` build; `dev-cycle` can
+also drive the foundation itself, as one run on its umbrella item with each phase and each
+landing in its own capped pair. Plus `deep-investigation`, a multi-agent fan-out that feeds an investigation
 series (its lanes and verifier come from the `research` plugin), and a standing librarian
 that takes custody of a repo's work: it files every request, factors it, and dispatches
 each piece through `dev-cycle` with its own bindings (its Scope, checks and decision
@@ -421,7 +423,7 @@ plugin's ask section, as text, never a dialog; without it, a plain lettered list
 decisions; without it, a numbered list for questions and a plain lettered list for a gate.
 Soft dependency on `ownership`: `foundation` writes or proposes its phase-1 scope, the
 repo's `CLAIM.md`, through its `claim-md` skill when the session lists it (a shape-checked
-draft, approved with the requirements gate and written by the first feature), and its
+draft, approved with the requirements gate and landed with the charter after it), and its
 architecture gate checks the contracts against the claim's `## Boundaries` and
 `## Interfaces`; without it, the claim is read and proposed in the series as a file,
 unchecked, and the result says so.

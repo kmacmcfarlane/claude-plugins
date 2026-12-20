@@ -91,7 +91,7 @@ requirement change as a plan fix.
    and confirmed.
 6. **What exists.** Read `CLAIM.md`, `CLAUDE.md`, `README.md`, `docs/` and any prior series.
    Quote the operator's words verbatim, and list what is stated against what is inferred.
-7. **Where the living docs live**, asked once per repo (`references/state.md` § Living docs).
+7. **Where the docs live**, asked once per repo (`references/state.md` § Landing).
 8. **The spike list**, proposed and confirmed with the size: in a full run the prior-art
    spike (has anyone built this, or most of it: build, extend or adopt) always, skipped only
    on the operator's word, which the first serial records as its waiver; then each other
@@ -183,9 +183,9 @@ Ask it to classify the draft as substance or upkeep. The draft goes in the Scope
 section, whole for a new claim, as its changed lines for a revision. A new claim, or a
 substance change, is approved with gate G1 (in a lite run, with its one gate): the decision
 shows the draft as the write mode shows it, and nothing is written before that answer. An
-upkeep change is reported at G1, not asked, and `F0` lands it with its `(upkeep, reported)`
-Amendments line. Feature `F0` writes the file through the write mode, with no second
-decision (`references/state.md` § Living docs). Under an orchestrator, ask only for the
+upkeep change is reported at G1, not asked, and the charter landing lands it with its
+`(upkeep, reported)` Amendments line. The charter landing writes the file through the
+write mode, with no second decision (`references/state.md` § Landing). Under an orchestrator, ask only for the
 checked draft; the approval is the gate's. Without the skill, read `CLAIM.md` as a file and
 propose the claim in the series, unchecked (§ Composition says what the result discloses).
 
@@ -196,7 +196,8 @@ in the session, § Composition, Without research, applies.
 
 Write the charter serial at the next free number (`NN_charter.md`, the charter draft;
 `references/state.md` § The series), regenerate `INDEX.md` with its Foundation block, then
-**gate G1** (§ The gates).
+**gate G1** (§ The gates), then **land** the charter and `CLAIM.md`
+(`references/state.md` § Landing).
 
 ## Step 3 — Architecture
 
@@ -209,12 +210,12 @@ listed, through its write mode as in Step 2 (ask only for the checked changed li
 their classification; the approval is gate G2's). The G2 decision shows those lines as the
 write mode shows a revision, and nothing is written before that answer. Write the
 architecture serial at the next free number (`NN_architecture.md`, `references/state.md`
-§ The series), regenerate the index, then **gate G2**.
+§ The series), regenerate the index, then **gate G2**, then **land** the architecture docs
+and ADRs (`references/state.md` § Landing).
 
 ## Step 4 — Phased plan
 
-Features with acceptance traced to ids, a test plan and deps: `F0` (land the view) first,
-then a walking skeleton. A roadmap when there is more than one horizon; the factored-out
+Features with acceptance traced to ids, a test plan and deps, a walking skeleton first. A roadmap when there is more than one horizon; the factored-out
 table. Write the plan serial (`NN_plan.md`) with an **Implementation Approach** holding the
 Features table, so `implement` and `dev-cycle` accept the series. Regenerate the index, then
 **gate G3**.
@@ -222,7 +223,7 @@ Features table, so `implement` and `dev-cycle` accept the series. Regenerate the
 ## Step 5 — File the work
 
 After the operator approves gate G3, record its `G3 passed` line in the Foundation block;
-then, with a store, file the features, groom the ones a hold blocks, file the factored-out
+a lite run then lands its docs (`references/state.md` § Landing); then, with a store, file the features, groom the ones a hold blocks, file the factored-out
 aspects still unfiled, and close the foundation item, exactly as `references/state.md`
 § The work item says. Without a store, or with `no wi found`, the
 Report lists the features to file.
@@ -237,10 +238,11 @@ Report lists the features to file.
 **Held:** <n, each with what needs it | none>
 **Factored out:** <aspect → item, each | none>
 **Items:** <U> (umbrella) · <each phase item, its kind and status> | none (no store)
-**Filed:** <F0 … Fn as items | listed for filing>
+**Landed:** <each Landed line: charter, architecture, docs or reopen <what>, with its merge sha; or deferred or carried> | none yet
+**Filed:** <F1 … Fn as items | listed for filing>
 
 Next:
-- /dev-flow:dev-cycle <F0 item> — then the walking skeleton
+- /dev-flow:dev-cycle <the walking skeleton's item>
 ```
 
 A run that stops at a gate (decide later, an unattended run at gate G0) reports the same
@@ -306,9 +308,9 @@ says, with these changes:
   round, and whether it was approved (with the answer and its decision ref) or reported;
   record them in the serial's Confirmed Assumptions and in that gate's row of the
   Foundation block. The orchestrator writes each gate's Gates passed line itself (ending
-  ` after <reopen serial>` for a gate a reopen re-ran), and a carried gate's Gate cell —
-  its only writes in the series;
-  carry the list forward whole (`references/state.md` § The
+  ` after <reopen serial>` for a gate a reopen re-ran), the Landed lines and a carried
+  gate's Gate cell — its only writes in the series;
+  carry both lists forward whole (`references/state.md` § The
   Foundation block).
 - Fill the Foundation block's Operator cell for this gate (`references/gates.md` § 3), so
   the orchestrator knows whether to ask.

@@ -30,6 +30,11 @@ draft, or recorded as a hold the checklist allows, before the review.
 
 **Gate G1 — requirements**
 
+- The block holds the `G0 passed` line, or its discovery row reads `skipped (<why>)`:
+  requirements never pass before gate G0.
+- The charter holds no architecture: no stack, storage, protocol, component or mechanism
+  choice; one the operator stated is a constraint with its source, its design left to
+  phase 2.
 - Every goal has a requirement or a quality scenario.
 - Every requirement has an id and a goal, and is testable.
 - 3–5 quality scenarios, each with a measure.
@@ -49,6 +54,8 @@ draft, or recorded as a hold the checklist allows, before the review.
 - Every quality scenario and requirement appears in the traceability table, or was moved
   to a non-goal or to Later with the operator's answer.
 - Every one-way decision is an ADR with its alternatives.
+- Every ADR has its file name (`docs/adr/NNNN-<title>.md`, the next free number) and its
+  Status ready for the landing.
 - The contracts match the claim's `## Boundaries` and `## Interfaces`: each contract is an
   item or an interface there, defined on the side the claim names. A contract the claim
   lacks, or puts on the other side, is a claim change: a requirements reopen
@@ -62,8 +69,7 @@ draft, or recorded as a hold the checklist allows, before the review.
 
 **Gate G3 — the phased plan**
 
-- Features are independently landable, `F0` (land the view) first, then a walking
-  skeleton.
+- Features are independently landable, a walking skeleton first.
 - Every requirement is served by a feature, or listed Later or as a non-goal.
 - Every feature has acceptance traced to ids, a test plan and deps.
 - Every held question is mapped to the feature that needs it.
@@ -113,6 +119,10 @@ decision then carries a short architecture summary (the strategy bullets, the AD
 H risks, a few lines), so the operator has read the architecture before approving the plan
 built on it.
 
+After an approval at gate G1 or G2 (or a reported G2's `CLEAR`), the phase lands before its
+item closes (`references/state.md` § Landing); a lite run lands after its one gate, before
+the filing.
+
 **The decision**, one per gate, put to the operator per the `operator-interaction:decisions`
 skill when the session lists it, else as a plain lettered list in prose:
 
@@ -147,7 +157,9 @@ serial: its approval is the item's `answer N:` line and the block's `G3 passed` 
 standalone run writes each gate's line when it records the approval. Under an orchestrator
 the orchestrator writes each gate's line itself, right after the approval (or a reported
 gate's `CLEAR`) and before any next dispatch, or with none to follow, as for a reopen's
-last re-run gate — its only writes in the series; the planner fills the gate's row. G3's
+last re-run gate — its only writes in the series, with the Landed lines and a carried
+gate's Gate cell (`references/state.md` § The Foundation block); the planner fills the
+gate's row. G3's
 line comes before any filing (`references/state.md` § The work item).
 
 **Unattended runs.** The build decision and the requirements belong to the operator, so an

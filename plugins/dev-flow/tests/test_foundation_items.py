@@ -79,8 +79,8 @@ SCOPES = {
     "the_gate": ("## The GATE", "## Salvage"),
     "group_d": ("**Group D — PHASE `VERDICT`**", "| verdict | FRESH | CAP |"),
     "s7": ("| **S7** |", "| `CLEAR` | `STALE` | `UNDER` |"),
-    "fpv": ("## Foundation plan variant", "## Review-mode fix variant"),
-    "work_item": ("## The work item", "## Living docs"),
+    "fpv": ("## Foundation plan variant", "## Foundation landing variant"),
+    "work_item": ("## The work item", "## Landing"),
     "block": ("## The Foundation block", "## Finding the place"),
     "place": ("## Finding the place", "## The work item"),
     "older": ("## Older series", "\n## ZZZ"),
@@ -145,7 +145,9 @@ PRESENT = [
     ("fresh pair: closed-reopen arm", DC, "bullet",
      "(d) reopen and the reopen that answer keys is done", None),
     ("fresh pass reads the revise words", DC, "bullet",
-     "its planner dispatch reads the operator's revise words from the pair before", None),
+     "its planner dispatch reads the operator's revise words from the last pair with the "
+     "same ref that holds a `gate:` rider", ("from the last pair with the same ref that holds "
+                                             "a `gate:` rider", "from the pair before")),
     ("fresh pair kept on resume", DC, "bullet",
      "On resume, a fresh pair with nothing after it is kept, so the answer is acted on once.",
      None),
@@ -205,11 +207,7 @@ PRESENT = [
      ("its count starts at zero", "its count counts on")),
     ("reopen records count the same", DC, "bullet",
      "A reopen's record counts the same way, in its own `<R>:<step>` pairs.", None),
-    # rule 5, the close (each phase item at its gate's pass, until landings)
-    ("close at the gate's pass", DC, "bullet",
-     "A phase item closes when its gate passes, right after the gate's line",
-     ("A phase item closes when its gate passes", "A phase item is handed off at its gate")),
-    ("close: G1 and G2", DC, "bullet", "requirements at G1's, architecture at G2's", None),
+    # rule 5, the close (the landings' closes: test_foundation_landing.py, 2db6 F3)
     ("close: session handoff", DC, "bullet",
      "`$WI handoff <next phase item> --next \"phase <kind>: the session drives it\"`", None),
     ("close: the reopen item", DC, "bullet",
@@ -246,7 +244,8 @@ PRESENT = [
      "rule 6 reuses an unanswered decision of that gate",
      ("rule 6 reuses an unanswered decision", "rule 6 raises an unanswered decision")),
     ("S7's foundation clause", RESUME, "s7",
-     "On a foundation record (that bullet's rule 1) S7 is the current pair's gate step",
+     "On a foundation record's phase pair (mode `plan`; that bullet's rule 1) S7 is the "
+     "current pair's gate step",
      None),
     ("gate-scoped arm in fact 7", RESUME, "fact7",
      "| **gate-scoped** — `q` is a gate decision a `gate:` rider in the current pair names",
@@ -269,11 +268,6 @@ PRESENT = [
      ("count toward its own pair's cap", "count toward the run's one cap")),
     ("brief names the phase item", BRIEF, "fpv",
      "This phase's item: <the phase item's id | U, in lite | none (no store)>", None),
-    ("brief's only writes name a carried Gate cell", BRIEF, "fpv",
-     "These lines, G3's, and a carried gate's Gate cell",
-     ("These lines, G3's, and a carried gate's Gate cell (`carried at review <n>`, written "
-      "when the orchestrator raises that gate's decision after a carry) are",
-      "These lines, and G3's, are")),
     # bindings.md
     ("reopen claimed at filing (bindings)", BIND, None,
      "and claimed at once by its filer", None),
@@ -299,7 +293,8 @@ PRESENT = [
     ("carried passes only by an approval", STATE, "block",
      "**A carried gate** passes only by an approval, (a) or (b), never `reported`", None),
     ("state's only writes name a carried Gate cell", STATE, "block",
-     "its only writes in the series, with a carried gate's Gate cell", None),
+     "its only writes in the series, with the Landed lines and a carried gate's Gate cell",
+     None),
     # state.md: row 0, the adopt path and its wait
     ("row 0: block trigger", STATE, "place",
      "when the series already has a Foundation block (an older series)", None),
@@ -311,7 +306,7 @@ PRESENT = [
     ("the wait: mid-phase", STATE, "place", "and that pair is **mid-phase**",
      (" and that pair is **mid-phase**", "")),
     ("the wait: CLEAR without decision", STATE, "place",
-     "a `CLEAR` whose gate decision is not yet raised;", None),
+     "a carry) whose gate decision is not yet raised;", None),
     ("the wait: answer not acted on", STATE, "place",
      "an answer not yet acted on: a revise or reopen answer whose dispatch or filing has not "
      "happened, or an approval whose `G<n> passed` line is not yet written", None),
@@ -331,8 +326,6 @@ PRESENT = [
     ("state: claim unless yours, never done", STATE, "work_item",
      "Each step claims its item when it opens its pair, unless it is already yours, and "
      "never a done item", None),
-    ("state: close at the gate's pass", STATE, "work_item",
-     "A phase item closes when its gate passes, right after the gate's line", None),
     ("state: session handoff", STATE, "work_item",
      "`$WI handoff <next phase item> --next \"phase <kind>: the session drives it\"`", None),
     ("reopen claimed at filing (state)", STATE, "work_item",
@@ -446,7 +439,7 @@ PRESENT += [
     ("(d) makes the phase item wait", DC, "bullet",
      "makes the phase item depend on it, and the loop meets row 1", None),
     ("loop reads § Reopens in a reopen", DC, "bullet",
-     "a reopen's record reads that file's § Reopens instead, rows R1, R3 and R4, and ends at "
+     "a reopen's record reads that file's § Reopens instead, rows R1–R4, and ends at "
      "R4", None),
     ("R closed only at R4", DC, "bullet", "and only its R4 closes it", None),
     ("fresh pass reads the reopen serial", DC, "bullet",
@@ -462,14 +455,14 @@ PRESENT += [
      "and the series' block holds no `G3 passed` line",
      ("holds no `G3 passed` line and no", "holds no")),
     ("step 5: the plan item when one exists", STATE, "step5",
-     "the plan item, when one exists, then", None),
+     "the plan item, when one exists;", None),
     # L4
     ("adopt path: a recorded Frame answer", STATE, "place",
      "the Frame decision is raised as usual, unless the record already holds the Frame's "
      "answer", None),
     # L5
-    ("carry: next landing's and the plan's", DC, "bullet",
-     "the findings carried into the next landing's and the plan's Acceptance", None),
+    ("carry: the plan's Acceptance", DC, "bullet",
+     "the findings carried into the plan's Acceptance", None),
     ("carry: the next phase's brief", DC, "bullet",
      "the next phase's brief carries the `findings: carried` block", None),
     ("brief: the carried block", BRIEF, "fpv",
@@ -839,7 +832,7 @@ class TestMutants(unittest.TestCase):
         self.assertIn("the Frame's order", order_problems(with_file(self.texts, DC, s)))
 
     def test_adopt_line_moved_first(self):
-        s = mutate(self.texts[STATE], "4. **Write U's line last**", "4. **Then**")
+        s = mutate(self.texts[STATE], "5. **Write U's line last**", "5. **Then**")
         s = mutate(s, "1. **Raise only what is unrecorded.**",
                    "1. **Write U's line last**. **Raise only what is unrecorded.**")
         self.assertIn("the adopt path's order", order_problems(with_file(self.texts, STATE, s)))
