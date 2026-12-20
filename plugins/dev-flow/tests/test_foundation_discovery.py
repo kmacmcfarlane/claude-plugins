@@ -97,7 +97,8 @@ def move_after(s, a, b):
 STEPS = ["Step 0 — Frame", "Step 1 — Discovery", "Step 2 — Requirements",
          "Step 3 — Architecture", "Step 4 — Phased plan", "Step 5 — File the work",
          "Step 6 — Report"]
-HINT = re.compile(r"^dev-flow: [^\n]+\. research adds [^\n]+: /plugin install "
+HINT = re.compile(r"^dev-flow: discovery and phase facts were looked up in-session, "
+                  r"unverified\. research adds [^\n]+: /plugin install "
                   r"research@kmacmcfarlane \(one-time tip; KMACMCFARLANE_NO_PEER_HINTS=1 "
                   r"hides these\)$")
 ECHO = 'echo "${KMACMCFARLANE_NO_PEER_HINTS-}"'
@@ -132,6 +133,26 @@ def skill_problems(s):
     if "`NN_charter.md`" not in req:
         out.append("Step 2 does not write NN_charter.md")
     frame = flat(section(s, "Step 0 — Frame"))
+    if '$WI note <id> -- "foundation' in frame:
+        out.append("the foundation line written in the Frame, before 00_initial.md")
+    if "written down with the first serial, `00_initial.md`, never before it" not in frame:
+        out.append("the Frame does not say its answers wait for 00_initial.md")
+    m = re.search(r"Write `00_initial\.md`.*?regenerate `INDEX\.md`.*?With it, standalone "
+                  r"with a store, write the foundation line: `\$WI note <id> -- \"foundation",
+                  disc, re.S)
+    if not m:
+        out.append("the foundation line not written with 00_initial.md in Step 1")
+    for phrase in ("**In a full run with discovery not waived**, then **gate G0**",
+                   "**With discovery waived**", "requirements follows with no gate G0",
+                   "**In a lite run**, discovery, when the Frame took it, runs inside the "
+                   "`all` phase", "G0's lines join the one gate's checklist at gate G3"):
+        if phrase not in disc:
+            out.append(f"Step 1 without the scope: {phrase[:40]}")
+    orch = flat(section(s, "Running under an orchestrator"))
+    if "and at discovery the spike reports under `<series>/research/`" not in orch:
+        out.append("the orchestrated write list without the spike reports")
+    if "a Probe-ahead spike is an Open Question, never a filed item" not in orch:
+        out.append("the orchestrated Probe-ahead rule")
     if "skipped only on the operator's word" not in frame or "A lite run offers discovery" \
             not in frame:
         out.append("Frame without the spike list's default and waiver")
@@ -206,6 +227,8 @@ F1_ROWS = [0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 14, 15, 16]
 ROW_KEYS = {
     0: ("the Frame not done",
         "with a store, the foundation item carries no `foundation <slug>:` line",
+        "line and the series has no Foundation block (a series with a block and no line is "
+        "§ Older series' case, never sent back to the Frame)",
         "store-less, the series has no Foundation block", "the Frame"),
     1: ("`re-run after <reopen serial>`", "that re-run"),
     2: ("ending `— adopt <what>`", "finished (adopted)"),
@@ -292,7 +315,12 @@ def state_problems(s):
         out.append("§ Older series without the default skip")
     if "`skipped (run began before discovery)`" not in older:
         out.append("§ Older series without the skipped value")
+    if "no `foundation <slug>:` line began before the line existed: it is never sent back " \
+            "to the Frame" not in older:
+        out.append("§ Older series without the line-less block case")
     item = flat(section(s, "The work item"))
+    if "written with the first serial (`00_initial.md`), never before it" not in item:
+        out.append("the foundation line not written with the first serial")
     if "**After an adopt** at gate G0" not in item or "`$WI done <id> --drop" not in item:
         out.append("§ The work item without the adopt close")
     return out + place_problems(s)
@@ -340,9 +368,22 @@ def retrofit_problems(s):
     return [] if "`skipped (retrofit)`" in s else ["retrofit without discovery skipped"]
 
 
+RESUME = DC / "references" / "resume.md"
+S7_CLAUSE = ("at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer "
+             "ends as that bullet says)")
+ADOPT_CLAUSE = ("An adopt answer at gate G0 ends the run as the `foundation` skill's "
+                "`references/state.md` § The work item, After an adopt, says, then Step 6.")
+
+
+def resume_problems(s):
+    return [] if S7_CLAUSE in flat(s) else ["S7 without G0 and its adopt clause"]
+
+
 def dc_skill_problems(s):
     body = flat(s)
     out = []
+    if ADOPT_CLAUSE not in body:
+        out.append("the foundation bullet without the adopt clause")
     if "Foundation plan variant: discovery, then requirements, then architecture" not in body:
         out.append("the foundation bullet's phase list without discovery")
     if "**At a `CLEAR` on gate G0, G1 or G2**" not in body:
@@ -475,11 +516,30 @@ class TestFoundationSkill(unittest.TestCase):
             "the echo dropped": s.replace(
                 f"`{ECHO}` prints `1` or a\ncomma list naming `research`",
                 "the switch is set"),
+            "the hint about prior art only": mutate(
+                s, "dev-flow: discovery and phase facts were", "dev-flow: prior art was"),
             "the hint on two lines": s.replace(
                 "unverified. research adds", "unverified.\nresearch adds"),
             "no disclosure": mutate(s, '"research not run: no research plugin"', "so"),
             "the frame's waiver dropped": mutate(
                 s, "skipped only on the operator's word,", ""),
+            "step 9 back in the Frame": mutate(
+                s, "   a yes.\n", '   a yes.\n9. **The foundation line**: `$WI note <id> -- '
+                   '"foundation <slug>: umbrella"`.\n'),
+            "the line moved out of Step 1": mutate(
+                s, "With it, standalone with a store, write the foundation line:",
+                "Later, write the foundation line:"),
+            "the Frame's wait sentence dropped": mutate(
+                s, "written down with the first serial, `00_initial.md`, never before it,",
+                "written down"),
+            "G0 unscoped": mutate(s, "**In a full run with discovery not waived**, then",
+                                  "Then"),
+            "no waived arm": mutate(s, "**With discovery waived**", "Otherwise"),
+            "no lite line": mutate(s, "**In a lite run**, discovery,", "Discovery,"),
+            "no spike reports": mutate(
+                s, ", and at discovery the spike reports under `<series>/research/`", ""),
+            "probe filed": mutate(s, "a Probe-ahead spike is an Open Question, never a filed item",
+                                  "a Probe-ahead spike is filed"),
         }
         for name, m in mutants.items():
             with self.subTest(name):
@@ -534,6 +594,11 @@ class TestState(unittest.TestCase):
             "no default skip": mutate(s, "in its next gate decision, default skip",
                                       "in its next gate decision"),
             "no adopt close": mutate(s, "`$WI done <id> --drop", "`$WI handoff <id>"),
+            "no line-less block case": mutate(
+                s, "it is never sent back to the Frame (§ Finding the place, row 0), and", ""),
+            "the line before the serial": mutate(
+                s, "written with the first serial (`00_initial.md`), never before it,",
+                "the Frame's last write,"),
         }.items():
             with self.subTest(name):
                 self.assertNotEqual(state_problems(m), [])
@@ -543,8 +608,10 @@ class TestState(unittest.TestCase):
         for name, m in {
             "row 0 below row 1": swap_lines(s, "| 0 |", "| 1 |"),
             "row 0's store arm dropped": mutate(
-                s, "with a store, the foundation item carries no `foundation <slug>:` line and "
-                   "the series has no Foundation block; ", ""),
+                s, "with a store, the foundation item carries no `foundation <slug>:` line", ""),
+            "row 0's block condition dropped": mutate(
+                s, "line and the series has no Foundation block (a series with a block and no "
+                   "line is § Older series' case, never sent back to the Frame);", "line;"),
             "row 0's store-less arm dropped": mutate(
                 s, "; store-less, the series has no Foundation block and the run holds no "
                    "Frame answer", ""),
@@ -576,13 +643,17 @@ class TestOtherFiles(unittest.TestCase):
             ("**At a `CLEAR` on gate G0, G1 or G2**", "**At a `CLEAR` on gate G1 or G2**"),
             ("Foundation plan variant: discovery, then requirements",
              "Foundation plan variant: requirements"),
-            ("(gates G0 and G1 always)", "(gate G1 always)")]),
+            ("(gates G0 and G1 always)", "(gate G1 always)"),
+            ("An adopt answer at gate G0 ends the run", "An adopt answer at gate G0 goes on")]),
         (AGENT_BRIEF, agent_brief_problems, [
             ("<phase> is discovery, requirements,", "<phase> is requirements,"),
             ("The previous gate, <G0|G1|G2>", "The previous gate, <G1|G2>"),
             ("`<G0|G1|G2> passed", "`<G1|G2> passed"),
             ("The spikes run quick, unless this line cites", "The spikes run")]),
         (REVIEW_BRIEF, review_brief_problems, [("<G0 | G1 | G2 | G3>", "<G1 | G2 | G3>")]),
+        (RESUME, resume_problems, [
+            ("at gate G0, G1 or G2 it never", "at gate G1 or G2 it never"),
+            (" (a G0 adopt answer ends as that bullet says)", "")]),
     ]
 
     def test_clean(self):

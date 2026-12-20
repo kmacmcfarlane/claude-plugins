@@ -147,13 +147,13 @@ it to know which gate a `CLEAR` was for.
 
 ## Finding the place
 
-A resumed run, standalone or under `dev-cycle`, reads its place from the series (the
-block's Gates passed lines and its phase table) and, with a store, the foundation item.
-The rows are read in order and the first match wins:
+A resumed standalone run reads its place from the series (the block's Gates passed lines
+and its phase table) and, with a store, the foundation item; `dev-cycle`'s foundation
+bullet does not read this table yet, and resumes by its own record. The rows are read in order and the first match wins:
 
 | # | Found | Place |
 |---|---|---|
-| 0 | the Frame not done: with a store, the foundation item carries no `foundation <slug>:` line and the series has no Foundation block; store-less, the series has no Foundation block and the run holds no Frame answer | the Frame |
+| 0 | the Frame not done: with a store, the foundation item carries no `foundation <slug>:` line and the series has no Foundation block (a series with a block and no line is § Older series' case, never sent back to the Frame); store-less, the series has no Foundation block and the run holds no Frame answer | the Frame |
 | 1 | a phase-table row whose Gate reads `re-run after <reopen serial>`, with no Gates passed line ending `after <that serial>` | that re-run |
 | 2 | a `G0 passed` line, or a lite `G3 passed` line, ending `— adopt <what>` | finished (adopted): nothing runs; the Report names the adopted tool |
 | 3 | lite, no `G3 passed` line | the `all` phase (discovery first when the Frame took it) |
@@ -180,10 +180,10 @@ When the repo has a work-item store (the `work-items` skill), one item carries t
 - **File** it at Frame with `--ref <series path>` (a resolved item without that ref gains
   it: `$WI set <id> refs <its refs>,<series path>`), so a moved series still finds it.
 - **Claim** it at Frame when standalone; an orchestrator claims it under its own rules.
-- **The foundation line**: the Frame's last write, standalone, is `$WI note <id> --
-  "foundation <slug>: <umbrella | lite>"`, `umbrella` for a full run (the item stands over
-  its phases) and `lite` for a lite one. It tells § Finding the place's row 0 that the
-  Frame is done.
+- **The foundation line**: written with the first serial (`00_initial.md`), never before
+  it, standalone: `$WI note <id> -- "foundation <slug>: <umbrella | lite>"`, `umbrella`
+  for a full run (the item stands over its phases) and `lite` for a lite one. It tells
+  § Finding the place's row 0 that the Frame is done.
 - **Handoff** after every gate: `$WI handoff <id>` naming the series, the gate passed and
   the next phase (`--next "phase 2: architecture"`). The item stays open until gate G3, or
   an adopt at gate G0.
@@ -273,3 +273,6 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
   past G1 writes the row `skipped (run began before discovery)` at its next regeneration,
   with no offer. Its requirements serial stays `00_initial.md`; the table's Serial cell
   says so.
+- **The foundation line.** A series with a Foundation block whose foundation item carries
+  no `foundation <slug>:` line began before the line existed: it is never sent back to the
+  Frame (§ Finding the place, row 0), and the line is written at its next phase boundary.

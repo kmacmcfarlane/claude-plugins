@@ -88,8 +88,10 @@ requirement change as a plan fix.
    spike, a question whose answer could change whether or what to build. Each spike's
    research intensity is proposed with it. A lite run offers discovery, and runs it only on
    a yes.
-9. **The foundation line**, last, standalone with a store: `$WI note <id> -- "foundation
-   <slug>: <umbrella | lite>"` (`references/state.md` § The work item).
+
+The Frame's answers are written down with the first serial, `00_initial.md`, never before
+it, so a run that stops earlier takes the Frame again (`references/state.md` § Finding the
+place, row 0).
 
 ## Step 1 — Discovery
 
@@ -106,6 +108,8 @@ Run the spikes the Frame confirmed, the prior-art spike first. Each is one of:
   is an Open Question for the G0 decision ("run it deeper?").
 - **`deep-investigation`**, when the landscape itself is the question.
 - **A Probe-ahead spike item** (`references/moves.md`), when only building can answer it.
+  Under an orchestrator it is not filed: it is an Open Question naming the spike, for the
+  G0 decision.
 
 Each spike's result follows the Spike result and Prior art templates
 (`references/artifacts.md`), every finding sourced, with the intensity it ran at and
@@ -115,12 +119,21 @@ artifact of their own. End with a build, extend or adopt recommendation and its 
 naming the candidate for extend or adopt.
 
 Write `00_initial.md` (the frame and the discovery, or the operator's recorded waiver;
-`references/state.md` § The series), regenerate `INDEX.md` with its Foundation block, then
-**gate G0** (§ The gates), which is always the operator's. Its answer is recorded on the
-`G0 passed` line: build, extend <what> or adopt <what>. **Adopt** ends the run: nothing
-further is drafted, and the item is closed as `references/state.md` § The work item, After
-an adopt, says. Requirements does not start before gate G0 passes, or before the
-operator's waiver of discovery is recorded.
+`references/state.md` § The series) and regenerate `INDEX.md` with its Foundation block.
+With it, standalone with a store, write the foundation line: `$WI note <id> -- "foundation
+<slug>: <umbrella | lite>"` (`references/state.md` § The work item).
+
+**In a full run with discovery not waived**, then **gate G0** (§ The gates), which is
+always the operator's. Its answer is recorded on the `G0 passed` line: build, extend
+<what> or adopt <what>. **Adopt** ends the run: nothing further is drafted, and the item is
+closed as `references/state.md` § The work item, After an adopt, says. Requirements does
+not start before gate G0 passes. **With discovery waived**, `00_initial.md` records the
+operator's waiver, the block's discovery row reads `skipped (waived <YYYY-MM-DD>)`, and
+requirements follows with no gate G0.
+
+**In a lite run**, discovery, when the Frame took it, runs inside the `all` phase: its
+results go in `00_initial.md` with the rest, G0's lines join the one gate's checklist at
+gate G3, and its answer is the suffix on the `G3 passed` line.
 
 ## Step 2 — Requirements
 
@@ -250,12 +263,13 @@ Run as the `investigate` skill's `references/run-modes.md` § Running under an o
 says, with these changes:
 
 - Write only the phase's serial and the regenerated `INDEX.md`, with its Foundation block,
-  at the Series home. Run the exit checklist; dispatch no reviewer (the orchestrator's
+  at the Series home, and at discovery the spike reports under `<series>/research/`. Run the exit checklist; dispatch no reviewer (the orchestrator's
   plan review is the gate's review).
 - Ask nothing. Each question you would ask is an Open Question marked blocking or not;
   the prompt list still runs, its unanswered prompts held.
 - Discovery's spikes run as § Step 1 says under an orchestrator: quick unless the brief
-  cites the operator's recorded answer for their intensity.
+  cites the operator's recorded answer for their intensity, and a Probe-ahead spike is an
+  Open Question, never a filed item.
 - From the second phase on, the brief carries the previous gate's verdict, its `CLEAR`
   round, and whether it was approved (with the answer and its decision ref) or reported;
   record them in the serial's Confirmed Assumptions and in that gate's row of the
@@ -303,7 +317,7 @@ in a sub-agent or under an orchestrator's brief (there, the clause alone, in
 comma list naming `research`:
 
 ```text
-dev-flow: prior art was looked up in-session, unverified. research adds sourced findings checked by a verifier: /plugin install research@kmacmcfarlane (one-time tip; KMACMCFARLANE_NO_PEER_HINTS=1 hides these)
+dev-flow: discovery and phase facts were looked up in-session, unverified. research adds sourced findings checked by a verifier: /plugin install research@kmacmcfarlane (one-time tip; KMACMCFARLANE_NO_PEER_HINTS=1 hides these)
 ```
 
 No marker is kept.

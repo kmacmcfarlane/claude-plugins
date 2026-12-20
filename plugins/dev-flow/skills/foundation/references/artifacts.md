@@ -33,9 +33,9 @@ contracts"), never a silent omission.
 Phase-0 results are evidence, not artifacts a later phase revises: the G0 answer enters
 phase 1 as a constraint `C<n>` with source `gate G0` (`references/moves.md`).
 
-The ids are per series and never reused. `G<n>` ids name goals only; the three gates are
-written "gate G1", "gate G2", "gate G3", or by name (the requirements gate), so the two
-never read alike in prose.
+The ids are per series and never reused. `G<n>` ids name goals only; the four gates are
+written "gate G0", "gate G1", "gate G2", "gate G3", or by name (the requirements gate), so
+the two never read alike in prose.
 
 A **one-way** decision is one that is costly to reverse once built on: a storage format, a
 public name, a protocol, a boundary with another repo. It gets an ADR. A two-way decision
