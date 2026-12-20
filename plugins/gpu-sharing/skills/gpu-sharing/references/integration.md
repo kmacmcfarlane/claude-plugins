@@ -125,8 +125,9 @@ behind, or from going to the wrong owner (the launcher below uses the same ones)
 gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
 gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
 hold_id() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)["hold"]["id"])' 2>/dev/null; }  # the hold id in a --json answer, or nothing
-holder="<series name>"; H=; pid=; res=
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT
+outcome() { [ "$1" -eq 0 ] && [ -z "$failed" ] && echo ok || echo failed; }  # the series' end: ok only when it exits 0 and every run did
+holder="<series name>"; H=; pid=; res=; failed=
+trap 'rc=$?; [ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); [ -n "$H" ] && gpu_share release --id "$H" --outcome "$(outcome "$rc")" >/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT
 trap 'trap "" TERM INT HUP; exit 143' TERM; trap 'trap "" TERM INT HUP; exit 130' INT; trap 'trap "" TERM INT HUP; exit 129' HUP
 res=$(mktemp) || exit 1
 take() {  # acquire in the background (a signal reaches it), then attach this driver
@@ -137,7 +138,7 @@ take() {  # acquire in the background (a signal reaches it), then attach this dr
 take || exit 1
 for run in <runs>; do
   gpu_share_bg run --id "$H" -- <run command> "$run" & pid=$!
-  wait "$pid" || echo "run $run: exit $?" >&2
+  wait "$pid" || { echo "run $run: exit $?" >&2; failed=1; }
   pid=
   gpu_share renew --id "$H" >/dev/null
   case $? in
@@ -155,6 +156,12 @@ releases, and its next `acquire` waits its turn behind them. That exit code arri
 later feature of this plugin (the yield signals); until then `renew` never returns 10, a
 waiting ticket is served when the series ends, and the branch above stays idle. Exit 12
 means the hold is gone (reclaimed or broken): stop starting runs under it.
+
+**Its outcome.** The EXIT trap releases with `--outcome ok` when the driver exits 0 and every
+run exited 0, and `--outcome failed` otherwise (a signal included), so a ticket filed
+`--after-ok` the series' hold (SKILL.md § Dependencies) starts only after a clean series and
+ends (exit 13) after a failed one. A yield is a plain release (outcome `released`), which an
+`--after-ok` ticket counts as failed: a series that may yield is named with `--after`.
 
 ## An unattended watcher
 
@@ -217,8 +224,9 @@ when it starts declares that whole reservation as its `--vram`, not what one req
 gpu_share() { R="<plugin root>"; case $R in /*) python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }
 gpu_share_bg() { R="<plugin root>"; case $R in /*) exec python3 "$R/skills/gpu-sharing/scripts/gpu_share.py" "$@";; *) echo "plugin root not absolute: $R" >&2; false;; esac; }  # only as `gpu_share_bg … &`: exec makes $! the script itself
 hold_id() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)["hold"]["id"])' 2>/dev/null; }  # the hold id in a --json answer, or nothing
+outcome() { [ "$1" -eq 0 ] && echo ok || echo failed; }  # from the launcher's exit code: the server's, or 128+n on a signal
 holder="<server name>"; H=; pid=; res=
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); [ -n "$H" ] && gpu_share release --id "$H" >/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT
+trap 'rc=$?; [ -n "$pid" ] && kill "$pid" 2>/dev/null; [ -n "$pid" ] && wait "$pid" 2>/dev/null; [ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); [ -n "$H" ] && gpu_share release --id "$H" --outcome "$(outcome "$rc")" >/dev/null; [ -n "$res" ] && rm -f "$res"' EXIT
 trap 'trap "" TERM INT HUP; exit 143' TERM; trap 'trap "" TERM INT HUP; exit 130' INT; trap 'trap "" TERM INT HUP; exit 129' HUP
 res=$(mktemp) || exit 1
 gpu_share_bg acquire --json --holder "$holder" --purpose "<server> up" --mode exclusive --vram <MiB of its whole reservation> --est-min <minutes up> --timeout <seconds> > "$res" & pid=$!
@@ -230,7 +238,10 @@ wait "$pid"; rc=$?; pid=; exit "$rc"
 ```
 
 Stop the server with TERM to the launcher (or `systemctl stop` when the launcher is a
-unit's main process): its EXIT trap stops the server, waits for it, and releases. Before
+unit's main process): its EXIT trap stops the server, waits for it, and releases, with
+`--outcome ok` when the launcher exits 0 (the server exited 0) and `--outcome failed`
+otherwise. A server stopped through its launcher by a signal ends `failed`, so a ticket that should start after the server whatever its end
+names it with `--after`, not `--after-ok`. Before
 stopping a server someone may be using, ask whether it is idle by its own signal, the probe
 the host declares (§ Probes), which `inspect` runs:
 

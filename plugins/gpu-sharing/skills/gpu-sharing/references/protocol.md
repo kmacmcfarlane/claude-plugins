@@ -10,7 +10,7 @@ One state dir per GPU device, on a local filesystem of the GPU host, made once b
 | File | What it is |
 |---|---|
 | `lock` | the flock target; created by `init`, never deleted, replaced or created again |
-| `state.json` | `format`, `boot_id`, `instance`, the holds and the tickets; replaced only by a temp file, fsync and rename, under the lock |
+| `state.json` | `format`, `boot_id`, `instance`, the holds and the tickets, the outcomes (§ Dependencies) and the written file's identity (§ Versions); replaced only by a temp file, fsync and rename, under the lock |
 | `config.json` | optional, the operator's: the host's values (`assets/config.example.json`); a regular file, owner-only |
 | `runs/` | made by the first `run`: one owner-only log per run, `<hold>.<wrapper PID>.log`, the command's output between a `START` line and an `EXIT <code>` line |
 | `out/` | made by the first `run --tag`: one owner-only folder per tag, the job's outputs (`GPU_SHARING_OUT`), read back by `fetch` and never deleted by the script |
@@ -51,6 +51,18 @@ sighted). Holder, purpose and job strings are capped at 120 characters and strip
 control characters, since they are printed to agents. The PIDs attached to a hold are
 described in § Processes.
 
+A ticket also carries `after` and `after_ok`, the ids it waits on (§ Dependencies; at most 16
+in all, dropped when it is granted). The state's own fields beside the holds and tickets:
+
+| Field | What it is |
+|---|---|
+| `seq` | the arrival counter tickets are ordered by within a priority |
+| `freed_bt` | when a hold last ended (§ The grant pass, strict order) |
+| `ended` | the newest 32 tickets ended under their waiters, with why and the exit code their wait gets, for an hour |
+| `outcomes` | `{id: {end, bt}}`: how each entry ended and when (§ Dependencies) |
+| `written_ino`, `written_mtime_ns`, `gen` | the identity of the file this script last wrote, and a write counter (§ Versions) |
+| `foreign_bt` | when a load last found a file this script did not write (§ Versions) |
+
 ## Locking
 
 Every command that changes the state takes the VRAM reading first, outside the lock (a
@@ -87,7 +99,7 @@ Run at the start of every locked section:
 
 1. The state's `boot_id` differs from the host's: every hold and ticket is dropped (their
    processes died with the boot), and the last release time (`freed_bt`, a boot-time
-   value) is forgotten.
+   value) is forgotten; kept outcomes and `foreign_bt` count from this boot's clock.
 2. A granted hold not claimed within its ticket's TTL (its waiter left): dropped.
 3. A hold with PIDs, every one of them proved dead (§ Processes): dropped, reason
    `pids-dead`. One PID alive or unknown keeps it, whatever its lease says: a hold with a
@@ -104,6 +116,11 @@ Run at the start of every locked section:
      `used ≤ idle_floor + slack_card`. Holds granted after the reading are left out: they may
      not have loaded yet.
 5. A ticket not polled within its TTL: dropped.
+6. A ticket whose `--after-ok` dependency ended without success: ended, and its waiter exits
+   13 (§ Dependencies). Repeated until nothing changes, so a chain ends in one sweep.
+
+Each drop records its outcome: `reclaimed` for a hold or a boot change, `cancelled` for an
+expired ticket or an ended one.
 
 Anything not provably dead stays. Expiry is measured on the host's boot-time clock, never
 the wall clock.
@@ -119,9 +136,8 @@ ends its wait.
 
 **The priority gate.** A job never starts beside a running job of higher priority; a
 higher-priority job may start beside lower-priority ones when memory fits. A ticket is not
-granted while any hold the gate reads has a strictly higher priority (a hold with no stored
-priority counts as 0); the gate reads every hold, server holds included, idle or not. Equal
-priority shares when memory fits. A gated ticket at the head stops the walk like any head,
+granted while any hold the gate reads has a strictly higher priority; the gate reads every
+hold, server holds included, idle or not. Equal priority shares when memory fits. A gated ticket at the head stops the walk like any head,
 and the head's reason names the gating hold: `a higher-priority hold is running (<id>,
 <holder>): starts when it ends`.
 
@@ -140,10 +156,13 @@ ticket, `gated:` and the gate's sentence.
   blind or unmeasured one (blind, `U` already counts every hold's use); and the
   measured guard: `max(0, used − idle_floor) + Σ(this pass's grants) + vram_T ≤ total −
   reserve` (the floor counted once, inside the reserve);
-- a ticket whose holder already holds is skipped and reported, never granted.
+- a ticket whose holder already holds is skipped and reported, never granted;
+- a ticket whose dependencies are not met is passed over (§ Dependencies): it holds no
+  place, so it never stops the walk, nobody waits behind it, and it asks no one to give way.
 
-`request` refuses (exit 7) a holder that already has a hold or a ticket, and a `--vram`
-above `total − reserve`, which could never be granted. A ticket granted by `request` itself
+`request` refuses (exit 7) a holder that already has a ticket, or a hold its new ticket
+does not name with `--after` or `--after-ok` (§ Dependencies), and a `--vram` above `total −
+reserve`, which could never be granted. A ticket granted by `request` itself
 is claimed at once; one granted while its waiter sleeps is claimed by that waiter's next
 locked section, which decides grant or timeout in one step: a grant made just before the
 timeout is seen and claimed, never cancelled. A waiter signalled in the section that
@@ -172,7 +191,49 @@ exclusive request blocks every shared request behind it and the shared holders d
 holder never waits while holding (one entry per holder). So holders wait on nothing,
 tickets wait only on holds and tickets ahead of them, and the wait-for graph has no cycle.
 The gate keeps it acyclic: a gated ticket waits on a hold, and holders never wait.
+Dependencies keep it acyclic too: a ticket names only entries that existed when it was
+filed, ids are random and never reused, a ticket that waits on its dependencies holds no
+place for anything to wait behind, and a holder's `wait` on a ticket that names its own
+hold is refused while it holds.
 Every wait is bounded by its `--timeout` and `--max-wait`.
+
+## Dependencies
+
+`--after ID` and `--after-ok ID` (on `request`, `acquire` and `run`) make a ticket wait on
+other entries: at most 16 ids in all, each `g-` and 8 or 16 lowercase hex digits (another
+form, a holder or job name included, exits 2), each a live ticket or hold or an id in
+`outcomes` (otherwise exit 7). Since a dependency exists when the ticket is filed and ids
+are never reused, no cycle can form.
+
+**Outcomes.** Every end records one, kept while a waiting ticket names the id and otherwise
+for a day, at most 512 not named, the oldest dropped first:
+
+| Outcome | When |
+|---|---|
+| `ok` | `run`'s command exited 0, or `release --outcome ok` |
+| `failed` | `run`'s command exited non-zero or by a signal, or `release --outcome failed` |
+| `released` | a plain `release` of a hold |
+| `cancelled` | a ticket cancelled (`release --ticket`, a timed-out `acquire`, a signal), past its TTL or `--max-wait`, over the cap, not idle, or ended by a failed dependency; a hold a signalled wait released unused |
+| `reclaimed` | any sweep drop of a hold, and every entry at a boot change |
+| `broken` | a `break` |
+
+**When a dependency is met.** `--after`: by any outcome. `--after-ok`: only by `ok`. An id
+neither live nor in `outcomes` (vanished: its outcome expired, or an older script ended it)
+is met for `--after` and failed for `--after-ok`. A failed `--after-ok` dependency ends the
+ticket with `dependency <id> ended <end>` (`vanished` for a vanished one): its waiter exits
+13 and its own outcome is `cancelled`, which may fail a ticket after it in turn; sweep 6 and
+every grant pass repeat this until nothing changes.
+
+**Eligibility.** The grant pass passes over a ticket whose dependencies are not met: it
+holds no place, blocks nobody, and raises no request to yield. `status` prints, under a
+ticket with dependencies, each one and where it stands (`waiting`, `met` or `failed`, with
+its outcome); the `behind` counts and the head's reason leave such tickets out.
+
+**One entry per holder, relaxed once.** A holder with holds may file one ticket whose
+`after` and `after_ok` together contain every hold id it has, to queue its next job before
+it releases. It still has one ticket at most. `wait` on such a ticket while the holder still
+holds an id the ticket names exits 7, `release <id> first` (`acquire` and `run` cancel the
+ticket as they do at a timeout), so a holder never waits while holding.
 
 ## Readings
 
@@ -459,6 +520,30 @@ the start time, the command-line digest and the PID namespace still match the re
 between the check and the signal is never hit. It then waits up to `--wait` seconds (at most
 30) and reports `gone` or `STILL RUNNING`; it never escalates, and never signals a group or a
 pattern. A kernel without pidfd refuses.
+
+## Versions
+
+`format` in `state.json` is computed at every write: 3 while any ticket carries `after` or
+`after_ok`, else 2. A script refuses a state of a higher format than its own (exit 9, left
+untouched), and an older script knows no dependencies: it would grant past them. So while a
+dependent ticket waits, every older script on the host (a session's plugin, the host copy) is
+refused, and once none waits it works again, at format 2. The other fields added with
+dependencies (`outcomes`, the identity fields, `foreign_bt`, `ended`'s codes) are safe for an
+older script to ignore and are passed through by its writes.
+
+**Foreign writers.** Each write chooses its file's times, the current second plus a random
+1 to 999999999 ns, sets them on the temp file before writing, reads back the inode and the
+mtime as the filesystem stores them (a filesystem that keeps whole seconds rounds them), and
+writes those as `written_ino` and `written_mtime_ns`, with `gen` raised by one; after the
+content it sets the times back to that stored value, and the rename keeps them. Every load
+under the lock compares the opened file's inode and mtime with the recorded pair. A mismatch
+means another writer wrote last, an older script or a hand edit: `foreign_bt` is set to now
+and kept for a day, and no later write clears it early. An older writer's file has times of
+its own, so a reused inode cannot fake a match: its mtime would also have to carry the
+recorded nanoseconds. A `request`, `acquire` or `run` with dependencies warns while
+`foreign_bt` is within that day: `an older gpu-sharing script has written this state; it
+will be locked out while this ticket waits: update every session and the host copy first`.
+`status` names the ticket that raises the format (`format 3: raised by ticket <id>`).
 
 ## Clocks
 

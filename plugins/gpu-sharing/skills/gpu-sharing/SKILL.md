@@ -62,16 +62,16 @@ reading (its wait exits 5), so it never holds the queue.
 | Command | Does |
 |---|---|
 | `init` | makes the state dir, its lock file and an empty state, once |
-| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S] [--clean]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id; `--clean` (with `--mode exclusive`) is a clean-measurement slot, granted only on a card `inspect` would call idle, and ended (exit 7) when no hold is left and the card still is not |
+| `request --holder S --purpose P --mode shared\|exclusive --vram MIB --est-min M [--job J] [--lease S] [--priority N] [--max-wait M] [--ttl S] [--clean] [--after ID…] [--after-ok ID…]` | queues a ticket and runs the grant pass: exit 0 `GRANTED` (the hold is yours), or exit 3 with the ticket id; `--clean` (with `--mode exclusive`) is a clean-measurement slot, granted only on a card `inspect` would call idle, and ended (exit 7) when no hold is left and the card still is not; `--after` and `--after-ok` place it only once other entries have ended (§ Dependencies) |
 | `wait --ticket T --timeout S [--poll S] [--ttl S]` | polls until the ticket is granted (exit 0), the timeout passes (exit 3, ticket kept) or `--max-wait` does (exit 4, ticket cancelled); asking again about a hold already granted to T exits 0 |
 | `acquire <request options> --timeout S [--poll S] [--keep-ticket]` | `request` then `wait`; at the timeout it cancels its ticket unless `--keep-ticket` |
 | `renew --id H \| --holder S` | the lease heartbeat; exit 12 when the hold is gone; it also claims a hold granted to you that no wait has claimed yet |
-| `release --id H \| --ticket T \| --holder S [--verify-timeout S]` | ends the hold, or cancels the ticket; `--holder` with no entry exits 0; after ending a hold it watches the hold's memory leave the card (default 60 s) and exits 6 when it does not: report only, the release stands |
+| `release --id H \| --ticket T \| --holder S [--outcome ok\|failed] [--verify-timeout S]` | ends the hold, or cancels the ticket; `--outcome` records how the hold's work ended, for tickets filed `--after-ok` it (default `released`); `--holder` with no entry exits 0; after ending a hold it watches the hold's memory leave the card (default 60 s) and exits 6 when it does not: report only, the release stands |
 | `attach --id H \| --holder S --pid P…` | records each PID on your hold (start time, a digest of its command line, its namespaces); a hold with a live PID never expires by lease |
 | `detach --id H \| --holder S --pid P…` | removes those PIDs and renews the lease; `--holder` with no hold exits 0 |
 | `extend --id H \| --holder S --est-min M` | moves your expected end to M minutes from now |
-| `shrink --id H \| --holder S --vram MIB` | lowers your hold's budget (a raise exits 7), renews its lease, and grants what now fits; prints the new budget and what the hold counts |
-| `run <acquire options> [--detach] -- CMD…` | acquires, starts CMD with its output in the state dir's `runs/`, attaches itself and CMD, and releases on any exit (an `EXIT <code>` line ends the log); `--detach` returns once CMD runs and is attached, printing the hold, the wrapper PID and the log |
+| `shrink --id H \| --holder S --vram MIB` | lowers your hold's budget (a raise exits 7; the same value changes nothing), renews its lease when it lowers the budget, and grants what now fits; prints the new budget and what the hold counts |
+| `run <acquire options> [--detach] -- CMD…` | acquires, starts CMD with its output in the state dir's `runs/`, attaches itself and CMD, and releases on any exit, with outcome `ok` when CMD exits 0 and `failed` otherwise (an `EXIT <code>` line ends the log); `--detach` returns once CMD runs and is attached, printing the hold, the wrapper PID and the log |
 | `run --id H [--detach] -- CMD…` | the same under a hold you already have: it detaches its PIDs at the end and never releases H |
 | `run … --tag T -- CMD…` | also makes the state dir's `out/T/` (owner-only) before taking any hold, and gives CMD its path in `GPU_SHARING_OUT`, for the job's outputs |
 | `fetch --tag T [--max-mib N]` | writes `out/T/` to stdout as a tar whose top entry is `T/`: folders and regular files only, at most 10000 entries, 32 deep and `--max-mib` (default 1024, at most 16384), refused whole when larger; no lock |
@@ -138,6 +138,7 @@ never permission.
 | 8 | state dir missing, unusable or not writable, config refused, or the lock not taken in 10 s | fail closed; the operator |
 | 9 | the state was written by a newer format | update the plugin |
 | 12 | renew: your hold is gone | stop starting GPU work under it; it was reclaimed or released |
+| 13 | a dependency ended without success; ticket ended | check the dependency's outcome; file again if wanted |
 
 A timed-out wait prints each holder, its purpose and mode, its expected end in host time
 and minutes from now, the queue and your place in it, and `behind N higher-priority
@@ -163,6 +164,36 @@ https://code.claude.com/docs/en/tools-reference#time-limit-for-background-comman
 foreground `wait --timeout` below the tool call's own timeout. A wait never sleeps longer
 than half its ticket's TTL less the time two readings and a lock wait can take, whatever
 `--poll` says, so it never lets its own ticket expire.
+
+## Dependencies
+
+`--after ID` (on `request`, `acquire` or `run`) files a ticket that is placed only once entry
+ID has ended, however it ended; `--after-ok ID` only once it has ended `ok`. Each takes one or
+more ids, at most 16 in all: the ids `request`, `acquire` and `run` print (`g-` and 8 or 16 hex
+digits), of a live ticket or hold or of an entry that ended recently, never a holder or job
+name (another form exits 2, an unknown id 7). Until its dependencies are met a ticket holds
+no place in the queue: it blocks nobody and is passed over by every grant. Its TTL and
+`--max-wait` still run, so keep polling it.
+
+Every end records an outcome: `ok` (`run`'s command exited 0, or `release --outcome ok`),
+`failed` (`run`'s command exited non-zero or by a signal, or `release --outcome failed`),
+`released` (a plain `release`), `cancelled` (a ticket cancelled, expired, past its
+`--max-wait` or ended, or a hold a signalled wait released unused), `reclaimed` (the sweep
+dropped it) or `broken`. An `--after-ok` dependency that ends any way but `ok` ends the
+ticket: its wait exits 13 with `dependency <id> ended <end>`, and a ticket filed `--after-ok`
+that ticket ends the same way. An id that has left no outcome (an older script ended it, or
+a hand edit removed it) counts as met for `--after` and as failed for `--after-ok`. So a
+holder whose work succeeded releases with `--outcome ok` when a ticket may wait on it with
+`--after-ok`; `run` does it for you.
+
+A holder with a hold may file one ticket that names every hold it has, to queue its next job
+before it lets go: `request --holder S … --after <its hold id>`. Its `wait` exits 7 (`release
+<id> first`) while that hold lives: release, then wait.
+
+While any ticket waits on a dependency the state is written in format 3, which an older
+gpu-sharing script refuses (exit 9) until no such ticket waits; `status` names the ticket.
+Update every session and the host copy before the first `--after`: a request with
+dependencies warns when an older script has written the state within the last day.
 
 ## Releasing, clean slots and inspecting the card
 
@@ -245,7 +276,8 @@ own stop path, and `kill` or `break` only on the operator's word, passing
 
 - `references/protocol.md`: the model, the lock and atomic writes, the sweep and what
   reclaim needs as proof, recorded processes across PID namespaces, `run`, `kill` and
-  `break`, the grant pass and why it cannot deadlock, readings and the memory
+  `break`, the grant pass and why it cannot deadlock, dependencies and outcomes, the
+  state's format and older scripts, readings and the memory
   no hold accounts for, clean slots, release verification, `inspect` and its verdicts, the
   soundness of each mode, clocks and defaults.
 - `references/recovery.md`: overtime, stale and unknown holds, what to put to the operator,
