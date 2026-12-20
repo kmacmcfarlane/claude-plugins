@@ -231,14 +231,18 @@ class RunLog(Case):
         self.assertEqual(self.req("a", "exclusive")[0], 0)
         self.hid = self.holds()["a"]["id"]
         self.runs = Path(self.dir, "runs")
-        self.runs.mkdir()
+        self.runs.mkdir(mode=0o700)
+        os.chmod(self.runs, 0o700)  # whatever the umask: a runs/ others can write is refused
         self.path = self.runs / f"{self.hid}.{os.getpid()}.log"
 
-    def supervise(self):
+    def supervise(self, d=None, before=None):
         import threading
-        cfg, out = gs.load_config(self.dir)[0], {}
+        d = d or self.dir
+        cfg, out = gs.load_config(d)[0], {}
+        if before:
+            before()
         t = threading.Thread(target=lambda: out.update(
-            r=gs.supervise(self.dir, cfg, self.hid, True, ["true"])), daemon=True)
+            r=gs.supervise(d, cfg, self.hid, True, ["true"])), daemon=True)
         t.start()
         t.join(10)
         self.assertFalse(t.is_alive(), "the wrapper blocked on its own log path")
@@ -257,6 +261,47 @@ class RunLog(Case):
         rc, _, data = self.supervise()
         self.assertEqual(rc, 70)
         self.assertFalse(target.exists())
+        self.assertEqual(self.holds(), {})
+
+    def test_log_lands_in_the_state_dir_opened(self):
+        """The state dir is named by a link that is swapped after the command opened it:
+        the log goes to runs/ in the folder the command holds, never the one the link now
+        names."""
+        link, other = self.tmp / "via", self.tmp / "other"
+        (other / "runs").mkdir(parents=True)
+        os.chmod(other, 0o700)
+        os.chmod(other / "runs", 0o700)
+        os.symlink(self.dir, link)
+
+        def swap():
+            os.unlink(link)
+            os.symlink(other, link)
+        rc, _, data = self.supervise(str(link), swap)
+        self.assertEqual(rc, 0, data)
+        self.assertEqual(list((other / "runs").iterdir()), [])
+        logs = list(self.runs.glob("*.log"))
+        self.assertEqual(len(logs), 1)
+        self.assertTrue(logs[0].read_text().endswith("EXIT 0\n"))
+        self.assertEqual(self.holds(), {})
+
+    def test_runs_others_can_write_refused(self):
+        os.chmod(self.runs, 0o777)
+        self.addCleanup(os.chmod, self.runs, 0o700)
+        rc, lines, data = self.supervise()
+        self.assertEqual(rc, 70)
+        self.assertFalse(data["ran"])
+        self.assertIn("group- or world-writable", " ".join(data["notes"]))
+        self.assertEqual(list(self.runs.iterdir()), [])
+        self.assertEqual(self.holds(), {})
+
+    def test_runs_symlink_refused(self):
+        target = self.tmp / "elsewhere"
+        target.mkdir(mode=0o700)
+        self.runs.rmdir()
+        os.symlink(target, self.runs)
+        rc, _, data = self.supervise()
+        self.assertEqual(rc, 70)
+        self.assertEqual(list(target.iterdir()), [])
         self.assertEqual(self.holds(), {})
 
 

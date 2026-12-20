@@ -418,7 +418,8 @@ class RunLogs(Proc):
         self.hold("a")
         self.plant("a", {"pid": 700, "start_ticks": 77, "pidns": INIT, "role": "wrapper",
                          "log": "g-x.700.log"})
-        os.makedirs(Path(self.dir, "runs"))
+        os.makedirs(Path(self.dir, "runs"), mode=0o700)
+        os.chmod(Path(self.dir, "runs"), 0o700)  # whatever the umask
         os.mkfifo(Path(self.dir, "runs", "g-x.700.log"))
 
     def bounded(self, *args):
@@ -438,9 +439,9 @@ class RunLogs(Proc):
     def test_break_reads_no_log_under_the_lock(self):
         seen, real = [], gs.exit_line
 
-        def spy(path):
+        def spy(*a):
             seen.append(gs.LOCK_HELD)
-            return real(path)
+            return real(*a)
         gs.exit_line = spy
         self.addCleanup(setattr, gs, "exit_line", real)
         code, _, err = self.bounded("break", "--holder", "a", "--operator-approved",

@@ -43,6 +43,18 @@ class Init(Case):
         self.assertEqual(os.stat(self.dir).st_mode & 0o777, 0o700)
         self.assertTrue(Path(self.dir, "lock").is_file())
 
+    def test_existing_empty_dir_made_private(self):
+        """init on an empty dir others can read or write makes it 0700 (on the folder it
+        opened), then judges it."""
+        for mode in (0o755, 0o775):
+            with self.subTest(mode=oct(mode)):
+                d = self.tmp / f"pre-{mode:o}"
+                d.mkdir()
+                os.chmod(d, mode)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(gs.main(["init", "--dir", str(d)]), 0)
+                self.assertEqual(os.stat(d).st_mode & 0o777, 0o700)
+
     def test_status_names_dir_and_instance(self):
         code, data = self.j("status")
         self.assertEqual(code, 0)

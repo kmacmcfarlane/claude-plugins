@@ -12,7 +12,7 @@ One state dir per GPU device, on a local filesystem of the GPU host, made once b
 | `lock` | the flock target; created by `init`, never deleted, replaced or created again |
 | `state.json` | `format`, `boot_id`, `instance`, the holds and the tickets; replaced only by a temp file, fsync and rename, under the lock |
 | `config.json` | optional, the operator's: the host's values (`assets/config.example.json`); a regular file, owner-only |
-| `runs/` | made by the first `run`: one log per run, `<hold>.<wrapper PID>.log`, the command's output between a `START` line and an `EXIT <code>` line |
+| `runs/` | made by the first `run`: one owner-only log per run, `<hold>.<wrapper PID>.log`, the command's output between a `START` line and an `EXIT <code>` line |
 | `out/` | made by the first `run --tag`: one owner-only folder per tag, the job's outputs (`GPU_SHARING_OUT`), read back by `fetch` and never deleted by the script |
 
 The dir is `0700` and must belong to the user running the script, and neither it nor
@@ -24,9 +24,12 @@ or the user and be writable by neither group nor others, except a root-owned sti
 such as `/tmp`, in which others cannot rename or replace an entry they do not own. Each
 command opens the dir once and opens `state.json`, `config.json` and `lock` relative to that
 descriptor, never through a symlink; `state.json.tmp` is unlinked if left over (a planted
-symlink included, never followed) and made again exclusively. `out/` and each tag's folder
-are opened the same way, each refused (exit 7) when it is a symlink, not a folder, another
-user's or writable by others; `fetch` walks a tag through descriptors only, packs folders
+symlink included, never followed) and made again exclusively; `init` sets the dir's mode
+on the folder it opened (`fchmod`), then judges it as above. `runs/`, `out/` and each tag's
+folder are opened the same way, relative to the state dir's descriptor (and each log
+relative to `runs/`'s), each refused when it is a symlink, not a folder, another user's or
+writable by others (exit 7; a refused `runs/` makes `run` start nothing, release, and exit
+70); `fetch` walks a tag through descriptors only, packs folders
 and regular files (a symlink, FIFO or device is left out, never opened), refuses a tag
 above its bounds when it starts, before writing anything, and cuts files that grow while it
 reads to the bounds; a failure part-way exits non-zero and may leave a truncated tar. Every command other than
@@ -148,6 +151,14 @@ Every wait is bounded by its `--timeout` and `--max-wait`.
 
 A reading is `used` and `total` (MiB) from `smi_cmd`, and, when readable, the apps list (PID,
 MiB) from `apps_cmd`; both default to `nvidia-smi` memory queries for the configured device.
+Each command's first word is an absolute path or a bare name. A bare name, such as the
+default `nvidia-smi`, is looked up on the script's `PATH` once, before it runs, and only
+an absolute hit counts (a relative `PATH` entry, such as `.`, is refused: the hit would
+depend on the working folder); a relative path is refused. The file found is then held to
+the probes' rule (§ Inspect, **Probes**: the real file, the folders above it, the folders
+each symlink on the way sits in, its `#!` interpreter) and that checked file runs, never
+the name looked up again. A refused `smi_cmd` is a failed reading, run never; a refused
+`apps_cmd` leaves the reading blind.
 A reading command that outlives its 10 s timeout is killed with its process group, and the
 caller gives up after a further second. A total at or below the reserve counts as a failed
 reading. Memory only: utilisation is never read, because an idle card has been seen reading full
@@ -264,15 +275,24 @@ stdin from `/dev/null`, in its own session, killed with its group at `timeout_s`
 `unknown`. All the probes of one `inspect` share 60 s: past it, the rest are not run and
 are `unknown`. A probe's program (`cmd[0]`) is resolved through every symlink, and the real
 file must be a regular file owned by the user or root and writable by neither group nor
-others, and so must every folder above it up to `/` (the sticky `/tmp` rule above);
-otherwise it is refused, not run, and `unknown`. The probe then runs that checked real
-file, never `cmd[0]` looked up again, so a symlink swapped after the check changes
-nothing. Its
+others, and so must every folder above it up to `/` (the sticky `/tmp` rule above). The
+same folder rule holds for every place a symlink sits on the way there, `cmd[0]`'s own
+folders among them (whoever can write the folder a link sits in can point it elsewhere),
+and at most 40 links are followed. A script's interpreter is held to the same rule: the
+first word of its `#!` line must be an absolute path, and that program is checked as
+above, its own `#!` too, at most 4 deep. An interpreter that looks its program up again,
+such as `/usr/bin/env python3`, is checked only as itself; the program it finds on `PATH`
+is not, so name the interpreter by its absolute path. A script passed to an interpreter as
+an argument (`cmd: [<python>, <script>]`) is only an argument and is not checked: make the
+script `cmd[0]`, with its `#!` line. A program that fails any of this is refused, not run,
+and `unknown`. The probe then runs that checked real file, never `cmd[0]` looked up again,
+so a symlink swapped after the check changes nothing. Its
 first output line (capped, control characters stripped) is shown; at most 4096 bytes of
 output are kept. A probe covers an app only through its `pid_file`: the PID it holds and
 every app below it, and only when the file is no older than that process (an older file is
 stale and vouches for nothing) and belongs to the user or root, writable by neither group
-nor others. A probe with no `pid_file`, or one that cannot be read,
+nor others; it is opened without following a symlink at its own name, and the folders
+above it, and those each symlink on the way sits in, follow the program's folder rule. A probe with no `pid_file`, or one that cannot be read,
 covers nothing and is shown as evidence only. Probes come only from an owner-only
 `config.json` (§ The state dir). `--no-probe` runs none. The contract and an example
 are in `integration.md` § Probes.
@@ -420,7 +440,7 @@ number in its range, or every command refuses the config (exit 8).
 | `device` | 0 | the device index the reading commands query (0 to 1023) |
 | `verify_timeout_s` | 60 | how long `release` watches the memory leave (0 to 3600) |
 | `probes` | none | `inspect`'s probes (§ Inspect): at most 16, each timeout above 0 and at most 60 s |
-| `smi_cmd`, `apps_cmd` | `nvidia-smi` memory queries | argv lists; `{device}` is filled in |
+| `smi_cmd`, `apps_cmd` | `nvidia-smi` memory queries | argv lists; `{device}` is filled in; the first word an absolute path or a bare name found on `PATH`, held to the probes' folder rule (§ Readings) |
 
 Out of scope: several GPUs in one state dir (one dir per device), a state dir shared
 between hosts, and hosts where the GPU users run as several OS accounts.
