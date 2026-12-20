@@ -1,4 +1,4 @@
-"""Tests for item_spend, the cost-budget reader (`usage_report.py item`).
+"""Tests for item_spend, one item's share of the weekly quota (`usage_report.py item`).
 
 Synthetic fixtures are written under a temp projects dir. The reproduction
 fixtures under fixtures/f65b/ are four items of the claude-plugins store
@@ -308,11 +308,12 @@ class PhaseTests(unittest.TestCase):
         self.assertEqual(data["phase_source"], "budget")
         plan, build = data["phases"]["plan"], data["phases"]["build"]
         self.assertEqual(plan["usd"], 5.0)
-        self.assertEqual(plan["budget"], 28.0)
         # the reviewer's second segment and the nested child land in the build
         self.assertEqual(build["usd"], 2.8)
-        self.assertEqual(build["budget"], 30.0)          # the last line is in force
         self.assertEqual(data["usd"], 7.8)               # phases sum to the item
+        # a budget: line is never read as an amount
+        for phase in (plan, build):
+            self.assertFalse({"budget", "budget_source", "opened"} & set(phase))
         self.assertEqual(build["cumulative_after_review"], [2.8])
 
     def test_segments_before_every_budget_line_are_unbudgeted(self):
@@ -481,21 +482,26 @@ class CliTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         data = json.loads(out.stdout)
         self.assertEqual(data["usd"], 11.0)
-        self.assertEqual(data["phases"]["build"]["budget"], 22.0)
+        self.assertNotIn("budget", data["phases"]["build"])
+        self.assertEqual(data["phases"]["build"]["share_of_week_percent"], 0.5)
         self.assertEqual(data["share_of_week_percent"], 0.5)
+        self.assertEqual(data["pairs"], [])
 
     def test_item_text(self):
         out = self.run_cli("--per-percent", "22")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("build      $11.00 of $22.00 (default feature) (≈0.50% of a week)",
+        self.assertIn("build      0.50 weekly pts; 0 review(s)\n", out.stdout)
+        self.assertIn("total      0.50 weekly pts\n", out.stdout)
+        self.assertIn("week: weekly pts at the measured rate — given (--per-percent)",
                       out.stdout)
-        self.assertIn("week: $22.00 per 1% — given (--per-percent)", out.stdout)
+        self.assertNotIn("$", out.stdout)
 
-    def test_item_without_week_reading_shows_dollars_alone(self):
+    def test_item_without_week_reading_shows_opus_equivalent_tokens(self):
         out = self.run_cli("--no-week")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("total      $11.00\n", out.stdout)
-        self.assertIn("week: no share shown", out.stdout)
+        self.assertIn("total      11.0k opus-eq tokens\n", out.stdout)
+        self.assertIn("week: no weekly points, figures in Opus-equivalent tokens", out.stdout)
+        self.assertNotIn("$", out.stdout)
 
     def test_week_reading_with_no_local_spend_does_not_crash(self):
         # finding: per_percent 0.0 used to reach render() without a `why`
@@ -506,13 +512,413 @@ class CliTests(unittest.TestCase):
              "--week-resets-at", "2999-01-01T00:00Z"],
             capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("week: no share shown — no local Claude spend", out.stdout)
-        self.assertIn("total      $4.19\n", out.stdout)
+        self.assertIn("figures in Opus-equivalent tokens — no local Claude spend", out.stdout)
+        self.assertIn("total      3.1M opus-eq tokens\n", out.stdout)
+        self.assertNotIn("$", out.stdout)
 
     def test_missing_item_file(self):
         self.item = Path(self.tmp.name) / "nope.md"
         out = self.run_cli()
         self.assertEqual(out.returncode, 1)
+
+
+# --------------------------------------------------------------------------
+# Phases by mode target: lines, placed by agent id (3afc F4). Each fixture is a
+# check that takes a module (the shipped item_spend, or a mutant of it) and
+# raises AssertionError when its expectation fails. Every mutant below is a
+# literal substitution in a copy of item_spend.py and must fail its fixtures.
+
+ID_P = "a" + "7" * 16          # planner
+ID_P2 = "a" + "8" * 16         # a re-plan's planner
+ID_R1 = "a" + "9" * 16         # plan reviewer
+ID_I = "a" + "b" * 16          # implementer
+ID_R2 = "a" + "c" * 16         # build reviewer
+ID_KID = "a" + "d" * 16        # the implementer's nested child
+ID_LOST = "a" + "e" * 16       # a planner with no transcript
+
+PLAN_LINE = "target: plan x-1234 /wt/.claude-sandbox/investigations/x-1234"
+FULL_LINE = "target: full x-1234 /wt/.claude/worktrees/x-1234"
+BRANCH_LINE = "target: branch worktree-x-1234 at .claude/worktrees/x-1234, base main (abc1234)"
+AGENT_WT_LINE = "target: an agent worktree off main (abc1234); the usage-report files"
+
+
+def expect(cond, message):
+    if not cond:
+        raise AssertionError(message)
+
+
+def _seg(start, output):
+    """One segment: a user-text turn, then one response of `output` tokens
+    ($1 per 1000 at the opus test rate, and `output` Opus-equivalent tokens)."""
+    return [turn("2026-10-01T%s:00Z" % start),
+            usage("2026-10-01T%s:30Z" % start, output)]
+
+
+def _agent(world, aid, starts, meta=None):
+    lines = []
+    for start, output in starts:
+        lines += _seg(start, output)
+    world.agent(aid, lines, meta)
+
+
+def _read(mod, world, body):
+    item = mod.ItemRecord.load(world.item(body))
+    return mod.read_item(item, mod.TranscriptIndex(world.root), ur.PriceTable(TEST_PRICES))
+
+
+def _standard(world):
+    """P 10:00 $4, R1 10:30 $1 (plan); I 12:00 $2, R2 13:00 $0.50 (build)."""
+    _agent(world, ID_P, [("10:00", 4000)])
+    _agent(world, ID_R1, [("10:30", 1000)])
+    _agent(world, ID_I, [("12:00", 2000)])
+    _agent(world, ID_R2, [("13:00", 500)])
+
+
+def _phase_usd(data):
+    return {name: phase["usd"] for name, phase in data["phases"].items()}
+
+
+def _where(data, aid):
+    return {(s["phase"], s["pair"]) for s in data["segments"] if s["id"] == aid}
+
+
+def check_1a(mod):
+    """Legacy pairs where record order and time agree: the record-order split,
+    equal to the budget: time split on the same segments."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        body = [PLAN_LINE, "budget: 2026-10-01T09:59Z plan $28 — default plan",
+                "agent: planner %s round 1" % ID_P, "agent: reviewer %s round 1" % ID_R1,
+                FULL_LINE, "budget: 2026-10-01T11:59Z build $22 — default feature",
+                "agent: implementer %s round 1" % ID_I, "agent: reviewer %s round 1" % ID_R2]
+        data = _read(mod, w, "\n".join(body))
+        expect(data["phase_source"] == "target", "1a: phase source %r" % data["phase_source"])
+        expect(_phase_usd(data) == {"plan": 5.0, "build": 2.5}, "1a: %r" % _phase_usd(data))
+        expect([p["usd"] for p in data["pairs"]] == [5.0, 2.5], "1a: pairs %r" % data["pairs"])
+        timed = _read(mod, w, "\n".join(line for line in body if not line.startswith("target:")))
+        expect(timed["phase_source"] == "budget", "1a: timed source %r" % timed["phase_source"])
+        expect(_phase_usd(timed) == _phase_usd(data),
+               "1a: record order %r != time split %r" % (_phase_usd(data), _phase_usd(timed)))
+
+
+def check_1b(mod):
+    """As 1a, but the build's budget: time falls after the implementer's first
+    segment: the record-order split still puts the implementer wholly in build."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        data = _read(mod, w, "\n".join([
+            PLAN_LINE, "budget: 2026-10-01T09:59Z plan $28 — default plan",
+            "agent: planner %s round 1" % ID_P, "agent: reviewer %s round 1" % ID_R1,
+            FULL_LINE, "budget: 2026-10-01T12:15Z build $22 — default feature",
+            "agent: implementer %s round 1" % ID_I, "agent: reviewer %s round 1" % ID_R2]))
+        expect(_phase_usd(data) == {"plan": 5.0, "build": 2.5}, "1b: %r" % _phase_usd(data))
+        expect(_where(data, ID_I) == {("build", 1)}, "1b: implementer %r" % _where(data, ID_I))
+
+
+def check_2(mod):
+    """Free-form target: lines only, with timestamped budget: lines: the time split."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        data = _read(mod, w, "\n".join([
+            BRANCH_LINE, "budget: 2026-10-01T09:59Z plan $28 — default plan",
+            "agent: planner %s round 1" % ID_P, "agent: reviewer %s round 1" % ID_R1,
+            AGENT_WT_LINE, "budget: 2026-10-01T11:59Z build $22 — default feature",
+            "agent: implementer %s round 1" % ID_I, "agent: reviewer %s round 1" % ID_R2]))
+        expect(data["phase_source"] == "budget", "2: phase source %r" % data["phase_source"])
+        expect(_phase_usd(data) == {"plan": 5.0, "build": 2.5}, "2: %r" % _phase_usd(data))
+        expect(data["pairs"] == [], "2: pairs %r" % data["pairs"])
+
+
+def check_3(mod):
+    """A free-form target: line between two mode lines neither opens nor ends a
+    phase: the agent lines after it stay in the first mode line's phase and pair."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        data = _read(mod, w, "\n".join([
+            PLAN_LINE, "agent: planner %s round 1" % ID_P,
+            BRANCH_LINE, "agent: reviewer %s round 1" % ID_R1,
+            FULL_LINE, "agent: implementer %s round 1" % ID_I,
+            "agent: reviewer %s round 1" % ID_R2]))
+        expect(len(data["pairs"]) == 2, "3: pairs %r" % data["pairs"])
+        expect(_where(data, ID_R1) == {("plan", 0)}, "3: reviewer %r" % _where(data, ID_R1))
+        expect(_phase_usd(data) == {"plan": 5.0, "build": 2.5}, "3: %r" % _phase_usd(data))
+
+
+def check_4(mod):
+    """Free-form target: lines and no budget: line: the phases are inferred, flagged."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        data = _read(mod, w, "\n".join([
+            AGENT_WT_LINE, "agent: planner %s round 1" % ID_P,
+            "agent: reviewer %s round 1" % ID_R1, BRANCH_LINE,
+            "agent: implementer %s round 1" % ID_I, "agent: reviewer %s round 1" % ID_R2]))
+        expect(data["phase_source"] == "inferred", "4: phase source %r" % data["phase_source"])
+        expect(any(f["flag"] == "phases inferred" for f in data["flags"]), "4: no flag")
+        expect(_phase_usd(data) == {"plan": 5.0, "build": 2.5}, "4: %r" % _phase_usd(data))
+
+
+def check_5(mod):
+    """The implementer has more segments than agent: lines and a nested child
+    that starts inside the plan window: every one of them goes to build, pair 2."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        _agent(w, ID_I, [("12:00", 2000), ("12:30", 1000), ("13:30", 1000)])
+        _agent(w, ID_KID, [("10:40", 300)], meta={"parentAgentId": ID_I})
+        data = _read(mod, w, "\n".join([
+            PLAN_LINE, "agent: planner %s round 1" % ID_P, "agent: reviewer %s round 1" % ID_R1,
+            FULL_LINE, "agent: implementer %s round 1" % ID_I,
+            "agent: reviewer %s round 1" % ID_R2]))
+        expect(_where(data, ID_I) == {("build", 1)}, "5: implementer %r" % _where(data, ID_I))
+        expect(_where(data, ID_KID) == {("build", 1)}, "5: child %r" % _where(data, ID_KID))
+        expect(_phase_usd(data) == {"plan": 5.0, "build": 4.8}, "5: %r" % _phase_usd(data))
+        expect([p["usd"] for p in data["pairs"]] == [5.0, 4.8], "5: pairs %r" % data["pairs"])
+        flags = [f for f in data["flags"] if f["flag"] == "unrecorded"]
+        expect([(f["id"], f["count"]) for f in flags] == [(ID_I, 2)], "5: flags %r" % flags)
+
+
+def _replan(w, planner_lines):
+    return "\n".join([PLAN_LINE, "agent: planner %s round 1" % ID_P,
+                      "agent: reviewer %s round 1" % ID_R1,
+                      FULL_LINE, "agent: implementer %s round 1" % ID_I,
+                      "agent: reviewer %s round 1" % ID_R2,
+                      PLAN_LINE] + planner_lines)
+
+
+def check_6(mod):
+    """A re-plan's planner P2, with surplus segments all after the implementer's
+    first: every P2 segment in plan and in pair 3."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        _agent(w, ID_P2, [("14:00", 3000), ("14:30", 1000)])
+        data = _read(mod, w, _replan(w, ["agent: planner %s round 1" % ID_P2]))
+        expect(_where(data, ID_P2) == {("plan", 2)}, "6: re-plan %r" % _where(data, ID_P2))
+        expect(_phase_usd(data) == {"plan": 9.0, "build": 2.5}, "6: %r" % _phase_usd(data))
+        expect([p["usd"] for p in data["pairs"]] == [5.0, 2.5, 4.0],
+               "6: pairs %r" % data["pairs"])
+
+
+def check_6b(mod):
+    """As 6, but the re-plan resumes P1: its agent: lines sit under pair 1 and
+    pair 3, and every P1 segment goes to pair 1, by its first agent: line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        _agent(w, ID_P, [("10:00", 4000), ("14:00", 3000)])
+        data = _read(mod, w, _replan(w, ["agent: planner %s round 2 (resumed)" % ID_P]))
+        expect(_where(data, ID_P) == {("plan", 0)}, "6b: planner %r" % _where(data, ID_P))
+        expect([p["usd"] for p in data["pairs"]] == [8.0, 2.5, 0.0],
+               "6b: pairs %r" % data["pairs"])
+
+
+def check_7(mod):
+    """A lost planner on a mode-line record with no budget: line: plan is unread,
+    naming it; build reads."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        data = _read(mod, w, "\n".join([
+            PLAN_LINE, "agent: planner %s round 1" % ID_LOST,
+            FULL_LINE, "agent: implementer %s round 1" % ID_I,
+            "agent: reviewer %s round 1" % ID_R2]))
+        plan, build = data["phases"].get("plan"), data["phases"]["build"]
+        expect(plan is not None and plan["reading"] == "unread", "7: plan %r" % plan)
+        expect(any(ID_LOST in why for why in plan["unread"]), "7: reason %r" % plan["unread"])
+        expect(build["reading"] == "read" and build["unread"] == [], "7: build %r" % build)
+        expect(build["usd"] == 2.5, "7: build %r" % build["usd"])
+        expect(data["pairs"][0]["reading"] == "unread", "7: pair %r" % data["pairs"][0])
+
+
+PAIR_KEYS = {"line", "mode", "ref", "phase", "usd", "share_of_week_percent", "reading"}
+
+
+def check_8(mod):
+    """With readings: each phase keeps usd and reading (U1's contract), the text
+    is in weekly points with no $; with no reading, Opus-equivalent tokens."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        body = "\n".join([PLAN_LINE, "agent: planner %s round 1" % ID_P,
+                          "agent: reviewer %s round 1" % ID_R1, FULL_LINE,
+                          "agent: implementer %s round 1" % ID_I,
+                          "agent: reviewer %s round 1" % ID_R2])
+        data = _read(mod, w, body)
+        for name in ("plan", "build"):
+            phase = data["phases"][name]
+            expect("usd" in phase and "reading" in phase, "8: %s keys %r" % (name, list(phase)))
+            expect(not {"budget", "budget_source", "opened"} & set(phase),
+                   "8: %s keeps a budget key" % name)
+        week = {"per_percent": 2.0, "basis": "given (--per-percent)"}
+        mod.add_week(data, week)
+        expect([p["ref"] for p in data["pairs"]] == ["x-1234", "x-1234"], "8: refs")
+        for pair in data["pairs"]:
+            expect(PAIR_KEYS <= set(pair), "8: pair keys %r" % sorted(pair))
+        expect(data["phases"]["plan"]["share_of_week_percent"] == 2.5, "8: plan share")
+        text = mod.render(data, week)
+        expect("$" not in text, "8: a $ in the item text:\n%s" % text)
+        expect("plan       2.50 weekly pts; 1 review(s), cumulative after each: 2.50" in text,
+               "8: plan line:\n%s" % text)
+        expect("  pair 2 (line 9: full x-1234) 1.25 weekly pts" in text, "8: pair:\n%s" % text)
+        expect("total      3.75 weekly pts" in text, "8: total:\n%s" % text)
+        data = _read(mod, w, body)
+        week = {"per_percent": None, "why": "not asked (--no-week)"}
+        mod.add_week(data, week)
+        text = mod.render(data, week)
+        expect("$" not in text, "8: a $ in the no-reading text:\n%s" % text)
+        expect("plan       5.0k opus-eq tokens; 1 review(s), cumulative after each: 5.0k"
+               in text, "8: opus-eq plan line:\n%s" % text)
+        expect("total      7.5k opus-eq tokens" in text, "8: opus-eq total:\n%s" % text)
+
+
+def check_9(mod):
+    """An older record with a plan line, an implementer under it and no full or
+    review line: its build work counts in plan, flagged in the JSON and the text."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        data = _read(mod, w, "\n".join([
+            PLAN_LINE, "agent: planner %s round 1" % ID_P, "agent: reviewer %s round 1" % ID_R1,
+            "agent: implementer %s round 1" % ID_I, "agent: reviewer %s round 2" % ID_R2]))
+        expect(_where(data, ID_I) == {("plan", 0)}, "9: implementer %r" % _where(data, ID_I))
+        flags = [f for f in data["flags"] if f["flag"] == "implementer in a plan pair"]
+        expect([(f["pair_line"], f["ids"]) for f in flags] == [(6, [ID_I])],
+               "9: flags %r" % data["flags"])
+        week = {"per_percent": None, "why": "x"}
+        text = mod.render(mod.add_week(data, week), week)
+        expect("flag: implementer in a plan pair (line 6) %s — " % ID_I in text,
+               "9: text:\n%s" % text)
+
+
+FIXTURES_F4 = {"1a": check_1a, "1b": check_1b, "2": check_2, "3": check_3, "4": check_4,
+               "5": check_5, "6": check_6, "6b": check_6b, "7": check_7, "8": check_8,
+               "9": check_9}
+
+_TIME_PLACED = '''        if owner[s.id] is None:
+            firsts = [(y.start, y.id) for y in segments if owner[y.id] == y.id
+                      and y.start is not None and y.start <= s.start]
+            lines = item.lines_of(max(firsts)[1])
+        else:
+            lines = item.lines_of(owner[s.id])
+'''
+
+_SURPLUS = '''        mode_placement(segments, item, owner)
+        surplus = []
+        for aid in order:
+            surplus.extend([s for s in segments if s.id == aid][line_count[aid]:])
+        probe = []
+        for s in segments:
+            p = Segment(s.start)
+            p.role = s.role
+            probe.append(p)
+        infer_phases(probe, item.type)
+        for p, s in zip(probe, segments):
+            if any(s is x for x in surplus):
+                s.phase, s.pair = %s, None
+'''
+
+# name: (substitutions, the fixtures it must fail)
+MUTANTS = {
+    "any target: line opens a phase": (
+        [('r"^target: (plan|full|review) +(\\S*)"', 'r"^target: (\\S+) +(\\S*)"')],
+        ["2", "3", "4"]),
+    "prefer the budget: time split": (
+        [("    if item.modes:\n        mode_placement(",
+          "    if item.modes and not item.budgets:\n        mode_placement(")],
+        ["1b"]),
+    "A: nested children placed by their own start time": (
+        [("            owner[child] = aid\n", "            owner[child] = None\n"),
+         ("        lines = item.lines_of(owner[s.id])\n", _TIME_PLACED)],
+        ["5"]),
+    "B: surplus segments placed by inference": (
+        [("        mode_placement(segments, item, owner)\n", _SURPLUS % "p.phase")],
+        ["6"]),
+    "B': surplus segments left unplaced": (
+        [("        mode_placement(segments, item, owner)\n", _SURPLUS % "None")],
+        ["5"]),
+    "C: phase_at_line keyed on budget: lines only": (
+        [("marks = self.modes if self.modes else self.budgets", "marks = self.budgets")],
+        ["7"]),
+    "D: an id placed by its last agent: line": (
+        [("        mode = item.mode_above(lines[0])\n        if mode is None:",
+          "        mode = item.mode_above(lines[-1])\n        if mode is None:")],
+        ["6b"]),
+    "reading dropped from a phase": (
+        [("phases=phases, pairs=pairs,",
+          "phases={k: {f: v for f, v in p.items() if f != 'reading'}\n"
+          "                for k, p in phases.items()}, pairs=pairs,")],
+        ["8"]),
+    "a $ amount restored in the item text": (
+        [('return "%.2f weekly pts" % (usd / rate)',
+          'return "$%.2f, %.2f weekly pts" % (usd, usd / rate)')],
+        ["8"]),
+    "the implementer-in-a-plan-pair flag removed": (
+        [('        if mode["phase"] == "plan" and ids:\n',
+          '        if False:\n')],
+        ["9"]),
+}
+
+
+def load_mutant(name, substitutions):
+    source = (SCRIPTS / "item_spend.py").read_text()
+    for old, new in substitutions:
+        if source.count(old) != 1:
+            raise AssertionError("mutant %r: %r occurs %d times"
+                                 % (name, old, source.count(old)))
+        source = source.replace(old, new)
+    module = type(sys)("item_spend_mutant")
+    module.__file__ = str(SCRIPTS / "item_spend.py")
+    exec(compile(source, module.__file__, "exec"), module.__dict__)
+    return module
+
+
+class ModeLineTests(unittest.TestCase):
+    """The fixtures, on the shipped reader."""
+
+    def test_each_fixture_holds(self):
+        for name, check in FIXTURES_F4.items():
+            with self.subTest(fixture=name):
+                check(item_spend)
+
+    def test_unopened_id_above_every_mode_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            w = World(tmp)
+            _standard(w)
+            data = _read(item_spend, w, "\n".join([
+                "agent: planner %s round 1" % ID_P, PLAN_LINE,
+                "agent: reviewer %s round 1" % ID_R1, FULL_LINE,
+                "agent: implementer %s round 1" % ID_I]))
+            self.assertEqual(_where(data, ID_P), {("unbudgeted", None)})
+            self.assertEqual(data["phases"]["unbudgeted"]["usd"], 4.0)
+            self.assertTrue(any(f["flag"] == "unbudgeted" for f in data["flags"]))
+            week = {"per_percent": None, "why": "x"}
+            text = item_spend.render(item_spend.add_week(data, week), week)
+            self.assertIn("unopened   4.0k opus-eq tokens", text)
+            self.assertIn("flag: unopened — agent ids whose first agent: line", text)
+
+    def test_review_mode_is_build_and_a_budget_line_is_never_an_amount(self):
+        record = item_spend.ItemRecord(
+            "target: review main /wt\nbudget: 2026-10-01T09:00Z build $22 — default\n")
+        self.assertEqual(record.modes[0]["phase"], "build")
+        self.assertEqual(record.modes[0]["ref"], "main")
+        self.assertEqual(set(record.budgets[0]), {"line", "at", "phase"})
+
+
+class ModeLineMutantTests(unittest.TestCase):
+    """Each mutant fails every fixture named for it."""
+
+    def test_each_mutant_fails_its_fixtures(self):
+        for name, (substitutions, fixtures) in MUTANTS.items():
+            mutant = load_mutant(name, substitutions)
+            for fixture in fixtures:
+                with self.subTest(mutant=name, fixture=fixture):
+                    with self.assertRaises(AssertionError):
+                        FIXTURES_F4[fixture](mutant)
 
 
 if __name__ == "__main__":
