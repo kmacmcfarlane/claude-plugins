@@ -252,7 +252,7 @@ Report lists the features to file.
 **Items:** <U> (umbrella) · <each phase item, its kind and status> | none (no store)
 **Landed:** <each Landed line: charter, architecture, docs or reopen <what>, with its merge sha; or deferred or carried> | none yet
 **Filed:** <F1 … Fn as items | listed for filing>
-**Provisional:** <n reshaped, n replaced, n dropped, each `reshape needs a hand edit (item <id>)` | left parked (adopted) | none>
+**Provisional:** <n reshaped, n replaced, n dropped; each `reshape needs a hand edit (item <id>)`, `reshaped, left parked` and `not run` line | left parked (adopted) | none>
 **Pending:** <each `revised, reshape pending` and `removed, drop pending (item <id>)` row a reopen left, store-less `removed, drop pending` | none>
 
 Next:

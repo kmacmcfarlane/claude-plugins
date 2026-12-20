@@ -170,8 +170,9 @@ after gates G1 and G2 (§ Landing map).
 **The filing columns** make the Features table the item set gate G3 reviews and approves:
 each row is one item, filed exactly as written (`references/state.md` § The work item,
 After gate G3 is approved, step 2), and no item is filed outside it. **Action** is `add`,
-or `reshape <id>` for a provisional item the row keeps, changed in place and never filed
-twice (`references/state.md` § Provisional features).
+or `reshape <id>` for a provisional item the row keeps, or at a G3 re-run for a revised
+row's own item, written in the reopen's serial, changed in place and never filed twice
+(`references/state.md` § Provisional features).
 **Title** is the item's title, 1–120 characters; **Name** its short display name, at most
 40; **Type** one of the store's item types (`feature` for most rows); **Priority** 0
 (highest) to 4. **Deps** names each dependency as an earlier row's `F<n>` or an existing

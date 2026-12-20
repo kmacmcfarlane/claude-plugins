@@ -253,7 +253,9 @@ the plan agent revises, by a new serial.
      - **A phase step**: one plan dispatch with `references/agent-brief.md` § Foundation
        plan variant: discovery, then requirements, then architecture, then the plan (`all`
        once for a lite run), each reviewed with the plan-review variant's foundation
-       checklist, each phase in its own pair, under that pair's cap (rule 4).
+       checklist, each phase in its own pair, under that pair's cap (rule 4). Each brief
+       names the phase items and, in its `Provisional features:` line, every provisional
+       feature the Frame parked or noted, or `none`.
      - **A landing step** (rows 4, 10, 12 and 13; a reopen's R2): Step 3 with
        `references/agent-brief.md` § Foundation landing variant, in the worktree
        `<U>-<step>` on branch `worktree-<U>-<step>` (a reopen's `<R>-<step>`), then

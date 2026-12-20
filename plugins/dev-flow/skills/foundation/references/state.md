@@ -312,8 +312,8 @@ item. Inside it these rows are read in order, first match wins, and rows 0–16 
 |---|---|---|
 | R1 | the reopened phase's gate (G1 for Reopen requirements, G2 for Reopen architecture), or a later gate its impact list names, with no Gates passed line ending `after <its serial>`, taken in gate order, and only gates before the held gate (`references/gates.md` § 3, (d)) | that gate's re-run: pair `<R>:<phase>`; with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's reopen words (the `answer N:` on the item U's `gate:` rider names; store-less, the `answer:` line in U's scratchpad record) and its impact list, which never names the held gate or any later gate; then the review on the delta, the gate decision on R, and on its approval the line `G<n> passed <date> (<ref>) after <its serial>` |
 | R2 | it touched landed docs: an artifact it revised belongs to a doc set with a `landed` line (the Landing map, § Landing), and the series holds no `reopen <what> landed` line | land them: the landing step `docs`, pair `<R>:docs`, worktree `<R>-docs`, its Files in scope the touched doc sets (§ Landing); its close writes the `reopen <what> landed <YYYY-MM-DD> (<merge sha>)` line and nothing else |
-| R3 | with a store, the reopen has no held gate (raised after G3), its impact list names G3, and the approved table (§ The work item, The approved table) holds a row with a new `F<n>` and no item (§ The work item, How a row's item is found), or a new row it filed that a hold blocks and that is not yet groomed, or a row whose Action is `reshape <id>` whose item lacks this re-run's reshape note (§ Provisional features, At a G3 re-run) | the G3 re-run's filing (§ The work item, After a later reopen) |
-| R4 | otherwise | close: with a store and an impact list naming G3, the Report first names each revised row R3 did not reshape `revised, reshape pending` and each removed row `removed, drop pending (item <id>)` (§ The work item, After a later reopen); then a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a store, `$WI done <R>` and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
+| R3 | with a store, the reopen has no held gate (raised after G3), its impact list names G3, and the approved table (§ The work item, The approved table) holds a row with a new `F<n>` and no item (§ The work item, How a row's item is found), or a row's item it filed or reshaped that a hold blocks and that is not yet groomed, or a row the reopen's own serial writes as `reshape <its item>` whose open item holds neither this re-run's reshape note nor a hand-edit marker with no `hand edit done` line after it (§ Provisional features, At a G3 re-run, Awaiting a hand edit) | the G3 re-run's filing (§ The work item, After a later reopen) |
+| R4 | otherwise | close (none while a reshape R3 ran awaits a hand edit: the Report names it, and the record ends with R open, § Provisional features, Awaiting a hand edit): with a store and an impact list naming G3, the Report first names each revised row R3 did not reshape `revised, reshape pending` and each removed row `removed, drop pending (item <id>)` (§ The work item, After a later reopen); then a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a store, `$WI done <R>` and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
 
 R2 runs once, after every re-run gate: R1 matches first while any is left. A doc set the
 reopen touched that is still deferred or carried has no `landed` line, so R2 leaves it to
@@ -458,7 +458,8 @@ items carry the run:
   of a Features row: step 5's check, a filing cut short, a reopen's R3 and R4, gate G3's
   duplicate exemption, and each Deps entry step 2 resolves. A row whose Action is
   `reshape <id>` has that item, `<id>`, named by its id, whatever its state (§ Provisional
-  features). Among the items whose `parent`
+  features); an id that names no item in this store gives it none, and the row is named in
+  the Report, never filed. Among the items whose `parent`
   is the foundation item (`$WI ls --status all --json`), the row's item is the one whose
   `summary` ends with `§ Features, F<n>`; else, for an item filed before that suffix
   existed, the one titled with the row's Title (an older table's Feature cell); else the
@@ -493,13 +494,15 @@ items carry the run:
      features, Replace and drop). Nothing is filed that the table does not hold: a change
      to the set after
      the approval is a new serial and a G3 re-run on its delta.
-  3. Put each filed feature that a hold blocks to `$WI groom <feature-id> "<the hold>"`,
-     so it waits for the answer.
+  3. Put each row's item that a hold blocks, filed or reshaped, to `$WI groom <feature-id>
+     "<the hold>"`, so it waits for the answer, never left `todo` (an item § Provisional
+     features left parked stays parked).
   4. File each factored-out aspect that has no item yet: `$WI add … --parent <id>`, or
      `--ref <series path>` for an aspect that belongs to another repo.
   5. **The filing check**: each row of the approved table has exactly one item (§ The
      work item, How a row's item is found), depending on the item each entry in its Deps names. A row with none
-     is filed now, by step 2's command, and groomed by step 3 when a hold blocks it; a
+     is filed now, by step 2's command (never a `reshape <id>` row, named in the Report
+     instead), and groomed by step 3 when a hold blocks it; a
      missing dep is added with `$WI set <item> deps <its deps>,<dep>`; a row that rule
      cannot settle is named in the Report, no item dropped unasked. A
      provisional item with no reconciliation note is carried out now (§ Provisional
@@ -507,7 +510,9 @@ items carry the run:
   6. `$WI done <plan item> --note <series path>`, the plan item, when one exists; then,
      while the Landed list still holds a `landing deferred` line, `$WI handoff <id> --next
      "land the deferred docs: dispatch <slug> to dev-cycle in <future repo> once the series
-     has moved"`; then `$WI done <id> --note <series path>`.
+     has moved"`; then `$WI done <id> --note <series path>`. None of this runs while a
+     reshape awaits a hand edit (§ Provisional features, Awaiting a hand edit): U's
+     handoff names the item, and this step runs after the edit.
 - **After an adopt** at gate G0: write the `G0 passed … — adopt <what>` line first
   (§ The Foundation block), close the discovery item at it, drop each open phase item
   (`$WI done <phase item> --drop --note "adopted <what> at gate G0 (<repo>#<N>)"`), then
@@ -548,7 +553,7 @@ items carry the run:
   filed by step 2's command and groomed by step 3 when a hold blocks it. A revised row,
   one the reopen's serials changed whose `F<n>` already has an item, is never filed again;
   one the reopen's serial writes with Action `reshape <its item>` is reshaped by R3
-  (§ Provisional features, At a G3 re-run). At the reopen's close (R4), whether or not R3
+  (§ Provisional features, At a G3 re-run) and groomed by step 3 when a hold blocks it. At the reopen's close (R4), whether or not R3
   filed a row, the Report names every revised row R3 did not reshape `revised, reshape
   pending`, its item staying as filed until a reshape changes it, and every row of the
   table before the reopen whose item is open and that the
@@ -572,9 +577,11 @@ text every reader finds it by, is its `parked:` reason or a Notes line:
 provisional: filed before foundation <slug>; reconciled at gate G3 (<plan item>)
 ```
 
-(lite, with no plan item: `(<U>)`, and the dep below is on U). The block's Provisional list names each one (§ The Foundation block); the
-key is the second source, so a run that dies between a park and the first serial finds
-them again.
+(lite, with no plan item: `(<U>)`, and the dep below is on U). The block's Provisional
+list names each one (§ The Foundation block); the key is the second source, so a run that
+dies between a park and the first serial finds them again. Under the `dev-cycle` skill's
+loop each phase's brief names them in its `Provisional features:` line (the `dev-cycle`
+skill's `references/agent-brief.md` § Foundation plan variant).
 
 **At the Frame** (SKILL.md Step 0; under the `dev-cycle` skill's loop, its foundation
 bullet, rule 3), each candidate is parked or asked about:
@@ -588,6 +595,8 @@ bullet, rule 3), each candidate is parked or asked about:
   orchestrator), and parked only on a yes.
 - **An item someone holds** (`doing`) is parked only on the operator's yes, in a new repo
   too.
+- **An item in grooming** is asked about the same way, and on a yes gains the key as a
+  Notes line and is never parked: parking would clear its open questions.
 - **Never re-parked.** `wi park` on a parked item overwrites its reason, so an item already
   parked keeps it and gains the key as a Notes line instead.
 
@@ -600,8 +609,8 @@ $WI note <id> -- 'provisional: filed before foundation <slug>; reconciled at gat
 $WI set <id> deps <its deps>,<plan item>
 ```
 
-the park for an open item, the note in its place for one already parked; `set deps`
-replaces the list whole, so its deps are kept and the plan item appended.
+the park for an open item, the note in its place for one already parked or in grooming;
+`set deps` replaces the list whole, so its deps are kept and the plan item appended.
 
 **Read as sources.** Phase 1 reads each provisional item's body: operator words in it are
 quoted with the source `item <id>`, or held (gate G1).
@@ -617,7 +626,12 @@ approved with G3:
 **Carried out at filing** (§ The work item, After gate G3 is approved, step 2). Each
 outcome ends with its **reconciliation note**, `foundation <slug> gate G3: <reshape F<n> |
 replace by <ids> | drop — <why>>`. An item carrying its note is reconciled, and a resume
-never carries its outcome out again.
+never carries its outcome out again. **Never on an item not open here**: an id that names
+no item in this store (`$WI show <id>` exits 2; in a moved series, an old repo's item,
+named `<old-repo>:<id>` as § The work item, A moved series past G3, names them) is named
+in the Report, `reshape | replace | drop not run: <id> is not in this store`, and nothing
+runs on it; an item done or dropped is named the same way, `… not run: item <id> is
+<status>`, and is never reshaped.
 
 - **Reshape.** A row whose Action is `reshape <id>` changes its item in place, never filed
   twice, from the row's filing columns (cells single-quoted, a `'` written `'\''`; the
@@ -637,15 +651,34 @@ never carries its outcome out again.
   $WI note <id> -- "foundation <slug> gate G3: reshape F<n>"
   ```
 
-  `$WI unpark` only while the item is parked; `set deps` replaces the list whole, so the
-  plan item the park added goes; a row with no Deps clears them with `$WI set <id> deps
-  ''`. Afterwards its summary ends with `§ Features, F<n>`, so § The work
-  item, How a row's item is found, finds it by its suffix too. The description goes first,
-  so a refusal leaves the item as it was: when `set desc` exits 3 (its old description
-  holds a decision-record line or a fenced heading, the work-items plugin's
-  `work-items` skill's `references/format.md` § Replacing the description), the Report
-  names `reshape needs a hand edit (item <id>)`, the rest of its reshape is not run, and
-  nothing works around it; any other refusal names the row in the Report, not reshaped.
+  `$WI unpark` only while the item is parked with the key as its reason: an item parked
+  for another reason stays parked, its other writes run, and the Report names it
+  `reshaped, left parked: item <id> (<its parked: reason>)`; an item in grooming keeps its
+  status and its questions. `set deps` replaces the list whole, so the plan item the park
+  added goes; a row with no Deps clears them with `$WI set <id> deps ''`. Afterwards its
+  summary ends with `§ Features, F<n>`, so § The work item, How a row's item is found,
+  finds it by its suffix too. The description goes first, so a refusal leaves the item as
+  it was: when `set desc` exits 3 (its old description holds a decision-record line or a
+  fenced heading, the work-items plugin's `work-items` skill's `references/format.md`
+  § Replacing the description), the Report names `reshape needs a hand edit (item <id>)`,
+  the rest of its reshape is not run, and nothing works around it; any other refusal names
+  the row in the Report, not reshaped.
+- **Awaiting a hand edit.** An exit 3 is recorded on the item, and in a handoff on U (in a
+  reopen's record, on R), which stays open:
+
+  ```bash
+  $WI note <id> -- "awaiting a hand edit: <slug> F<n> reshape[ after <reopen serial>] (set desc exit 3)"
+  $WI handoff <U | R> --next "hand-edit item <id>'s description (keeping its record, ending with § Features, F<n>), note 'hand edit done: <slug> F<n> reshape[ after <reopen serial>]' on it, then resume <slug>: the rest of its reshape runs, then the close"
+  ```
+
+  The reshape awaits a hand edit while its item carries that marker with no later `hand
+  edit done: <slug> F<n> reshape[ after <reopen serial>]` Notes line, which whoever makes
+  the edit writes (`$WI note <id> -- …`). Neither line begins with the reconciliation
+  note's text. Then step 6 (§ The work item, After gate G3 is
+  approved) closes neither the plan item nor U, and a reopen's R4 does not close it
+  (§ Reopens). Once the `hand edit done` line is there, a resume runs the
+  rest of the reshape, from `$WI unpark` on, its `set desc` skipped (the edit is the
+  description), and then the close.
 - **Replace and drop**, after the last row is filed (a replace names the new ids), each in
   one write, so the close and its note never part:
 
@@ -655,12 +688,14 @@ never carries its outcome out again.
   ```
 
 **At a G3 re-run** (§ The work item, After a later reopen): a revised row whose item is
-still open may be written in the reopen's serial with Action `reshape <its item>`, and the
-G3 re-run approves it with the rest of the table. R3 then reshapes that item by the
-commands above, its note `foundation <slug> gate G3: reshape F<n> after <reopen serial>`,
-this re-run's reshape note; the row is reshaped, no longer pending. A revised row left
-`add` stays `revised, reshape pending`, and a `removed, drop pending` row stays the
-operator's call.
+still open may be written in the reopen's own serial with Action `reshape <its item>`, and
+the G3 re-run approves it with the rest of the table. Only those rows are reshaped there:
+a `reshape <id>` row of an earlier serial was carried out at its own filing and is never
+run again. R3 reshapes the item by the commands above, its note `foundation <slug> gate
+G3: reshape F<n> after <reopen serial>`, this re-run's reshape note; the row is reshaped,
+no longer pending. An item done by then is never reshaped: the Report names it, as above.
+A revised row left `add` stays `revised, reshape pending`, and a `removed, drop pending`
+row stays the operator's call.
 
 ## Landing
 

@@ -254,7 +254,8 @@ PRESENT = [
      "the approved table (§ The work item, The approved table) holds a row with a new "
      "`F<n>` and no item (§ The work item, How a row's item is found)", None),
     ("R3: until its new rows are groomed", STATE, "reopens",
-     "or a new row it filed that a hold blocks and that is not yet groomed", None),
+     "or a row's item it filed or reshaped that a hold blocks and that is not yet groomed",
+     None),
     ("later reopen: points at the approved table", STATE, "later",
      "from the approved table its G3 re-run gives (§ The work item, The approved table)",
      None),
@@ -274,7 +275,7 @@ PRESENT = [
      "table no longer holds `removed, drop pending (item <id>)`, never dropped unasked",
      (", never dropped unasked", "")),
     ("R4: names revised and removed rows first", STATE, "reopens",
-     "| R4 | otherwise | close: with a store and an impact list naming G3, the Report first "
+     "with a store and an impact list naming G3, the Report first "
      "names each revised row R3 did not reshape `revised, reshape pending` and each removed "
      "row `removed, drop "
      "pending (item <id>)`", None),

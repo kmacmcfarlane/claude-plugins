@@ -303,6 +303,10 @@ its serial and regenerate INDEX.md with its Foundation block, at the Series home
 This phase's item: <the phase item's id | U, in lite | none (no store)>; the umbrella:
 <U | none>. Write each phase item's id in its row's Item cell, and carry the block's
 `Driver:` field as it reads (`Driver: dev-cycle` when it has none).
+Provisional features: <each `<id> parked <YYYY-MM-DD>` | none>. Write them as the block's
+Provisional list; read each as a source; in the plan phase give each one outcome in the
+Provisional reconciliation table (that skill's references/state.md § Provisional
+features).
 <discovery, or all with discovery:> The spikes run quick, unless this line cites the
 operator's recorded answer for their intensity: <decision <repo>#<N>: <the answer,
 verbatim> | none>.

@@ -8,8 +8,12 @@ in the plan's Provisional reconciliation table. A reshape is a Features row whos
 `reshape <id>`: its item is named by its id in the one rule for how a row's item is found,
 and is changed in place with `$WI set` (the description first, from a quoted heredoc, so
 its summary ends with the `§ Features, F<n>` suffix; an exit 3 is named for a hand edit),
-never filed twice. A replace or a drop is one `done --drop --note` write. A reopen's revised
-row can be reshaped by R3 at a G3 re-run; a removed row stays the operator's call.
+never filed twice; it unparks only an item parked with the key, keeps a grooming item's
+questions, never runs on a done item or an id not in this store, and an exit 3 waits for a
+hand edit with nothing closed. A replace or a drop is one `done --drop --note` write. A
+reshaped item a hold blocks is groomed. Only a reopen's own `reshape <its item>` rows are
+reshaped by R3 at a G3 re-run; a removed row stays the operator's call. dev-cycle's phase
+brief names the provisional features in its `Provisional features:` line.
 
 This test holds the text that says so, in the foundation skill's state, gates and artifacts
 references, its SKILL.md, dev-cycle's Frame step and the README's catalog note, and checks
@@ -29,12 +33,13 @@ REPO = PLUGIN.parent.parent
 WI_PY = REPO / "plugins/work-items/skills/work-items/scripts/wi.py"
 
 DC = "dev-cycle/SKILL.md"
+BRIEF = "dev-cycle/references/agent-brief.md"
 F_SKILL = "foundation/SKILL.md"
 STATE = "foundation/references/state.md"
 GATES = "foundation/references/gates.md"
 ARTS = "foundation/references/artifacts.md"
 README = "../../../README.md"
-FILES = [DC, F_SKILL, STATE, GATES, ARTS, README]
+FILES = [DC, BRIEF, F_SKILL, STATE, GATES, ARTS, README]
 
 
 # The README and wi.py sit outside this plugin: a copy of the plugin alone (kit-dev's
@@ -75,8 +80,11 @@ def between(s, start, end):
 
 SCOPES = {
     "prov": ("## Provisional features", "## Landing\n"),
-    "reshape": ("- **Reshape.** A row whose Action", "- **Replace and drop**"),
+    "reshape": ("- **Reshape.** A row whose Action", "- **Awaiting a hand edit.**"),
     "replace": ("- **Replace and drop**", "**At a G3 re-run**"),
+    "handedit": ("- **Awaiting a hand edit.**", "- **Replace and drop**"),
+    "fplan": ("## Foundation plan variant", "## Foundation landing variant"),
+    "phasestep": ("- **A phase step**", "- **A landing step**"),
     "block": ("## The Foundation block", "## Finding the place"),
     "found": ("- **How a row's item is found**", "- **After gate G3 is approved**"),
     "filing": ("- **After gate G3 is approved**", "- **After an adopt**"),
@@ -216,18 +224,79 @@ PRESENT = [
      "$WI done <id> --drop --note \"foundation <slug> gate G3: drop — <why>\"", None),
     # state: a reopen's revised row reshaped at a G3 re-run
     ("re-run: Action reshape on a revised row", STATE, "prov",
-     "a revised row whose item is still open may be written in the reopen's serial with "
+     "a revised row whose item is still open may be written in the reopen's own serial with "
      "Action `reshape <its item>`", None),
+    ("re-run: only the reopen's own rows", STATE, "prov",
+     "Only those rows are reshaped there: a `reshape <id>` row of an earlier serial was "
+     "carried out at its own filing and is never run again", None),
     ("re-run: R3 reshapes it", STATE, "prov",
-     "R3 then reshapes that item by the commands above, its note `foundation <slug> gate G3: "
+     "R3 reshapes the item by the commands above, its note `foundation <slug> gate G3: "
      "reshape F<n> after <reopen serial>`", None),
+    ("re-run: never a done item", STATE, "prov",
+     "An item done by then is never reshaped: the Report names it", None),
+    ("not here: named, nothing runs", STATE, "prov",
+     "an id that names no item in this store (`$WI show <id>` exits 2; in a moved series, an "
+     "old repo's item, named `<old-repo>:<id>`", None),
+    ("not here: the Report line", STATE, "prov",
+     "`reshape | replace | drop not run: <id> is not in this store`, and nothing runs on it",
+     None),
+    ("not open: never reshaped", STATE, "prov",
+     "an item done or dropped is named the same way, `… not run: item <id> is <status>`, and "
+     "is never reshaped", None),
+    ("grooming: asked, noted, never parked", STATE, "prov",
+     "**An item in grooming** is asked about the same way, and on a yes gains the key as a "
+     "Notes line and is never parked", None),
+    ("unpark: only with the key as reason", STATE, "reshape",
+     "`$WI unpark` only while the item is parked with the key as its reason", None),
+    ("unpark: another reason stays parked", STATE, "reshape",
+     "an item parked for another reason stays parked, its other writes run, and the Report "
+     "names it `reshaped, left parked: item <id> (<its parked: reason>)`", None),
+    ("unpark: grooming kept", STATE, "reshape",
+     "an item in grooming keeps its status and its questions", None),
+    ("hand edit: the marker", STATE, "handedit",
+     "$WI note <id> -- \"awaiting a hand edit: <slug> F<n> reshape[ after <reopen serial>] "
+     "(set desc exit 3)\"", None),
+    ("hand edit: the handoff", STATE, "handedit",
+     "$WI handoff <U | R> --next \"hand-edit item <id>'s description", None),
+    ("hand edit: done by a note", STATE, "handedit",
+     "The reshape awaits a hand edit while its item carries that marker with no later `hand "
+     "edit done: <slug> F<n> reshape[ after <reopen serial>]` Notes line", None),
+    ("hand edit: nothing closes", STATE, "handedit",
+     "Then step 6 (§ The work item, After gate G3 is approved) closes neither the plan item "
+     "nor U, and a reopen's R4 does not close it", None),
+    ("hand edit: the rest after the edit", STATE, "handedit",
+     "a resume runs the rest of the reshape, from `$WI unpark` on, its `set desc` skipped",
+     None),
+    ("step 6: waits for a hand edit", STATE, "filing",
+     "None of this runs while a reshape awaits a hand edit", None),
+    ("R4: no close while a hand edit waits", STATE, "reopens",
+     "close (none while a reshape R3 ran awaits a hand edit", None),
+    ("step 3: filed or reshaped, groomed", STATE, "filing",
+     "3. Put each row's item that a hold blocks, filed or reshaped, to `$WI groom", None),
+    ("R3: groomed, filed or reshaped", STATE, "reopens",
+     "or a row's item it filed or reshaped that a hold blocks and that is not yet groomed",
+     None),
+    ("later: a reshaped row groomed", STATE, "later",
+     "and groomed by step 3 when a hold blocks it. At", None),
+    ("found: an unknown id never filed", STATE, "found",
+     "an id that names no item in this store gives it none, and the row is named in the "
+     "Report, never filed", None),
+    ("step 5: never a reshape row filed", STATE, "filing",
+     "(never a `reshape <id>` row, named in the Report instead)", None),
+    ("brief: the provisional line", BRIEF, "fplan",
+     "Provisional features: <each `<id> parked <YYYY-MM-DD>` | none>. Write them as the "
+     "block's Provisional list", None),
+    ("dispatch: the brief names them", DC, "phasestep",
+     "in its `Provisional features:` line, every provisional feature the Frame parked or "
+     "noted, or `none`", None),
     ("re-run: no longer pending", STATE, "prov", "the row is reshaped, no longer pending",
      None),
     ("re-run: drop pending stays the operator's", STATE, "prov",
      "a `removed, drop pending` row stays the operator's call", None),
-    ("R3: matches an unreshaped row", STATE, "reopens",
-     "or a row whose Action is `reshape <id>` whose item lacks this re-run's reshape note",
-     None),
+    ("R3: only the reopen's own reshape rows", STATE, "reopens",
+     "or a row the reopen's own serial writes as `reshape <its item>` whose open item holds "
+     "neither this re-run's reshape note nor a hand-edit marker with no `hand edit done` line "
+     "after it", None),
     ("R4: only the rows R3 did not reshape", STATE, "reopens",
      "names each revised row R3 did not reshape `revised, reshape pending`", None),
     ("later: a reshape row reshaped by R3", STATE, "later",
@@ -289,8 +358,9 @@ PRESENT = [
      "| Provisional reconciliation | core when the block lists provisional features | 3 |",
      None),
     ("artifacts: Action reshape", ARTS, "features",
-     "**Action** is `add`, or `reshape <id>` for a provisional item the row keeps, changed "
-     "in place and never filed twice", None),
+     "**Action** is `add`, or `reshape <id>` for a provisional item the row keeps, or at a G3 "
+     "re-run for a revised row's own item, written in the reopen's serial, changed in place "
+     "and never filed twice", None),
     ("artifacts: the table", ARTS, "features",
      "## Provisional reconciliation   (or one line: no provisional features)\n"
      "| Item | Outcome | Into | Why |", None),
@@ -313,8 +383,9 @@ PRESENT = [
      "each `reshape <id>` row changing its item in place and each replaced or dropped "
      "provisional feature closed", None),
     ("Report: the Provisional line", F_SKILL, "freport",
-     "**Provisional:** <n reshaped, n replaced, n dropped, each `reshape needs a hand edit "
-     "(item <id>)` | left parked (adopted) | none>", None),
+     "**Provisional:** <n reshaped, n replaced, n dropped; each `reshape needs a hand edit "
+     "(item <id>)`, `reshaped, left parked` and `not run` line | left parked (adopted) | "
+     "none>", None),
     ("orchestrated: the orchestrator parks", F_SKILL, "forch",
      "parks the provisional features", None),
     ("orchestrated: the Provisional list from the brief", F_SKILL, "forch",
@@ -340,6 +411,12 @@ ABSENT = [
     ("the reshape never re-parks", STATE, "reshape", "$WI park"),
     ("the reshape's description never an argument", STATE, "reshape", "desc \"<Acceptance"),
     ("replace and drop never two writes", STATE, "replace", "$WI note <id>"),
+    ("the marker never a reconciliation note", STATE, "handedit",
+     "$WI note <id> -- \"foundation <slug> gate G3: awaiting"),
+    ("no unpark of any parked item", STATE, "reshape",
+     "`$WI unpark` only while the item is parked;"),
+    ("no R3 on every reshape row", STATE, "reopens",
+     "or a row whose Action is `reshape <id>` whose item lacks"),
     ("no drop of a removed row unasked", STATE, "prov", "removed, drop pending` row is dropped"),
     ("no re-park of a parked item", STATE, "prov", "re-park it"),
     ("no every-revised-row pending in R4", STATE, "reopens",
@@ -362,7 +439,8 @@ NEEDED = {"desc", "title", "short_display_name", "type", "priority", "parent", "
 
 
 def reshape_fields(texts):
-    return re.findall(r"\$WI set <id> (\w+) ", scoped(texts, STATE, "reshape"))
+    m = re.search(r"```bash\n(.*?)```", scoped(texts, STATE, "reshape"), re.S)
+    return re.findall(r"\$WI set <id> (\w+) ", m.group(1)) if m else []
 
 
 def first(s, phrase):
