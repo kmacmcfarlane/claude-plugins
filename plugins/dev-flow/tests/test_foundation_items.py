@@ -145,7 +145,9 @@ PRESENT = [
     ("fresh pair: closed-reopen arm", DC, "bullet",
      "(d) reopen and the reopen that answer keys is done", None),
     ("fresh pass reads the revise words", DC, "bullet",
-     "its planner dispatch reads the operator's revise words from the pair before", None),
+     "its planner dispatch reads the operator's revise words from the last pair with the "
+     "same ref that holds a `gate:` rider", ("from the last pair with the same ref that holds "
+                                             "a `gate:` rider", "from the pair before")),
     ("fresh pair kept on resume", DC, "bullet",
      "On resume, a fresh pair with nothing after it is kept, so the answer is acted on once.",
      None),
@@ -242,7 +244,8 @@ PRESENT = [
      "rule 6 reuses an unanswered decision of that gate",
      ("rule 6 reuses an unanswered decision", "rule 6 raises an unanswered decision")),
     ("S7's foundation clause", RESUME, "s7",
-     "On a foundation record (that bullet's rule 1) S7 is the current pair's gate step",
+     "On a foundation record's phase pair (mode `plan`; that bullet's rule 1) S7 is the "
+     "current pair's gate step",
      None),
     ("gate-scoped arm in fact 7", RESUME, "fact7",
      "| **gate-scoped** — `q` is a gate decision a `gate:` rider in the current pair names",
@@ -452,7 +455,7 @@ PRESENT += [
      "and the series' block holds no `G3 passed` line",
      ("holds no `G3 passed` line and no", "holds no")),
     ("step 5: the plan item when one exists", STATE, "step5",
-     "the plan item, when one exists, then", None),
+     "the plan item, when one exists;", None),
     # L4
     ("adopt path: a recorded Frame answer", STATE, "place",
      "the Frame decision is raised as usual, unless the record already holds the Frame's "

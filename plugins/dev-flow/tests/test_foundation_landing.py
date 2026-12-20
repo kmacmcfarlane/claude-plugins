@@ -154,8 +154,11 @@ PRESENT = [
     ("L1: row 13 on the next run", STATE, "landing",
      "row 13 lands them on the loop's next run after the series has moved to the owning repo",
      None),
-    ("L1: lite deferred not landed later", STATE, "landing",
-     "A lite run's deferred docs are not landed later", None),
+    ("M3: lite deferred docs land by row 4", STATE, "landing",
+     "a lite run's deferred docs land by row 4 the same way", None),
+    ("M3: row 4's deferred arm", STATE, "place",
+     "or a `docs landing deferred` line with no `landed` line after it while the series lives "
+     "in its owning repo", None),
     ("L2: not a reopen's (state)", STATE, "landing",
      "its own docs plus, except a reopen's, every doc set", None),
     ("L2: not a reopen's (brief)", BRIEF, "flv",
@@ -180,8 +183,30 @@ PRESENT = [
     ("F-A: a moved series first", STATE, "place",
      "**A moved series.** Before any landing or filing row runs on a series moved here", None),
     ("F-A: past G3, the add", STATE, "place",
-     "past G3, that bullet's add; before G3, § The work item, A series moved before G3's "
-     "re-file", None),
+     "Past G3, that bullet's add. Before G3, U is added the same way, tag and ref, its first "
+     "note `carried from <old-repo>:<id>`", None),
+    ("M1: the U add before G3", STATE, "place",
+     "$WI note <U> -- \"carried from <old-repo>:<id>\"", None),
+    ("M1: phase items left to row 0", STATE, "place",
+     "its phase items are left to row 0: U has no foundation line and the block no `G3 "
+     "passed` line, so row 0's adopt path files them idempotently", None),
+    ("M1: the re-file retired", STATE, "work_item",
+     "the old repo's open items are dropped there with a note naming the move", None),
+    ("M1: carried lines only where none", STATE, "adopt",
+     "each passed gate G1 or G2 whose doc set has no line in the Landed list", None),
+    ("M2: a fresh pair with no dispatch is mid-phase", STATE, "place",
+     "a pair written for a revise or a closed reopen, with no dispatch in it yet.", None),
+    ("L1: handoff naming the slug dispatch", STATE, "work_item",
+     "while the Landed list still holds a `landing deferred` line, `$WI handoff <id> --next "
+     "\"land the deferred docs: dispatch <slug> to dev-cycle in <future repo> once the series "
+     "has moved\"`", None),
+    ("L1: the format's dispatch line", INV, None,
+     "after the move, dispatch the series slug to the `dev-cycle` skill in the new repo to "
+     "land them", None),
+    ("L2: S7 scoped to a phase pair", RESUME, "s7",
+     "On a foundation record's phase pair (mode `plan`; that bullet's rule 1) S7 is the "
+     "current pair's gate step", ("On a foundation record's phase pair (mode `plan`; that "
+                                  "bullet's rule 1)", "On a foundation record (that bullet's rule 1)")),
     ("F-A: Item regenerated", STATE, "place",
      "`INDEX.md` is regenerated with the new `Item:`, and the run's record is that item's",
      None),
@@ -191,6 +216,7 @@ PRESENT = [
      "land the deferred docs: the landing step `deferred-docs` (§ Landing), on a moved series "
      "after its item is resolved here (A moved series, below)", None),
     ("F-A: row 15 names it", STATE, "place",
+     "full, `G3 passed`, the foundation item not done | the filing, at its first step not done "
      "(§ The work item, A filing cut short), on a moved series after its item is resolved here "
      "(A moved series, below)", None),
     ("F-A: the add is tagged", STATE, "work_item",
@@ -626,6 +652,8 @@ ABSENT = [
      "A series that began before landings reads every landing resolved"),
     ("M2: no next landing's Acceptance", DC, "clear", "next landing's and the plan's"),
     ("one deferred placeholder", STATE, None, "landing deferred (<repo> not created)"),
+    ("M1: no separate re-file", STATE, None, "re-files its open phase items"),
+    ("M3: no follow-up wording", STATE, None, "a follow-up item"),
     ("nit: no claim in rule 5's lite clause", DC, "rule5", "no claim, no `$WI done`"),
 ]
 SCOPES["bullet_all"] = ("- **A foundation run**", "- **A feature in full mode:**")

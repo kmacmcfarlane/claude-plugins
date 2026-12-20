@@ -192,8 +192,8 @@ The rows are read in order and the first match wins:
 | 1 | an open reopen of this series: with a store, an item tagged `foundation-phase` whose foundation line is `reopen <what>`, not done; store-less, a reopen is open while its record `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md` exists, or an `NN_reopen-<what>.md` serial exists, and the series holds no `reopen <what> closed` line; or a phase-table row whose Gate reads `re-run after <reopen serial>`, with no Gates passed line ending `after <that serial>`, the held gate's row and later ones ignored (`references/gates.md` § 3, (d)) | that re-run, in the reopen's own record (§ Reopens): under `dev-cycle` U's loop ends here (its foundation bullet, rule 2), and standalone the session runs the reopen next |
 | 2 | a `G0 passed` line, or a lite `G3 passed` line, ending `— adopt <what>` | finished (adopted): nothing runs; the Report names the adopted tool |
 | 3 | lite, no `G3 passed` line | the `all` phase (discovery first when the Frame took it) |
-| 4 | lite, `G3 passed`, the docs not resolved | land all docs: the landing step `docs` (§ Landing) |
-| 5 | lite, `G3 passed`, the foundation item not done | the filing, at its first step not done (§ The work item, A filing cut short) |
+| 4 | lite, `G3 passed`, the docs not resolved, or a `docs landing deferred` line with no `landed` line after it while the series lives in its owning repo (§ Landing, A repo not yet created) | land all docs: the landing step `docs` (§ Landing), on a moved series after its item is resolved here (A moved series, below) |
+| 5 | lite, `G3 passed`, the foundation item not done | the filing, at its first step not done (§ The work item, A filing cut short), on a moved series after its item is resolved here (A moved series, below) |
 | 6 | lite, the foundation item done | finished |
 | 7 | full, an older series (its phase table has no `discovery` row) whose discovery offer is not answered | read discovery as `skipped (run began before discovery)` (§ Older series); go on |
 | 8 | full, no `G0 passed` line, discovery not skipped | discovery |
@@ -226,9 +226,18 @@ an `F0` (land the view) feature reads every landing resolved (§ Older series, L
 **A moved series.** Before any landing or filing row runs on a series moved here (its
 `INDEX.md` carries a `Moved from` note) whose block's `Item:` names no item in this store
 and no item here refs the series path (the test in § The work item, A moved series past
-G3), its item is resolved here first: past G3, that bullet's add; before G3, § The work
-item, A series moved before G3's re-file. Either way `INDEX.md` is regenerated with the
-new `Item:`, and the run's record is that item's. Store-less there is no item: the step only
+G3), its item is resolved here first. Past G3, that bullet's add. Before G3, U is added
+the same way, tag and ref, its first note `carried from <old-repo>:<id>`:
+
+```bash
+$WI add "Foundation: <project>" -t epic --tag foundation-phase --ref <series path> --json
+$WI note <U> -- "carried from <old-repo>:<id>"
+```
+
+and its phase items are left to row 0: U has no foundation line and the block no `G3
+passed` line, so row 0's adopt path files them idempotently, writes the deferred or
+carried lines and writes U's line last. Either way `INDEX.md` is regenerated with the new
+`Item:`, and the run's record is that item's. Store-less there is no item: the step only
 re-points the record, `<scratchpad>/dev-cycle/<slug>/record.md` in this repo.
 
 **The adopt path** is the Frame's "file or adopt" taken on the adopt side, in this order:
@@ -241,8 +250,8 @@ re-points the record, `<scratchpad>/dev-cycle/<slug>/record.md` in this repo.
 2. **Adopt or file the phase items** for the phases still to run (§ Older series,
    Adoption). Adopted items keep their edges, statuses and claims, and get the foundation
    line before the tag. Items are filed idempotently, keyed on the foundation line.
-3. **Write the carried lines**: each gate passed before landings existed (G1 or G2, with no
-   `landed` line for its doc set) gets `<charter | architecture> landing carried (older
+3. **Write the carried lines**: each passed gate G1 or G2 whose doc set has no line in the
+   Landed list (a gate passed before landings existed) gets `<charter | architecture> landing carried (older
    series)` in the block's Landed list (§ Older series, Landings); while the series does
    not live in its owning repo (§ Landing, A repo not yet created), `<charter | architecture> landing deferred (<future repo> not created)`
    instead (§ Landing, A repo not yet created).
@@ -261,7 +270,8 @@ foundation bullet, rule 2, keeps any pair it holds for):
 - a `CLEAR` whose gate decision is not yet raised;
 - a gate decision not yet answered;
 - an answer not yet acted on: a revise or reopen answer whose dispatch or filing has not
-  happened, or an approval whose `G<n> passed` line is not yet written.
+  happened, or an approval whose `G<n> passed` line is not yet written;
+- a pair written for a revise or a closed reopen, with no dispatch in it yet.
 
 While the wait holds, the loop keeps the older pair as the current step's pair, whatever
 its ref, and writes no `<U>:<step>` pair. The pair runs as the foundation loop ran before
@@ -421,8 +431,9 @@ items carry the run:
   deps>,<reopen id>`) and U's run ends at row 1 (`dev-cycle`'s loop, rule 2). Its record
   runs by § Reopens, rows R1–R4; on U's return, the step whose gate was answered
   with the reopen opens a fresh pair.
-- **A series moved before G3** re-files its open phase items under its U in the new store,
-  as the Frame files them, and drops the old ones with a note naming the move.
+- **A series moved before G3** gets its U and phase items in the new store by § Finding
+  the place, A moved series, and row 0's adopt path; the old repo's open items are dropped
+  there with a note naming the move.
 - **After gate G3 is approved** — this list is the one home for that filing, which a
   standalone run does at its Step 5 and `dev-cycle` does at its foundation bullet. In lite,
   the docs landing (§ Finding the place, row 4) runs between step 1 and step 2:
@@ -438,8 +449,10 @@ items carry the run:
      so it waits for the answer.
   4. File each factored-out aspect that has no item yet: `$WI add … --parent <id>`, or
      `--ref <series path>` for an aspect that belongs to another repo.
-  5. `$WI done <plan item> --note <series path>`, the plan item, when one exists, then `$WI done <id> --note
-     <series path>`.
+  5. `$WI done <plan item> --note <series path>`, the plan item, when one exists; then,
+     while the Landed list still holds a `landing deferred` line, `$WI handoff <id> --next
+     "land the deferred docs: dispatch <slug> to dev-cycle in <future repo> once the series
+     has moved"`; then `$WI done <id> --note <series path>`.
 - **After an adopt** at gate G0: write the `G0 passed … — adopt <what>` line first
   (§ The Foundation block), close the discovery item at it, drop each open phase item
   (`$WI done <phase item> --drop --note "adopted <what> at gate G0 (<repo>#<N>)"`), then
@@ -517,9 +530,9 @@ architecture> landing deferred (<future repo> not created)"` (lite, store-less a
 deferred docs step: nothing to close, rule 5), then writes that line in the Landed list, and the
 loop goes on: the close comes first, so a line in the list always has its item closed. The
 first landing in the owning repo carries every deferred set; when no later landing is due,
-row 13 lands them on the loop's next run after the series has moved to the owning repo. A
-lite run's deferred docs are not landed later: row 13 is a full run's, and lite's own case is
-a follow-up item. No landing ever writes into the series' interim repo.
+row 13 lands them on the loop's next run after the series has moved to the owning repo, and
+a lite run's deferred docs land by row 4 the same way. No landing ever writes into the
+series' interim repo.
 
 Where the docs live is asked once per repo, at the first run's Frame, and recorded in
 Confirmed Assumptions; the recommendation is tracked `docs/` and `docs/adr/`, the charter at

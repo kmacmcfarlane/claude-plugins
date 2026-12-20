@@ -229,9 +229,10 @@ the plan agent revises, by a new serial.
        § The work item, A reopen, its key; store-less: the keyed record's `reopen <what>
        closed` line exists): the step
        writes a fresh pair with the same ref. **Where the fresh pass reads the answer**:
-       its planner dispatch reads the operator's revise words from the pair before — the
-       `answer N:` on the phase item that the earlier pair's `gate:` rider names
-       (store-less, the `answer:` line in that pair), or after a closed reopen the reopen
+       its planner dispatch reads the operator's revise words from the last pair with the
+       same ref that holds a `gate:` rider — the `answer N:` on the phase item that rider
+       names (store-less, the `answer:` line in the last earlier pair with the same ref
+       that holds one), or after a closed reopen the reopen
        serial, which it revises against — and its signal carries
        `foundation <phase>` (`references/agent-brief.md` § Foundation plan variant). On
        resume, a fresh pair with nothing after it is kept, so the answer is acted on once.

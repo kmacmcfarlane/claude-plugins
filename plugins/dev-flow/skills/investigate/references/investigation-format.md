@@ -70,6 +70,9 @@ series cannot start there:
   next serial is written in the new home only. A later session in the new repo makes the move
   only as a fallback, when told where the series is. Under an orchestrator the move is the
   orchestrator's, never asked.
+- **A foundation series with deferred docs** (a `landing deferred` line in its Foundation
+  block): after the move, dispatch the series slug to the `dev-cycle` skill in the new repo
+  to land them (the `foundation` skill's `references/state.md` § Landing).
 
 ## The two rules
 
