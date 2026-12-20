@@ -306,7 +306,7 @@ PRESENT = [
     ("the wait: mid-phase", STATE, "place", "and that pair is **mid-phase**",
      (" and that pair is **mid-phase**", "")),
     ("the wait: CLEAR without decision", STATE, "place",
-     "a `CLEAR` whose gate decision is not yet raised;", None),
+     "a carry) whose gate decision is not yet raised;", None),
     ("the wait: answer not acted on", STATE, "place",
      "an answer not yet acted on: a revise or reopen answer whose dispatch or filing has not "
      "happened, or an approval whose `G<n> passed` line is not yet written", None),

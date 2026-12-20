@@ -267,11 +267,16 @@ foundation bullet, rule 2, keeps any pair it holds for):
 - PHASE `DISPATCH` or `RETURN` (the `dev-cycle` skill's `references/resume.md` § The
   reduction);
 - a verdict that is not `CLEAR`;
-- a `CLEAR` whose gate decision is not yet raised;
+- a phase pair's `CLEAR` at a gate the operator owes (its Operator cell `needed`, or after
+  a carry) whose gate decision is not yet raised;
 - a gate decision not yet answered;
 - an answer not yet acted on: a revise or reopen answer whose dispatch or filing has not
   happened, or an approval whose `G<n> passed` line is not yet written;
 - a pair written for a revise or a closed reopen, with no dispatch in it yet.
+
+A landing pair is never mid-phase: it is resolved once its close has run or its Landed
+line is written, and until then its own reduction (the `dev-cycle` skill's
+`references/resume.md`, S7, S2 and S2b) resumes it.
 
 While the wait holds, the loop keeps the older pair as the current step's pair, whatever
 its ref, and writes no `<U>:<step>` pair. The pair runs as the foundation loop ran before

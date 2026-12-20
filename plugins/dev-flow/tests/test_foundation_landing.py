@@ -248,6 +248,15 @@ PRESENT = [
       "`<U>:<step>`")),
     ("F-D: acted on first", DC, "rule2",
      "a revise or reopen answer in it is acted on first", None),
+    # finish round (review 4)
+    ("finish: CLEAR only at an owed gate", STATE, "place",
+     "a phase pair's `CLEAR` at a gate the operator owes (its Operator cell `needed`, or after "
+     "a carry) whose gate decision is not yet raised;",
+     ("a phase pair's `CLEAR` at a gate the operator owes (its Operator cell `needed`, or after "
+      "a carry) whose", "a `CLEAR` whose")),
+    ("finish: a landing pair never mid-phase", STATE, "place",
+     "A landing pair is never mid-phase: it is resolved once its close has run or its Landed "
+     "line is written", None),
     # dev-cycle rule 2: the landing step
     ("landing step", DC, "rule2", "**A landing step** (rows 4, 10, 12 and 13; a reopen's R2)",
      None),
@@ -653,6 +662,7 @@ ABSENT = [
     ("M2: no next landing's Acceptance", DC, "clear", "next landing's and the plan's"),
     ("one deferred placeholder", STATE, None, "landing deferred (<repo> not created)"),
     ("M1: no separate re-file", STATE, None, "re-files its open phase items"),
+    ("finish: no unscoped CLEAR bullet", STATE, "place", "- a `CLEAR` whose gate decision"),
     ("M3: no follow-up wording", STATE, None, "a follow-up item"),
     ("nit: no claim in rule 5's lite clause", DC, "rule5", "no claim, no `$WI done`"),
 ]
