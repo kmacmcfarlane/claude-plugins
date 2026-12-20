@@ -109,8 +109,11 @@ Reads the item's `agent:` lines, joins every agent id on them to its transcript,
 prints each phase's (`plan`, `build`) share of the weekly quota in weekly points (percent
 of the week), each mode `target:` line's pair under its phase, the cumulative points after
 each review, and the flags. With no usable weekly rate (no reading, below 10% used, a
-stale window, no local spend, or an unknown model in the window) the same lines show
-Opus-equivalent tokens. The item text shows no dollar figure. The rules are in
+stale window, or no local spend) the same lines show Opus-equivalent tokens. A Claude model
+the price table does not know is skipped from the weekly rate, never fatal: the rate
+measures the known models (and reads low by the skipped ones' share), and the `week:` line
+names each with its tokens, `unpriced: <model> (<N> tok)`, until it is added to
+`scripts/prices.json`. The item text shows no dollar figure. The rules are in
 `scripts/item_spend.py`'s docstring; in short:
 
 - every agent id on any `agent:` line counts, whatever the line's shape; every
@@ -133,7 +136,8 @@ Opus-equivalent tokens. The item text shows no dollar figure. The rules are in
   `cost: <UTC> <phase> …` line after its `agent:` line plus the segments after it;
 - weekly points are the phase's weight over this window's measured local rate (local
   Claude weight since the window opened, over the weekly `used_percentage` from the
-  status-line sensor record or `--week-used`).
+  status-line sensor record or `--week-used`); a model priced by prompt length (Haiku 5.5)
+  is weighed per request at its own tier.
 
 `--json` gives the same reading as data. `phases.plan` and `phases.build` each keep `usd`
 (the price table's relative weight, not a bill), `reading` (`read | unread`),
@@ -142,3 +146,5 @@ Opus-equivalent tokens. The item text shows no dollar figure. The rules are in
 entry per mode line, in record order, with `line`, `mode`, `ref`, `phase`, `usd`,
 `share_of_week_percent` and `reading`. The item carries `reading`, `usd` and
 `share_of_week_percent` too; an `unopened` phase keeps the JSON key `unbudgeted`.
+`week.unpriced`, whenever the window was read (a rate measured, or no local spend), maps
+each Claude model skipped from it to its tokens (`{}` when every model is priced).

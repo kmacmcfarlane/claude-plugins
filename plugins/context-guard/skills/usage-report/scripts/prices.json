@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "retrieved": "2026-10-02",
+  "version": 3,
+  "retrieved": "2026-12-20",
   "currency": "USD",
   "unit": "per_1m_tokens",
   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -10,13 +10,15 @@
     "List prices only. Claude Code transcripts have carried no costUSD since 1.0.9, so every dollar figure here is a local estimate, not a bill.",
     "On subscription plans (Pro/Max/Team) the dollar total is not what is billed; use it as a relative routing metric.",
     "The prices weigh token classes and models against each other; the measured local rate turns them into weekly quota points. No figure here is a budget or a bill.",
-    "Every figure, cache writes included, is the pricing page's own (Model pricing table and Prompt caching multipliers), fetched 2026-10-02 and in agreement with the claude-api skill's model table (cached 2026-09-25). Cache writes are 1.25x (5m) and 2x (1h) input; cache reads are 0.05x input on Opus 5.5, 0.025x on Fable 5.1 and 0.1x elsewhere, so they are stored as dollars, never derived.",
+    "Every figure, cache writes included, is the pricing page's own (Model pricing table and Prompt caching multipliers), every entry checked against it on 2026-12-20. Cache writes are 1.25x (5m) and 2x (1h) input; cache reads are 0.05x input on Opus 5.5 and Sonnet 5.5, 0.025x on Fable 5.2 and Fable 5.1 and 0.1x elsewhere, so they are stored as dollars, never derived.",
     "claude-fable-5 is its own entry: its cache read is $1, not Fable 5.1's $0.25.",
+    "claude-fable-5-2 and claude-haiku-5-5 are their own entries: their prices equal no other entry's, so neither is an alias.",
+    "claude-haiku-5-5 is priced by prompt length on the page: its entry holds the prices for prompts up to 100,000 tokens, and its long_context block the higher prices for a request whose prompt (input, cache reads and cache writes together) is over above_prompt_tokens. Each request is weighed at its own tier.",
     "claude-opus-4-7 and claude-opus-4-8 alias to claude-opus-5: the page lists identical prices for them.",
     "Opus 5 fast mode ($10 input / $50 output) is not modelled; records are priced at the standard tier.",
     "Batch API discount (50%) is not modelled.",
     "cache_write_1h is used when the usage block splits cache creation into ephemeral_1h_input_tokens; otherwise cache creation is priced at the 5m rate.",
-    "A model id with no entry or alias here is reported as unknown (a warning and its own unknown: row) and priced at default_model so the total is not silently short; add the model here rather than aliasing it to a different-priced one."
+    "A model id with no entry or alias here is reported as unknown (a warning and its own unknown: row) and priced at default_model so the total is not silently short; add the model here rather than aliasing it to a different-priced one. The item mode's weekly rate instead skips such a model's tokens and names it in an unpriced: flag on the week line, so the rate still measures the known models."
   ],
   "aliases": {
     "opus": "claude-opus-5",
@@ -40,6 +42,13 @@
       "output": 10.0,
       "cache_write_5m": 2.5,
       "cache_write_1h": 4.0,
+      "cache_read": 0.1
+    },
+    "claude-fable-5-2": {
+      "input": 8.0,
+      "output": 40.0,
+      "cache_write_5m": 10.0,
+      "cache_write_1h": 16.0,
       "cache_read": 0.2
     },
     "claude-fable-5-1": {
@@ -76,6 +85,21 @@
       "cache_write_5m": 1.25,
       "cache_write_1h": 2.0,
       "cache_read": 0.1
+    },
+    "claude-haiku-5-5": {
+      "input": 0.1,
+      "output": 0.5,
+      "cache_write_5m": 0.125,
+      "cache_write_1h": 0.2,
+      "cache_read": 0.01,
+      "long_context": {
+        "above_prompt_tokens": 100000,
+        "input": 0.5,
+        "output": 2.5,
+        "cache_write_5m": 0.625,
+        "cache_write_1h": 1.0,
+        "cache_read": 0.05
+      }
     }
   }
 }

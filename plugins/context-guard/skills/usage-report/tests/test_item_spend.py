@@ -7,7 +7,9 @@ timestamps, message ids and usage blocks (one line per API response, user-text
 turns kept as bare markers, no content). Their expected figures are the plan
 series f65b's evidence table (evidence/item-costs.md, regenerated for serial
 05 by evidence/item_cost.py), priced at the shipped prices.json, which carries
-the same rates as the series' prices_cited.json.
+the same rates as the series' prices_cited.json except one: Sonnet 5.5's cache
+read, corrected to the pricing page's $0.10 per 1M tokens (fetched 2026-12-20),
+which moves caef's figures (its Sonnet 5.5 segments) by 0.02-0.03.
 """
 import importlib.util
 import json
@@ -105,7 +107,9 @@ class ReproductionTests(unittest.TestCase):
         "09f1": ("build", 4.19, [2.55, 3.78, 4.19], 0, 0),
         "6394": ("build", 6.37, [2.63, 4.52, 5.52, 6.37], 3, 0),
         "0426": ("build", 13.47, [5.58, 10.44, 13.47], 4, 1),
-        "caef": ("plan", 29.93, [6.82, 12.39, 13.68, 15.71, 22.10], 1, 2),
+        # the evidence table's 29.93 [6.82, 12.39, 13.68, 15.71, 22.10], at
+        # Sonnet 5.5's corrected cache read
+        "caef": ("plan", 29.90, [6.80, 12.37, 13.66, 15.69, 22.07], 1, 2),
     }
 
     def test_evidence_items_reproduce(self):
@@ -436,13 +440,25 @@ class WeekTests(unittest.TestCase):
         self.assertIsNone(week["per_percent"])
         self.assertIn("stale", week["why"])
 
-    def test_unknown_claude_model_in_the_window_gives_no_rate(self):
-        (self.world.root / "-proj" / "sess.jsonl").write_text("\n".join([
-            usage("2026-10-01T10:00:00Z", 30000),
-            usage("2026-10-01T11:00:00Z", 30000, model="claude-opus-9")]) + "\n")
+    def test_unknown_claude_model_is_skipped_and_flagged_not_fatal(self):
+        check_unpriced(item_spend)
+
+    def test_only_unknown_models_in_the_window_gives_no_rate_and_names_them(self):
+        (self.world.root / "-proj" / "sess.jsonl").write_text(
+            usage("2026-10-01T11:00:00Z", 30000, model="claude-opus-9") + "\n")
         week = self.rate(week_used=20, week_resets_at=self.RESETS)
         self.assertIsNone(week["per_percent"])
-        self.assertIn("claude-opus-9", week["why"])
+        self.assertIn("no local Claude spend", week["why"])
+        self.assertIn("unpriced: claude-opus-9 (30.0k tok)", week["why"])
+        self.assertEqual(week["unpriced"], {"claude-opus-9": 30000})
+
+    def test_every_known_model_leaves_no_flag(self):
+        (self.world.root / "-proj" / "sess.jsonl").write_text(
+            usage("2026-10-01T10:00:00Z", 30000) + "\n")
+        week = self.rate(week_used=20, week_resets_at=self.RESETS)
+        self.assertAlmostEqual(week["per_percent"], 1.5)
+        self.assertEqual(week["unpriced"], {})
+        self.assertNotIn("unpriced", week["basis"])
 
     def test_week_used_needs_resets_at(self):
         week = self.rate(week_used=20)
@@ -457,6 +473,148 @@ class WeekTests(unittest.TestCase):
     def test_given_rate_and_no_week(self):
         self.assertEqual(self.rate(per_percent=22)["per_percent"], 22.0)
         self.assertIsNone(self.rate(no_week=True)["per_percent"])
+
+
+def check_unpriced(module):
+    """A window with a Claude model the table does not know: the rate measures
+    the known models, and the week line names the skipped one."""
+    with tempfile.TemporaryDirectory() as tmp:
+        world = World(tmp)
+        (world.root / "-proj" / "sess.jsonl").write_text("\n".join([
+            usage("2026-10-01T10:00:00Z", 30000),
+            usage("2026-10-01T11:00:00Z", 30000, model="claude-opus-9")]) + "\n")
+        args = SimpleNamespace(per_percent=None, no_week=False, week_used=20,
+                               week_resets_at=WeekTests.RESETS)
+        week = module.week_rate(args, ur.PriceTable(TEST_PRICES), world.root,
+                                now=WeekTests.NOW)
+        assert week["per_percent"] is not None, "unknown model failed the rate: %r" % week
+        assert abs(week["per_percent"] - 1.5) < 1e-9, week   # 30 known weight over 20%
+        assert week.get("unpriced") == {"claude-opus-9": 30000}, week
+        data = {"item": "x", "type": "feature", "ids": 0, "ids_joined": 0,
+                "phase_source": "target", "phases": {}, "pairs": [], "flags": [],
+                "reading": "read", "usd": 0.0, "opus_equivalent_tokens": 0.0,
+                "prices": {"version": "test", "retrieved": "2026-10-05"}}
+        text = module.render(data, week)
+        line = [x for x in text.splitlines() if x.startswith("week:")]
+        assert line and "unpriced: claude-opus-9 (30.0k tok)" in line[0], text
+
+
+# Each is a literal substitution in a copy of item_spend.py; check_unpriced
+# must fail on every one.
+def check_unpriced_dedupe(module):
+    """One unknown-model response written on three lines (as transcripts write
+    a response's content blocks) counts once, the line with the most output
+    kept, as a priced response does."""
+    with tempfile.TemporaryDirectory() as tmp:
+        world = World(tmp)
+        (world.root / "-proj" / "sess.jsonl").write_text("\n".join([
+            usage("2026-10-01T10:00:00Z", 30000),
+            usage("2026-10-01T11:00:00Z", 10, model="claude-opus-9", message_id="m9",
+                  input_tokens=30000),
+            usage("2026-10-01T11:00:01Z", 20, model="claude-opus-9", message_id="m9",
+                  input_tokens=30000),
+            usage("2026-10-01T11:00:02Z", 30, model="claude-opus-9", message_id="m9",
+                  input_tokens=30000)]) + "\n")
+        args = SimpleNamespace(per_percent=None, no_week=False, week_used=20,
+                               week_resets_at=WeekTests.RESETS)
+        week = module.week_rate(args, ur.PriceTable(TEST_PRICES), world.root,
+                                now=WeekTests.NOW)
+        assert week.get("unpriced") == {"claude-opus-9": 30030}, week
+        assert "unpriced: claude-opus-9 (30.0k tok)" in week["basis"], week
+
+
+UNPRICED_MUTANTS = {
+    "an unknown model fails the rate": [
+        ("    spend, unknown = week_spend(root, start, end, table)\n",
+         "    spend, unknown = week_spend(root, start, end, table)\n"
+         "    if unknown:\n"
+         "        return dict(per_percent=None, why=\"unknown model\")\n")],
+    "the unpriced flag dropped": [
+        ('    if not unknown:\n        return ""\n', '    return ""\n')],
+}
+
+# The un-deduplicated sum: every line of an unknown model's response counted.
+UNDEDUPED_MUTANT = [
+    ("                    if ident is None:\n"
+     "                        unknown[model] = unknown.get(model, 0) + total\n",
+     "                    if True:\n"
+     "                        unknown[model] = unknown.get(model, 0) + total\n")]
+
+
+class UnpricedMutantTests(unittest.TestCase):
+    """The skip-and-flag check fails on each mutant of it."""
+
+    def test_each_mutant_fails_the_check(self):
+        for name, substitutions in UNPRICED_MUTANTS.items():
+            mutant = load_mutant(name, substitutions)
+            with self.subTest(mutant=name):
+                with self.assertRaises(AssertionError):
+                    check_unpriced(mutant)
+
+    def test_unknown_tokens_are_deduped_per_response(self):
+        check_unpriced_dedupe(item_spend)
+
+    def test_the_undeduped_sum_fails_the_dedupe_check(self):
+        mutant = load_mutant("unknown tokens not deduped", UNDEDUPED_MUTANT)
+        with self.assertRaises(AssertionError):
+            check_unpriced_dedupe(mutant)
+
+
+SHIPPED_PRICES = SCRIPTS / "prices.json"
+
+
+class FixtureModelPriceTests(unittest.TestCase):
+    """Every Claude model id in a fixture window has a price in the shipped table."""
+
+    def test_every_fixture_model_has_a_price(self):
+        table = ur.PriceTable.load(SHIPPED_PRICES, warn=lambda m: None)
+        seen = set()
+        for path in sorted(FIXTURES.rglob("*.jsonl")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                message = obj.get("message") if isinstance(obj, dict) else None
+                model = message.get("model") if isinstance(message, dict) else None
+                if model and item_spend.is_claude(model):
+                    seen.add(model)
+        self.assertTrue(seen)
+        for model in sorted(seen):
+            with self.subTest(model=model):
+                self.assertIsNotNone(table.canonical(model), model)
+
+    def test_a_window_of_this_weeks_models_measures_with_no_flag(self):
+        # the models the 3afc F4 build found unpriced in its week's window, and
+        # the others seen beside them
+        table = ur.PriceTable.load(SHIPPED_PRICES, warn=lambda m: None)
+        models = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1",
+                  "claude-fable-5-2", "claude-haiku-5-5", "claude-haiku-4-5-20251001")
+        with tempfile.TemporaryDirectory() as tmp:
+            world = World(tmp)
+            (world.root / "-proj" / "sess.jsonl").write_text("\n".join(
+                usage("2026-10-01T10:%02d:00Z" % i, 30000, model=m)
+                for i, m in enumerate(models)) + "\n")
+            args = SimpleNamespace(per_percent=None, no_week=False, week_used=20,
+                                   week_resets_at=WeekTests.RESETS)
+            week = item_spend.week_rate(args, table, world.root, now=WeekTests.NOW)
+        self.assertEqual(week["unpriced"], {})
+        self.assertIsNotNone(week["per_percent"])
+
+    def test_haiku_5_5_is_weighed_at_its_prompt_length_tier(self):
+        table = ur.PriceTable.load(SHIPPED_PRICES, warn=lambda m: None)
+        prices = table.models["claude-haiku-5-5"]
+        short = {"input": 100000, "output": 0, "cache_creation": 0, "cache_read": 0}
+        long_ = {"input": 100001, "output": 0, "cache_creation": 0, "cache_read": 0}
+        self.assertAlmostEqual(item_spend.price_tokens(prices, short, 0, 0), 0.01)
+        self.assertAlmostEqual(item_spend.price_tokens(prices, long_, 0, 0),
+                               100001 * 0.5 / 1e6)
+        # cache reads and writes count toward the prompt's length
+        mixed = {"input": 1, "output": 1000000, "cache_creation": 0, "cache_read": 100000}
+        self.assertAlmostEqual(item_spend.price_tokens(prices, mixed, 0, 0),
+                               (1 * 0.5 + 1000000 * 2.5 + 100000 * 0.05) / 1e6)
+        self.assertAlmostEqual(item_spend.opus_tokens(table, prices, long_, 0, 0),
+                               100001 * 0.5 / 5.0)
 
 
 class CliTests(unittest.TestCase):
@@ -514,6 +672,22 @@ class CliTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("figures in Opus-equivalent tokens — no local Claude spend", out.stdout)
         self.assertIn("total      3.1M opus-eq tokens\n", out.stdout)
+        self.assertNotIn("$", out.stdout)
+
+    def test_unknown_model_in_the_week_is_flagged_on_the_week_line(self):
+        # the CLI reads the week against the real clock: a window open now
+        now = ur.datetime.now(ur.timezone.utc).replace(microsecond=0)
+        stamp = lambda d: (now + d).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        (self.world.root / "-proj" / "sess.jsonl").write_text("\n".join([
+            usage(stamp(-item_spend.timedelta(hours=2)), 30000),
+            usage(stamp(-item_spend.timedelta(hours=1)), 30000, model="claude-opus-9")])
+            + "\n")
+        out = self.run_cli("--week-used", "20", "--week-resets-at",
+                           stamp(item_spend.timedelta(days=3)))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        week = [x for x in out.stdout.splitlines() if x.startswith("week:")]
+        self.assertTrue(week[0].startswith("week: weekly pts at the measured rate"), week)
+        self.assertIn("unpriced: claude-opus-9 (30.0k tok), skipped from the rate", week[0])
         self.assertNotIn("$", out.stdout)
 
     def test_missing_item_file(self):
