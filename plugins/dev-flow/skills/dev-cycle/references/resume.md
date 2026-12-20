@@ -3,7 +3,8 @@
 How a run takes an interrupted cycle up again, from its record alone: one state, one next
 action. SKILL.md § Step 0.4 runs it on every invocation, on the record and the repository
 as Step 0 found them — before this run writes a line or adds a worktree, so nothing this
-run does reads as an interrupted one. A record with nothing in it is S0 and the run simply
+run does reads as an interrupted one. One state writes and reduces again: § The state
+table, A build on a planned item. A record with nothing in it is S0 and the run simply
 starts. A caller resuming several targets runs it once per target, in whatever order its
 own queue says. `full`, `plan` and `review` read the same facts and the same table; the
 mode changes only what a fact is computed from.
@@ -265,7 +266,7 @@ decision), and raises one only when none exists. At `AT_CAP` an older waiver is 
 | verdict | FRESH | CAP | State | The single next action |
 |---|---|---|---|---|
 | `BLOCKED` | — | — | **S12** | RETRIES < 3 and reason `setup` → re-dispatch the reviewer with the setup fixed and VARIANT; not a round. Otherwise `$WI block` when there is an item, then GATE, the blocked review. |
-| `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land); on a foundation record a landing pair lands so, and closes by SKILL.md § Step 1, the foundation bullet, rule 5. `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6. A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. On a foundation record's phase pair (mode `plan`; that bullet's rule 1) S7 is the current pair's gate step: rule 6's gate decision (gate-scoped when a `gate:` rider names it), then the loop goes on where the `foundation` skill's `references/state.md` § Finding the place puts it (rule 2). That table alone says whether gate G3 has passed, its filing was cut short or a moved series files here: a resume never re-runs a passed gate or re-files a feature already filed, a moved series with no item here takes that file's § Finding the place, A moved series (§ The work item, A moved series past G3), and a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
+| `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land); on a foundation record a landing pair lands so, and closes by SKILL.md § Step 1, the foundation bullet, rule 5. `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6 — unless this run builds on the plan (below, A build on a planned item). A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. On a foundation record's phase pair (mode `plan`; that bullet's rule 1) S7 is the current pair's gate step: rule 6's gate decision (gate-scoped when a `gate:` rider names it), then the loop goes on where the `foundation` skill's `references/state.md` § Finding the place puts it (rule 2). That table alone says whether gate G3 has passed, its filing was cut short or a moved series files here: a resume never re-runs a passed gate or re-files a feature already filed, a moved series with no item here takes that file's § Finding the place, A moved series (§ The work item, A moved series past G3), and a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
 | `CLEAR` | `STALE` | `UNDER` | **S8** | `spent:` first (§ The GATE); then Step 4 with VARIANT. |
 | `CLEAR` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
 | `NEEDS_CHANGES` | `CURRENT` | `UNDER` | **S9** | Open a fix round (the round tally first, `bindings.md` § The round tally, which writes the `must-fix:` line a dead run left unwritten): resume the producer its `agent:` line names, or dispatch one, with the verdict's own `findings:` block verbatim — never a `findings: cross-check` rider, which goes to the next review brief (`fix-loop.md` § A NEEDS_CHANGES round). In `review` mode, GATE on the dispatch permission first (below). |
@@ -282,6 +283,25 @@ S11 at the cap on a `CURRENT` verdict, `NONE`: apply SKILL.md § Step 4.3 first 
 and carry (a granted plan path's end included) or a finish round is taken, not raised,
 unless the verdict is a `SHOW_STOPPER` or a finding changes the scope or reverses a
 recorded decision; only its raise goes to § The GATE.
+
+**A build on a planned item.** S7 on a `plan` pair, when this run's own path is `full`
+(SKILL.md § Step 0.3's mode rule: the invocation is neither `plan` nor `review <branch>`,
+and the target already has its series, so Step 1 is skipped) and the plan run's
+after-`CLEAR` tail has run. With an item, the tail has run when `$WI show <id>` shows the
+item `done` (the tail's `$WI done <id> --note <series path>`) or its handoff naming the
+series (the tail's `$WI handoff`, blocking questions open); store-less, the tail closes
+nothing, so its GATE below is all of it. Then, in order: GATE, the plan's blocking open
+questions — `PENDING`, or `NONE` with one open (never raised) → § The GATE, and no
+`target:` line is written; `ANSWERED`, or none open → Step 0.3 writes this run's `target:
+full <ref> <workspace>` line, and Step 0.4 reduces again: the fresh pair reads `RIDERS`,
+S1, and the run goes on as S1 does. This is the one write a reduction is followed by
+before its state's action, and the plan pair it writes after is finished — its `CLEAR`
+current, its tail run — so nothing of the plan run reads as interrupted. An item whose
+tail has not run is the plan run interrupted: S7 takes the tail up as `plan` says, then
+Step 6, and the next invocation starts the build. An explicit `plan` on a cleared plan (a
+re-plan) never takes it: its path is `plan`, the pair is kept (`record-lines.md`,
+`target:`), and S7 reads as `plan` says. A foundation record never takes it: Step 0.3
+writes nothing there (SKILL.md § Step 1, the foundation bullet, rule 1).
 
 **The dispatch permission in `review` mode.** There, S9's question is the dispatch
 permission (SKILL.md § Usage), and so is the question of S11's current `SHOW_STOPPER` row

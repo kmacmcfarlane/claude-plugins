@@ -151,12 +151,13 @@ only on a `CLEAR` recorded against the current HEAD sha.
    Then record the run itself, before any dispatch, as one `target: <mode> <ref>
    <workspace>` line — unless the record's last `target:` line is this run's, the same
    mode and ref, which a resumed run or a re-plan keeps (`references/record-lines.md`,
-   `target:`); a build on a planned item writes its own `target:` line. The mode is one
-   bare word for the path this run takes: `review` for `review <branch>`; otherwise `plan`
-   when the run takes Step 1's plan-agent bullet; otherwise `full`. The ref is the target
-   as given; the workspace is **absolute** — the path `references/bindings.md` § Review
-   target resolved (`review`), `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series
-   path (`plan`). Every later
+   `target:`); a build on a planned item writes its own `target:` line — after a cleared
+   plan pair, once Step 0.4 has read S7 (`references/resume.md` § The state table, A build
+   on a planned item). The mode is one bare word for the path this run takes: `review`
+   for `review <branch>`; otherwise `plan` when the run takes Step 1's plan-agent bullet;
+   otherwise `full`. The ref is the target as given; the workspace is **absolute** — the
+   path `references/bindings.md` § Review target resolved (`review`),
+   `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series path (`plan`). Every later
    step reads it from this line, never rebuilding it (`references/record-lines.md`).
    When the target resolves to a foundation record (rule 1), Step 0.3 writes no `target:`
    line: the foundation loop writes each step's `target:` line, and that pair is the run's
@@ -164,7 +165,9 @@ only on a `CLEAR` recorded against the current HEAD sha.
 
 4. **Resume.** Reduce the record sink, as Step 0.3 found it before writing, to one
    state, then take the one action that state names: `references/resume.md`, the same
-   table in every mode. S0 and S1 go on to Step 0.3's writes and then Step 1; any other
+   table in every mode. S0 and S1 go on to Step 0.3's writes and then Step 1; so does S7
+   on a cleared plan pair when this run builds on it, which writes and reduces again, to
+   S1 (`references/resume.md` § The state table, A build on a planned item); any other
    state is an interrupted run taken up where its record stops — never re-planned,
    re-dispatched or re-landed past what the record says.
 
