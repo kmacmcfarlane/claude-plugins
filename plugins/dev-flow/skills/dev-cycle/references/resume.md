@@ -265,7 +265,7 @@ decision), and raises one only when none exists. At `AT_CAP` an older waiver is 
 | verdict | FRESH | CAP | State | The single next action |
 |---|---|---|---|---|
 | `BLOCKED` | — | — | **S12** | RETRIES < 3 and reason `setup` → re-dispatch the reviewer with the setup fixed and VARIANT; not a round. Otherwise `$WI block` when there is an item, then GATE, the blocked review. |
-| `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land); on a foundation record a landing pair lands so, and closes by SKILL.md § Step 1, the foundation bullet, rule 5. `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6. A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. On a foundation record (that bullet's rule 1) S7 is the current pair's gate step: rule 6's gate decision (gate-scoped when a `gate:` rider names it), then the loop goes on where the `foundation` skill's `references/state.md` § Finding the place puts it (rule 2). That table alone says whether gate G3 has passed, its filing was cut short or a moved series files here: a resume never re-runs a passed gate or re-files a feature already filed, and a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
+| `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land); on a foundation record a landing pair lands so, and closes by SKILL.md § Step 1, the foundation bullet, rule 5. `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6. A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. On a foundation record (that bullet's rule 1) S7 is the current pair's gate step: rule 6's gate decision (gate-scoped when a `gate:` rider names it), then the loop goes on where the `foundation` skill's `references/state.md` § Finding the place puts it (rule 2). That table alone says whether gate G3 has passed, its filing was cut short or a moved series files here: a resume never re-runs a passed gate or re-files a feature already filed, a moved series with no item here takes that file's § Finding the place, A moved series (§ The work item, A moved series past G3), and a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
 | `CLEAR` | `STALE` | `UNDER` | **S8** | `spent:` first (§ The GATE); then Step 4 with VARIANT. |
 | `CLEAR` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
 | `NEEDS_CHANGES` | `CURRENT` | `UNDER` | **S9** | Open a fix round (the round tally first, `bindings.md` § The round tally, which writes the `must-fix:` line a dead run left unwritten): resume the producer its `agent:` line names, or dispatch one, with the verdict's own `findings:` block verbatim — never a `findings: cross-check` rider, which goes to the next review brief (`fix-loop.md` § A NEEDS_CHANGES round). In `review` mode, GATE on the dispatch permission first (below). |
@@ -300,12 +300,16 @@ a dead run left undone. In order:
    `troubleshooting.md` § Landing, "A merge left uncommitted in the main checkout".
 2. **Anything left?** On a foundation record (SKILL.md § Step 1, the foundation bullet,
    rule 1), first write the series' Landed line for this landing when it is missing, with
-   the `landed:` line's sha (rule 5's order); its item below is the current pair's phase
-   item, never U, and in lite, a reopen's record or the deferred docs landing there is none. S2 with an item only:
-   the item is `done` → the tail already ran: report "already landed `<merge sha>`" and
-   stop, or on a foundation record continue the loop where the `foundation` skill's
-   `references/state.md` § Finding the place puts it. With no item, and in S2b, go on: a
-   store-less record has no mark of a finished tail — nothing left to remove proves
+   the `landed:` line's sha (rule 5's order). Its mark of a finished tail is the landing's
+   worktree and branch, `<U>-<step>` and `worktree-<U>-<step>` (store-less
+   `<slug>-<step>`, a reopen's `<R>-<step>`), never an item's status: both gone → the
+   cleanup ran, so only rule 5's close is left (the current pair's phase item done unless
+   it already is; in lite, a reopen's record or the deferred docs landing, nothing); then
+   continue the loop where the `foundation` skill's `references/state.md` § Finding the
+   place puts it. Either still there → go on to step 3. Any other record: S2 with an item
+   only: the item is `done` → the tail already ran: report "already landed `<merge sha>`"
+   and stop. With no item, and in S2b, go on: a store-less record has no mark of a
+   finished tail — nothing left to remove proves
    nothing in `review` mode, whose Step 5.4 may have nothing to remove from the start —
    and steps 3–5 are safe to repeat.
 3. **Checks on the base as it stands**: the Checks binding and `review-checklist.md` § 6

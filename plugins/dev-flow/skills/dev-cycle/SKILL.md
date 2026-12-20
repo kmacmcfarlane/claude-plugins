@@ -128,7 +128,9 @@ only on a `CLEAR` recorded against the current HEAD sha.
    A cycle brief that asks for one files U with `$WI add "Foundation: <project>" -t epic
    --tag foundation-phase --ref <series path> --json`. A series slug whose `INDEX.md`
    carries a `## Foundation` block runs that series' record: U, its block's `Item:`
-   (store-less, `<scratchpad>/dev-cycle/<slug>/record.md`, or while a reopen of the series
+   (a moved series whose `Item:` names no item here: the item the `foundation` skill's
+   `references/state.md` § Finding the place, A moved series, resolves first;
+   store-less, `<scratchpad>/dev-cycle/<slug>/record.md`, or while a reopen of the series
    is open, its record, `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`: open while
    its record `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md` exists, or an `NN_reopen-<what>.md` serial exists, and the series holds no `reopen <what> closed` line, as the `foundation` skill's `references/state.md` § Finding the place,
    row 1, reads it; a missing record with an open serial is re-opened from the serial). No conversion
@@ -233,9 +235,14 @@ the plan agent revises, by a new serial.
        serial, which it revises against — and its signal carries
        `foundation <phase>` (`references/agent-brief.md` § Foundation plan variant). On
        resume, a fresh pair with nothing after it is kept, so the answer is acted on once.
-       While row 0's adopt path waits (the `foundation` skill's `references/state.md`
-       § Finding the place, Only at a phase boundary), the loop keeps the older pair as the
-       current step's pair, whatever its ref, and writes no `<U>:<step>` pair.
+       **A pair mid-phase** (the `foundation` skill's `references/state.md` § Finding the
+       place, Only at a phase boundary, its one list: a gate answer not yet acted on
+       included) is kept as the current step's pair, whatever its ref: the loop reads
+       § Finding the place only once it is resolved and writes no pair over it, and a
+       revise or reopen answer in it is acted on first (in a `<U>:<step>` pair by the fresh
+       pair above; in an older run's pair, in that pair). So while row 0's adopt path
+       waits, the loop keeps the older pair as the current step's pair, whatever its ref,
+       and writes no `<U>:<step>` pair.
      - **The claim.** Claim the step's item, `$WI claim <item>`, unless it is already
        yours, and never a done item: the phase item for a phase step and for its landing
        (the charter's: requirements; the architecture docs': architecture), U for the
@@ -254,8 +261,9 @@ the plan agent revises, by a new serial.
        <U>:<step> <worktree>`, a build pair (rule 4). **The landing is the one build
        allowed on a foundation series before gate G3**: its brief carries its own
        approach, the `foundation` skill's `references/artifacts.md` § Landing map, never
-       /implement. While the owning repo does not exist, the step opens no pair and defers
-       the landing instead (that skill's `references/state.md` § Landing). Under `Driver:
+       /implement. While the series does not live in its owning repo, the step opens no
+       pair and defers the landing instead (that skill's `references/state.md` § Landing,
+       A repo not yet created). Under `Driver:
        session` the loop ends after a landing's close: the session takes the next step.
      - **A phase place under `Driver: session`** (the block's field: a standalone
        foundation session drafts that phase with the operator): the loop opens no pair,
@@ -308,8 +316,8 @@ the plan agent revises, by a new serial.
      base and the cleanup (Step 5.3's checks, Step 5.4), `$WI done <phase item> --note
      <merge sha>`, unless it is already done. The charter landing closes the requirements item, and the architecture
      landing the architecture item; the deferred docs landing closes none. In lite and in a
-     reopen's record a landing writes its Landed line and nothing else: no claim, no `$WI
-     done`. The plan item closes after the filing, then U after the plan item; in lite U
+     reopen's record a landing's close writes its Landed line and nothing else: no `$WI
+     done` (the step claimed its item when it opened its pair, rule 2). The plan item closes after the filing, then U after the plan item; in lite U
      closes after the filing. Under `Driver: session` each close then writes `$WI handoff
      <next phase item> --next "phase <kind>: the session drives it"`. In a reopen's record
      every step claims, raises on and closes the reopen item, never the original phase

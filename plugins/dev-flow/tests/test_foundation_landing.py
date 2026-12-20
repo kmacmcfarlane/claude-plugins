@@ -161,7 +161,7 @@ PRESENT = [
     ("L2: not a reopen's (brief)", BRIEF, "flv",
      "its own docs plus, except a reopen's, every deferred or carried doc set", None),
     ("L3: deferred docs, no item (tail 2)", RESUME, "tail2",
-     "in lite, a reopen's record or the deferred docs landing there is none", None),
+     "in lite, a reopen's record or the deferred docs landing, nothing", None),
     ("L3: deferred docs, no item (tail 5)", RESUME, "tail5",
      "in lite, a reopen's record or the deferred docs landing, nothing", None),
     ("L4: an old ADR's Status line", ARTS, "map",
@@ -171,11 +171,57 @@ PRESENT = [
      "A requirements item an earlier run closed at G1, with no Landed line for the charter, "
      "reads row 10 as due", None),
     ("L5: never a pair over it", STATE, "older",
-     "lands the charter after that pair's gate is answered and acted on, never writing a "
-     "pair over it", None),
+     "a revise answer pending included, acts on that pair first and lands the charter only "
+     "after its gate is answered and acted on, never writing a pair over it", None),
     ("rule 5: a done item not closed again", DC, "rule5", "unless it is already done", None),
     ("Report: reopen lines", F_SKILL, "report",
      "charter, architecture, docs or reopen <what>, with its merge sha", None),
+    # fix round 2 (review 2)
+    ("F-A: a moved series first", STATE, "place",
+     "**A moved series.** Before any landing or filing row runs on a series moved here", None),
+    ("F-A: past G3, the add", STATE, "place",
+     "past G3, that bullet's add; before G3, § The work item, A series moved before G3's "
+     "re-file", None),
+    ("F-A: Item regenerated", STATE, "place",
+     "`INDEX.md` is regenerated with the new `Item:`, and the run's record is that item's",
+     None),
+    ("F-A: store-less re-points", STATE, "place",
+     "Store-less there is no item: the step only re-points the record", None),
+    ("F-A: row 13 names it", STATE, "place",
+     "land the deferred docs: the landing step `deferred-docs` (§ Landing), on a moved series "
+     "after its item is resolved here (A moved series, below)", None),
+    ("F-A: row 15 names it", STATE, "place",
+     "(§ The work item, A filing cut short), on a moved series after its item is resolved here "
+     "(A moved series, below)", None),
+    ("F-A: the add is tagged", STATE, "work_item",
+     "`$WI add` a new foundation item with `--tag foundation-phase --ref <series path>`", None),
+    ("F-A: S7 pointer", RESUME, "s7",
+     "a moved series with no item here takes that file's § Finding the place, A moved series",
+     None),
+    ("F-A: Step 0.2 pointer", DC, None,
+     "a moved series whose `Item:` names no item here: the item the `foundation` skill's "
+     "`references/state.md` § Finding the place, A moved series, resolves first", None),
+    ("F-B: owning repo defined", STATE, "landing",
+     "The series lives in its owning repo when its Confirmed Assumptions name no future repo",
+     None),
+    ("F-B: adopt path writes deferred", STATE, "adopt",
+     "while the series does not live in its owning repo (§ Landing, A repo not yet created), "
+     "`<charter | architecture> landing deferred (<future repo> not created)` instead", None),
+    ("F-B: deferred docs step closes none", STATE, "landing",
+     "(lite, store-less and the deferred docs step: nothing to close, rule 5)", None),
+    ("F-C: artifacts' ADR row", ARTS, None,
+     "a landed file's one edit is its Status line, marked superseded", None),
+    ("F-D: mid-phase defined once", STATE, "place",
+     "this list is its one definition (the `dev-cycle` skill's foundation bullet, rule 2, keeps "
+     "any pair it holds for)", None),
+    ("F-D: a pair mid-phase is kept", DC, "rule2",
+     "**A pair mid-phase** (the `foundation` skill's `references/state.md` § Finding the place, "
+     "Only at a phase boundary, its one list: a gate answer not yet acted on included) is kept "
+     "as the current step's pair, whatever its ref",
+     ("is kept as the current step's pair, whatever its ref", "is kept when its ref is "
+      "`<U>:<step>`")),
+    ("F-D: acted on first", DC, "rule2",
+     "a revise or reopen answer in it is acted on first", None),
     # dev-cycle rule 2: the landing step
     ("landing step", DC, "rule2", "**A landing step** (rows 4, 10, 12 and 13; a reopen's R2)",
      None),
@@ -198,8 +244,8 @@ PRESENT = [
      "its brief carries its own approach, the `foundation` skill's "
      "`references/artifacts.md` § Landing map, never /implement", None),
     ("deferral opens no pair", DC, "rule2",
-     "While the owning repo does not exist, the step opens no pair and defers the landing "
-     "instead", None),
+     "While the series does not live in its owning repo, the step opens no pair and defers "
+     "the landing instead", None),
     ("session: the loop ends after a landing", DC, "rule2",
      "Under `Driver: session` the loop ends after a landing's close: the session takes the "
      "next step.", None),
@@ -237,12 +283,13 @@ PRESENT = [
       "requirements item")),
     ("deferred docs close none", DC, "rule5", "the deferred docs landing closes none", None),
     ("lite and reopen: Landed line only", DC, "rule5",
-     "In lite and in a reopen's record a landing writes its Landed line and nothing else: no "
-     "claim, no `$WI done`.",
-     ("writes its Landed line and nothing else: no claim, no `$WI done`.",
-      "writes its Landed line, then `$WI done <phase item>`.")),
+     "In lite and in a reopen's record a landing's close writes its Landed line and nothing "
+     "else: no `$WI done` (the step claimed its item when it opened its pair, rule 2).",
+     ("writes its Landed line and nothing else: no `$WI done`",
+      "writes its Landed line, then `$WI done <phase item>`")),
     ("lite and reopen clause stands", DC, "rule5",
-     "In lite and in a reopen's record a landing writes its Landed line and nothing else",
+     "In lite and in a reopen's record a landing's close writes its Landed line and nothing "
+     "else",
      None),
     ("the tail closes this way (SKILL)", DC, "rule5",
      "On a foundation record the landing tail closes this way and continues the loop", None),
@@ -274,11 +321,17 @@ PRESENT = [
      "first write the series' Landed line for this landing when it is missing, with the "
      "`landed:` line's sha", None),
     ("tail: the current pair's phase item", RESUME, "tail2",
-     "its item below is the current pair's phase item, never U",
-     ("the current pair's phase item, never U", "U")),
-    ("tail: done continues the loop", RESUME, "tail2",
-     "or on a foundation record continue the loop where the `foundation` skill's "
-     "`references/state.md` § Finding the place puts it", None),
+     "the current pair's phase item done unless it already is",
+     ("the current pair's phase item done", "U done")),
+    ("tail: then continue the loop", RESUME, "tail2",
+     "then continue the loop where the `foundation` skill's `references/state.md` § Finding "
+     "the place puts it", None),
+    ("F-E: the worktree and branch mark the tail", RESUME, "tail2",
+     "Its mark of a finished tail is the landing's worktree and branch", None),
+    ("F-E: never an item's status", RESUME, "tail2",
+     "never an item's status: both gone → the cleanup ran",
+     ("never an item's status: both gone → the cleanup ran",
+      "or the item is `done` → the tail already ran")),
     ("tail: rule 5, never Step 5.5", RESUME, "tail5",
      "On a foundation record the close is the foundation bullet's rule 5, never Step 5.5",
      None),
@@ -385,10 +438,12 @@ PRESENT = [
      F0_RESOLVED,
      ("A series whose plan holds an `F0` (land the view) feature reads",
       "A series that began before landings reads")),
-    ("row 13: the deferred arm", STATE, "place",
-     "a `landing deferred` line whose owning repo now holds the series", None),
-    ("row 13: the carried arm", STATE, "place", "or a `landing carried (older series)` line",
-     None),
+    ("row 13: both arms", STATE, "place",
+     "full, a `landing deferred` or `landing carried (older series)` line with no `landed` "
+     "line after it for its doc set", ("`landing deferred` or `landing carried (older "
+                                       "series)` line", "`landing deferred` line")),
+    ("row 13: in its owning repo", STATE, "place",
+     "and the series lives in its owning repo (§ Landing, A repo not yet created)", None),
     # state.md: the adopt path's carried lines
     ("adopt path: the carried lines", STATE, "adopt", "3. **Write the carried lines**", None),
     # state.md: § Reopens, R2 and the reopen's names
@@ -448,8 +503,9 @@ PRESENT = [
     ("scope: charter", STATE, "landing",
      "- charter: `docs/charter.md` (or the repo's recorded name) and `CLAIM.md`;", None),
     ("scope: architecture", STATE, "landing",
-     "- architecture: `docs/architecture.md`, new files under `docs/adr/`, and `CLAIM.md`'s "
-     "interface terms;", None),
+     "- architecture: `docs/architecture.md`, new files under `docs/adr/`, the Status line of "
+     "each ADR file it supersedes, and `CLAIM.md`'s interface terms;",
+     (" the Status line of each ADR file it supersedes,", "")),
     ("scope: lite", STATE, "landing", "- lite (`docs`): all of these;", None),
     ("scope: deferred docs", STATE, "landing",
      "- deferred docs (row 13): the deferred and carried sets alone;", None),
@@ -570,6 +626,7 @@ ABSENT = [
      "A series that began before landings reads every landing resolved"),
     ("M2: no next landing's Acceptance", DC, "clear", "next landing's and the plan's"),
     ("one deferred placeholder", STATE, None, "landing deferred (<repo> not created)"),
+    ("nit: no claim in rule 5's lite clause", DC, "rule5", "no claim, no `$WI done`"),
 ]
 SCOPES["bullet_all"] = ("- **A foundation run**", "- **A feature in full mode:**")
 
@@ -616,7 +673,7 @@ LANDING_ROWS = {
          "land the charter: the landing step `charter`", 9),
     12: ("full, `G2 passed`, the architecture docs not resolved",
          "land the architecture docs: the landing step `architecture-docs`", 11),
-    13: ("full, a `landing deferred` line", "land the deferred docs: the landing step "
+    13: ("full, a `landing deferred` or `landing carried", "land the deferred docs: the landing step "
          "`deferred-docs`", 12),
 }
 

@@ -20,7 +20,7 @@ contracts"), never a silent omission.
 | Scope and context | core | 1 | the repo's `CLAIM.md` (written or proposed through the `ownership:claim-md` skill when the session lists it, else proposed as a file, unchecked) plus a neighbours table: neighbour, interface, direction, which side defines it |
 | Context and containers | core | 2 | a table or a small text diagram; containers only when there are several deployables |
 | Solution strategy and traceability | core | 2 | 5–10 bullets, then a table mapping each quality scenario and requirement to the mechanism that meets it |
-| ADRs | core, one-way calls only | 2 | Title, Status, Context, Decision, Alternatives considered, Consequences; kept, never edited, superseded by a later one |
+| ADRs | core, one-way calls only | 2 | Title, Status, Context, Decision, Alternatives considered, Consequences; kept, superseded by a later one; a landed file's one edit is its Status line, marked superseded |
 | Risks and spikes | core | 2 | `K<n>`: risk, likelihood and impact (H/M/L), the mitigation or the spike that retires it |
 | Data contracts | conditional: the system publishes data or an API others read | 2 | contract, producer, consumers, versioning and compatibility rule |
 | Threat and privacy model | conditional: a trust boundary, credentials, personal or account data | 2 | the four threat-modelling questions as headings (what are we working on, what can go wrong, what are we going to do about it, did we do a good job); a pass over LINDDUN's seven privacy categories |
