@@ -116,6 +116,18 @@ mutant("behind counts equal priorities", PR + "Status.test_behind_count_counts_o
 mutant("strict priority sentence cut", T + "Rules.test_strict_priority_stated", MD,
        ("Priority is strict: a lower-priority ticket never runs while a higher-priority one waits,\n"
         "even when it would fit. ", ""))
+GATE = 'for h in gating_holds(holds)):  # check: priority-gate'
+mutant("no priority gate", PR + "Gate.test_lower_not_started_beside_higher_hold", PY,
+       ('if any(h.get("priority", 0) > t["priority"] ' + GATE, "if False:  # check: priority-gate"))
+mutant("the gate holds back equal priority", PR + "Gate.test_same_priority_shares", PY,
+       ('if any(h.get("priority", 0) > t["priority"] ' + GATE,
+        'if any(h.get("priority", 0) >= t["priority"] ' + GATE))
+mutant("the gate skips server holds", PR + "Gate.test_server_hold_gates", PY,
+       ("return list(holds)  # check: gate-servers",
+        'return [h for h in holds if not h.get("server")]  # check: gate-servers'))
+mutant("co-running sentence cut", T + "Rules.test_gate_stated", MD,
+       ("A job never starts beside a running job of higher priority; a higher-priority job may start\n"
+        "beside lower-priority ones when memory fits. ", ""))
 AC = "test_accounting."
 mutant("a hold counts at its budget only", AC + "Charge.test_overrun_counted_against_everyone", PY,
        ('return max(h["vram_mib"], use.get(h["id"], 0)) if sighted else h["vram_mib"]  # check: charge-max',

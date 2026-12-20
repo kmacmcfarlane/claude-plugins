@@ -247,6 +247,24 @@ class Rules(unittest.TestCase):
         self.assertIn("A lower-priority ticket never runs while a higher-priority one waits, "
                       "even when it would fit", proto)
 
+    def test_gate_stated(self):
+        """One co-running rule, worded the same in SKILL.md and protocol.md, with the gate's
+        reason and the deadlock sentence as the script has them."""
+        skill = re.sub(r"\s+", " ", text(SKILL_MD))
+        proto = re.sub(r"\s+", " ", text(SKILL / "references" / "protocol.md"))
+        rule = ("A job never starts beside a running job of higher priority; a higher-priority "
+                "job may start beside lower-priority ones when memory fits.")
+        self.assertIn(rule, skill)
+        self.assertIn(rule, proto)
+        self.assertIn("The gate keeps it acyclic: a gated ticket waits on a hold, and holders "
+                      "never wait.", proto)
+        self.assertIn("a higher-priority hold is running (<id>, <holder>): starts when it ends",
+                      proto)
+        self.assertIn("a higher-priority hold is running ({h['id']}, {h['holder']}): starts "
+                      "when it ends", text(SCRIPTS / "gpu_share.py"))
+        self.assertIn("and M higher-priority holds running", skill)
+        self.assertIn("and M higher-priority holds running", proto)
+
     def test_charge_stated(self):
         """One accounting rule: a hold counts at max(budget, measured use), in SKILL.md and
         protocol.md, with the narrowed soundness assumption and no trace of the old one."""

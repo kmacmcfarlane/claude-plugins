@@ -59,8 +59,9 @@ ExecStopPost=-<host copy path> release --holder unit:%n --verify-timeout 30
   does not start, and systemd still runs `ExecStopPost`, where `release --holder` with no
   entry exits 0. Start the unit again later; a unit that should wait instead takes a
   `--timeout` below its `TimeoutStartSec=`.
-- **Running:** the hold lives exactly as long as the main process; its children count
-  against the unit's budget by ancestry. A crash or an OOM kill of the whole unit leaves a
+- **Running:** the hold lives exactly as long as the main process; its children's memory
+  counts, by ancestry, as the unit's hold's (at the larger of its budget and its measured
+  use). A crash or an OOM kill of the whole unit leaves a
   hold whose PIDs are dead, which the next command reclaims.
 - **Stopped:** `release` ends the hold and watches the memory leave the card for up to
   30 s, below systemd's default stop timeout. The `-` before the path makes its report-only
@@ -194,8 +195,8 @@ done
 `<next job>` prints the next job waiting (nothing when none is); `<run job>` is the
 executable that runs one. `"ran": true` in `run`'s JSON tells a job that ran (its exit code
 is then the job's own, whatever it is) from a slot not granted. The job is attached, so its
-memory counts against its own budget, and a shared request beside it from another session
-is judged correctly. The job runs in the background and the watcher `wait`s for it, so a
+memory counts as its own hold's (at the larger of its budget and its measured use), and a
+shared request beside it from another session is judged correctly. The job runs in the background and the watcher `wait`s for it, so a
 signal sent to the watcher alone (a fatal one no trap names included) is passed to `run`
 from its EXIT trap, and `run` stops the job before it releases. A second watcher with the same name is refused by `run` (exit 7, one entry per
 holder) and leaves the first one's slot alone.
