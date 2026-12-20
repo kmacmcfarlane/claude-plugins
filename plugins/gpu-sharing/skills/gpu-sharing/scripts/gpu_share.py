@@ -1233,7 +1233,25 @@ def sweep(st, reading, cfg, now, boot):
 
 
 def queue_order(tickets):
+    """Higher priority first, then arrival. The grant pass walks this order and stops at the
+    first ticket that cannot run, so priority is strict: a lower-priority ticket never runs
+    while a higher-priority one waits, even when it would fit."""
     return sorted(tickets, key=lambda t: (-t["priority"], t["seq"]))
+
+
+def behind_count(tickets, t):
+    """How many tickets ahead of t have a strictly higher priority: the ones t waits behind
+    whatever fits. Tickets of its own priority ahead of it are not counted."""
+    order = queue_order(tickets)
+    ahead = order[:[o["id"] for o in order].index(t["id"])]
+    behind = sum(1 for o in ahead if o["priority"] > t["priority"])  # check: behind-count
+    return behind
+
+
+def behind_line(tickets, t):
+    """The "behind N higher-priority tickets" line, or None when N is 0."""
+    n = behind_count(tickets, t)
+    return f"behind {n} higher-priority ticket{'' if n == 1 else 's'}" if n else None
 
 
 def idle_card(reading, cfg):
@@ -1299,7 +1317,9 @@ def why_not(t, holds, U, passed, reading, cfg):
 
 
 def grant_pass(st, reading, cfg, now):
-    """Strict order: walk the queue from its head, stop at the first ticket that cannot run."""
+    """Strict order: walk the queue from its head, stop at the first ticket that cannot run.
+    Across priorities that wait is by design, not a bound: a lower-priority ticket never runs
+    while a higher-priority one waits."""
     ev = []
     if reading["measured"] and not reading["ok"]:
         return ev
@@ -1487,8 +1507,9 @@ def reading_line(reading, U):
             f"unaccounted {U} MiB")
 
 
-def queue_lines(st, now, mine=None, under=None):
-    """Each hold (with the lines under(h) gives, indented), then the queue in order."""
+def queue_lines(st, now, mine=None, under=None, behind=None):
+    """Each hold (with the lines under(h) gives, indented), then the queue in order; with
+    behind (the whole queue's tickets), each ticket's "behind N" line under it."""
     lines = []
     for h in st["holds"]:
         lines.append(hold_line(h, now))
@@ -1496,6 +1517,9 @@ def queue_lines(st, now, mine=None, under=None):
     lines = lines or ["no holds"]
     for pos, t in enumerate(queue_order(st["tickets"]), 1):
         lines.append(ticket_line(t, pos, now) + (" (yours)" if t["id"] == mine else ""))
+        ln = behind_line(behind, t) if behind is not None else None
+        if ln:
+            lines.append("  " + ln)
     return lines
 
 
@@ -1579,6 +1603,8 @@ def queued_out(t, extra, cancelled=False, timeout=False):
     if timeout:
         lines.append(f"timed out; ticket {t['id']} " + ("cancelled" if cancelled else
                      "kept: re-run `wait --ticket " + t["id"] + "` within its TTL"))
+        if extra.get("behind"):
+            lines.append(extra["behind"])
     else:
         lines.append(f"QUEUED {t['id']}")
     if extra.get("why"):
@@ -1635,7 +1661,9 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
             extra = {"head": head_lines(d, st), "lines": queue_lines(st, now, tid),
                      "why": why_not(queue_order(st["tickets"])[0], st["holds"],
                                     memory_view(reading, st["holds"], cfg)[0]
-                                    if reading["ok"] else 0, 0, reading, cfg)}
+                                    if reading["ok"] else 0, 0, reading, cfg),
+                     "behind": behind_line(st["tickets"], t),
+                     "behind_n": behind_count(st["tickets"], t)}
             if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:
                 st["tickets"].remove(t)
                 return "max-wait", t, extra
@@ -1658,7 +1686,7 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
             return 4, lines + extra["lines"], {"ticket": x}
         if kind == "timeout":
             return 3, queued_out(x, extra, cancelled=cancel, timeout=True), {
-                "ticket": x, "cancelled": cancel}
+                "ticket": x, "cancelled": cancel, "behind": extra["behind_n"]}
         left = deadline - HOST.boottime()
         nap = max(POLL_MIN_S, min(poll_s, nap_cap(extra["ttl_s"]), left))
         while nap > 0 and not _SIGNALS:
@@ -1973,8 +2001,8 @@ def cmd_status(d, cfg, args):
     def under(h):
         pid_view[h["id"]] = views = pid_views(d, h, procs)
         return [v["line"] for v in views]
-    lines = head_lines(d, st) + [reading_line(reading, U)] + queue_lines(shown, now,
-                                                                         under=under)
+    lines = head_lines(d, st) + [reading_line(reading, U)] + queue_lines(
+        shown, now, under=under, behind=st["tickets"])
     for kind, i, holder, why in ev:
         if kind != "granted":
             lines.append(f"next command would mark {i} ({holder}) {kind}: {why}")
@@ -1983,6 +2011,7 @@ def cmd_status(d, cfg, args):
                      "nothing shared is granted beside a loaded holder")
     data = {"dir": d, "instance": st.get("instance"), "reading": reading, "unaccounted_mib": U,
             "holds": holds, "queue": queue_order(tickets), "pids": pid_view,
+            "behind": {t["id"]: behind_count(st["tickets"], t) for t in tickets},
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
     return 0, lines, data
 

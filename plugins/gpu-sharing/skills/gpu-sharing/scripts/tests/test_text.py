@@ -236,6 +236,18 @@ class Text(unittest.TestCase):
                 self.assertIn(f"`{sub}/{p.name}`", t)
 
 
+class Rules(unittest.TestCase):
+    def test_strict_priority_stated(self):
+        """One priority rule, worded the same in SKILL.md and protocol.md."""
+        skill = re.sub(r"\s+", " ", text(SKILL_MD))
+        proto = re.sub(r"\s+", " ", text(SKILL / "references" / "protocol.md"))
+        self.assertIn("Priority is strict: a lower-priority ticket never runs while a "
+                      "higher-priority one waits, even when it would fit.", skill)
+        self.assertIn("Across priorities, a wait is the operator's design, not a bound.", proto)
+        self.assertIn("A lower-priority ticket never runs while a higher-priority one waits, "
+                      "even when it would fit", proto)
+
+
 class Generic(unittest.TestCase):
     def test_generic_scan(self):
         out = []
