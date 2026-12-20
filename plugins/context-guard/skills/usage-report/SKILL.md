@@ -120,14 +120,17 @@ Opus-equivalent tokens. The item text shows no dollar figure. The rules are in
   plan phase, `full` and `review` the build, and each line opens a pair. Any other
   `target:` line is ignored. Each agent id goes, with all its segments, its nested
   agents and a lost transcript, to the pair of the last mode line above its **first**
-  `agent:` line; an id above every mode line is `unopened`, flagged;
+  `agent:` line; an id above every mode line is `unopened`, flagged. An implementer
+  placed in a plan pair (an older record with no `full` or `review` line above it) is
+  flagged `implementer in a plan pair (line N)`, N the mode line's number: its build
+  work counts in plan;
 - an older record with no mode line splits by the times on its `budget: <UTC> <phase> …`
   lines (never read as an amount); with neither, the phases are inferred and flagged;
 - Claude models only; zero-token `<synthetic>` records are skipped; a Claude model the
   price table does not know makes its phase **unread**, never weighed as another;
-- an agent whose transcript is gone makes its phase and pair unread, except on an older
-  record, where it reads through the phase's last `cost: <UTC> <phase> …` line after its
-  `agent:` line plus the segments after it;
+- an agent whose transcript is gone makes its pair unread, always, and its phase unread,
+  except on an older record, where the phase reads through the phase's last
+  `cost: <UTC> <phase> …` line after its `agent:` line plus the segments after it;
 - weekly points are the phase's weight over this window's measured local rate (local
   Claude weight since the window opened, over the weekly `used_percentage` from the
   status-line sensor record or `--week-used`).

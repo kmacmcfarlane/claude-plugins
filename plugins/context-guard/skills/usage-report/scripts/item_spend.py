@@ -55,12 +55,16 @@ The rules:
   is left out and reported. A Claude model with tokens that the price table
   does not know makes its phase **unread** — it is never weighed as another
   model.
-- **Lost transcripts.** An id with no transcript makes its phase (and its
-  pair) unread, unless the record is an older one with a
+- **Lost transcripts.** An id with no transcript makes its pair unread, always,
+  and its phase unread, unless the record is an older one with a
   `cost: <UTC> <phase> $<spent> of $<budget> …` line of that phase after the
   id's last `agent:` line: then the phase reads as that `cost:` line's spent
   weight plus every segment that starts after its time, flagged
   `lost transcript`.
+- **An implementer in a plan pair.** An older record may hold a `target: plan`
+  line with an implementer recorded under it and no `full` or `review` line,
+  so its build work counts in plan. Each such pair is flagged
+  `implementer in a plan pair (line N)`, N the mode line's number.
 - **Reviews.** A review round is a reviewer segment that follows producer work
   (an implementer or planner segment), or the first review; reviewer segments
   with no producer work between them are one round. `review_series` orders a
@@ -282,6 +286,7 @@ class TranscriptIndex:
         return self._reads[aid]
 
     def descendants(self, aid):
+        # The walk passes through recorded ids by design (06 § F4).
         out, seen, stack = [], {aid}, list(self.children.get(aid, []))
         while stack:
             child = stack.pop(0)
@@ -618,6 +623,14 @@ def read_item(item, index, table):
             pair["reading"] = "unread"
             pair["unread"].append(note)
         pairs.append(pair)
+        # An older record may hold a plan line with an implementer under it and
+        # no full or review line: its build work counts in plan, so say so.
+        ids = sorted({s.id for s in mine if s.role == "implementer"})
+        if mode["phase"] == "plan" and ids:
+            flags.append(dict(flag="implementer in a plan pair", pair_line=mode["line"],
+                              ids=ids, note="an implementer placed under a plan target: line "
+                                            "(no full or review line above it); its spend "
+                                            "counts in plan"))
 
     # Lost transcripts: the id's phase and pair by the same rule; read through a
     # later cost: line of the same phase on an older record, or unread.
@@ -895,7 +908,10 @@ def render(data, week):
             detail += " " + ", ".join("%s %d tokens" % kv for kv in flag["models"].items())
         if flag.get("line"):
             detail += " line %d" % flag["line"]
-        lines.append("flag: %s%s — %s" % (SHOWN.get(flag["flag"], flag["flag"]),
+        name = SHOWN.get(flag["flag"], flag["flag"])
+        if flag.get("pair_line"):
+            name += " (line %d)" % flag["pair_line"]
+        lines.append("flag: %s%s — %s" % (name,
                                           (" " + detail.strip()) if detail.strip() else "",
                                           flag["note"]))
     return "\n".join(lines)

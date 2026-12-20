@@ -776,8 +776,28 @@ def check_8(mod):
         expect("total      7.5k opus-eq tokens" in text, "8: opus-eq total:\n%s" % text)
 
 
+def check_9(mod):
+    """An older record with a plan line, an implementer under it and no full or
+    review line: its build work counts in plan, flagged in the JSON and the text."""
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(tmp)
+        _standard(w)
+        data = _read(mod, w, "\n".join([
+            PLAN_LINE, "agent: planner %s round 1" % ID_P, "agent: reviewer %s round 1" % ID_R1,
+            "agent: implementer %s round 1" % ID_I, "agent: reviewer %s round 2" % ID_R2]))
+        expect(_where(data, ID_I) == {("plan", 0)}, "9: implementer %r" % _where(data, ID_I))
+        flags = [f for f in data["flags"] if f["flag"] == "implementer in a plan pair"]
+        expect([(f["pair_line"], f["ids"]) for f in flags] == [(6, [ID_I])],
+               "9: flags %r" % data["flags"])
+        week = {"per_percent": None, "why": "x"}
+        text = mod.render(mod.add_week(data, week), week)
+        expect("flag: implementer in a plan pair (line 6) %s — " % ID_I in text,
+               "9: text:\n%s" % text)
+
+
 FIXTURES_F4 = {"1a": check_1a, "1b": check_1b, "2": check_2, "3": check_3, "4": check_4,
-               "5": check_5, "6": check_6, "6b": check_6b, "7": check_7, "8": check_8}
+               "5": check_5, "6": check_6, "6b": check_6b, "7": check_7, "8": check_8,
+               "9": check_9}
 
 _TIME_PLACED = '''        if owner[s.id] is None:
             firsts = [(y.start, y.id) for y in segments if owner[y.id] == y.id
@@ -837,6 +857,10 @@ MUTANTS = {
         [('return "%.2f weekly pts" % (usd / rate)',
           'return "$%.2f, %.2f weekly pts" % (usd, usd / rate)')],
         ["8"]),
+    "the implementer-in-a-plan-pair flag removed": (
+        [('        if mode["phase"] == "plan" and ids:\n',
+          '        if False:\n')],
+        ["9"]),
 }
 
 
