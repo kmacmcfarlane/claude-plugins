@@ -25,7 +25,7 @@ They move the run, and only a phase line can be its last state. Every other line
 `target:`, `checks:`, `intent:`, `agent:`, `review:`, `baseline:`, `findings:`, `changed:`,
 `decision:`, `answer:`, `spent:`, `subject-fix:`, `conflict:`, `blocked:`, `trial:`,
 `cross-check:`, `cross-check-rulings:`, `budget:`, `cost:`, `must-fix:`, `decided:`, `reopen:`,
-`REOPEN:` — is a
+`REOPEN:`, `gate:` — is a
 **rider**: it never displaces a phase line, and it is read only where a fact below names
 it.
 
@@ -67,6 +67,15 @@ follow its last `target:` line, which is any record with one `target:` line or n
 LANDED reads as before on every record Step 0.3 alone writes: Step 0.4 reduces before
 Step 0.3 writes, and a record holding a `landed:` line is S2, terminal, so Step 0.3 never
 writes a pair after one.
+
+**The current pair** is the record's last pair, or the whole record when it has no
+`target:` line. GATE's state-scoped and gate-scoped arms, LIVE's generation and MERGED
+read it too (facts 7, 8 and 10), so a fresh pair never reads a decision, an agent id or a
+`CLEAR` of the pair before it. This changes nothing outside a foundation record (SKILL.md
+§ Step 1, the foundation bullet): Step 0.4 reduces before Step 0.3 writes, so a pending
+decision or an uncleared verdict in one pair is GATEd, or ends in S7's tail, before any
+later pair is written; and a record with one `target:` line or none reads as before, a
+decision raised before that `target:` line included.
 
 0. **SINK** — `reachable` | `unreachable`, from the Record sink binding (`bindings.md`
    § The ten). An item body is reachable. A scratchpad run record that does not exist in
@@ -135,7 +144,8 @@ writes a pair after one.
 
    | arm | the pair read | its value |
    |---|---|---|
-   | **state-scoped** — every question but one | the last `decision:` or `answer:` recorded after the last phase line, skipping the tagged decisions' own lines — each `dispatch-permission` or `fable-offer` `decision:`, its `answer:` (a caller's `answer N:` by its number) and `spent:`. Only the run-scoped arm reads the dispatch permission; nothing here reads a fable offer, which never gates a run | an `answer:` → `ANSWERED`; a `decision:` with no `answer:` after it → `PENDING`; neither → `NONE` |
+   | **state-scoped** — every question but the two below | the last `decision:` or `answer:` recorded after the last phase line in the current pair (when the current pair holds no phase line: in a record with more than one `target:` line, read after its last `target:` line; otherwise, read the whole record), skipping the tagged decisions' own lines — each `dispatch-permission` or `fable-offer` `decision:`, its `answer:` (a caller's `answer N:` by its number) and `spent:`. Only the run-scoped arm reads the dispatch permission; nothing here reads a fable offer, which never gates a run | an `answer:` → `ANSWERED`; a `decision:` with no `answer:` after it → `PENDING`; neither → `NONE` |
+   | **gate-scoped** — `q` is a gate decision a `gate:` rider in the current pair names (a foundation record, SKILL.md § Step 1, the foundation bullet's rule 6) | read on the item the rider names, never on this record | its `answer N:` → `ANSWERED`; its last `wake N:` → its wake, `PENDING`; none → `PENDING`. Never raised again on this record |
    | **run-scoped** — `q` is `review` mode's dispatch permission | the last `decision: dispatch-permission` anywhere in the record | its `answer:` recorded → `ANSWERED`; none → `PENDING`; no such line, or a `spent:` line recorded after it → `NONE` |
 
    Under a caller the tagged line is its `decision N:` carrying the same tag, and its
@@ -144,8 +154,9 @@ writes a pair after one.
    is ever read as permission to touch the author's branch; an untagged pair from an older
    record is not found, and the question is asked again.
 8. **LIVE** — `one` | `none` | `many`, computed when PHASE is `DISPATCH`. The
-   **generation** is every `agent:` id recorded since the last phase line that is not a
-   `dispatch:`, a helper line's `agent:` never included — a re-dispatch appends a new
+   **generation** is every `agent:` id recorded in the current pair since its last phase
+   line that is not a `dispatch:` (with no such line there, the count starts from the
+   pair's `target:` line), a helper line's `agent:` never included — a re-dispatch appends a new
    pair, so a resume of a resume probes every id it made. No `agent:` line in it → `none`: the Agent call never returned an id. Otherwise
    probe each id: `ListAgents` first; an id it does not list gets a SendMessage asking for
    its status, because a fresh process may not list an agent that is alive. Running, or
@@ -167,7 +178,9 @@ writes a pair after one.
    reuses as it stands, so in `review` mode only a live agent or a pending merge is ever a
    remnant. `present` when any remnant exists; `absent` otherwise.
 10. **MERGED** — yes | no, computed when SINK is `reachable`, LANDED is no, the mode is
-    `full` or `review`, and the last phase line is a `verdict: CLEAR`; no otherwise. Yes
+    `full` or `review`, and the last phase line in the current pair is a `verdict: CLEAR`;
+    no otherwise. A fresh pair with nothing after it is never probed against the pair
+    before's verdict sha. Yes
     when a merge on the base has that verdict's `at <sha>` as its merged
     parent — the landing merge, made and never recorded, because the run died between
     SKILL.md § Step 5.3's merge and its `landed:` line:
@@ -206,7 +219,7 @@ none matches nothing.
 | PHASE | State | The single next action |
 |---|---|---|
 | `NONE` | **S0** nothing recorded | Nothing to resume: go on to the mode's next step after Step 0. |
-| `RIDERS` | **S1** bindings only | GATE, the question being any decision the riders carry (the only live case: one raised before the first dispatch). `PENDING` → § The GATE. `ANSWERED` or `NONE` → as S0, with the recorded bindings and answers; nothing the record answers is asked again. |
+| `RIDERS` | **S1** bindings only | GATE, the question being any decision the riders carry (the only live case: one raised in the current pair before its first dispatch, or, in a one-`target:` record, before it — the Frame decision under its `<U>:frame` pair included). `PENDING` → § The GATE. `ANSWERED` or `NONE` → as S0, with the recorded bindings and answers; nothing the record answers is asked again. |
 
 **Group B — PHASE `DISPATCH`.** CAP is never read here: a dispatch an answer at a cap
 opened is a dispatch, and its verdict meets the cap again — except a plan round the
@@ -240,13 +253,16 @@ verdict: a decided-alone record of the cap (librarian-mode: a `decided:` line of
 `cap`), a `findings: carried` block, or, while CAP is `UNDER`, an older record's
 `decided:` line of class `spend` (authority `answer 176`), recorded after the last verdict
 means Step 4.3 already ran: take its action — for the older waiver, the round it opened —
-and write nothing new. At `AT_CAP` an older waiver is not honoured: apply SKILL.md
+and write nothing new. On a foundation record, a carried block's action is the foundation
+bullet's gate decision after a carry (SKILL.md § Step 1): rule 6 reuses an unanswered
+decision of that gate (`gate:` rider in the current pair, or store-less the record's own
+decision), and raises one only when none exists. At `AT_CAP` an older waiver is not honoured: apply SKILL.md
 § Step 4.3: a stop and carry, a finish round under its guard, or a raise.
 
 | verdict | FRESH | CAP | State | The single next action |
 |---|---|---|---|---|
 | `BLOCKED` | — | — | **S12** | RETRIES < 3 and reason `setup` → re-dispatch the reviewer with the setup fixed and VARIANT; not a round. Otherwise `$WI block` when there is an item, then GATE, the blocked review. |
-| `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land). `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6. A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. The block's `G3 passed` line, or, when visible, a done foundation item or its G3 approval's `answer N:` line, means gate G3 has passed, except while G3's row reads `re-run after <reopen serial>`, which only a line ending `after <that serial>`, or that re-run's own `answer N:` line, passes (the foundation skill's `references/state.md` § The Foundation block): a resume never re-runs G3 or re-files a feature already filed; a `G3 passed` line with the item not done resumes that list at its first step not done (the `foundation` skill's `references/state.md` § The work item); a moved series with no item here takes that section's A moved series past G3; a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
+| `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land). `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6. A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. On a foundation record (that bullet's rule 1) S7 is the current pair's gate step: rule 6's gate decision (gate-scoped when a `gate:` rider names it), then the loop goes on where the `foundation` skill's `references/state.md` § Finding the place puts it (rule 2). The block's `G3 passed` line, or, when visible, a done foundation item or its G3 approval's `answer N:` line, means gate G3 has passed, except while G3's row reads `re-run after <reopen serial>`, which only a line ending `after <that serial>`, or that re-run's own `answer N:` line, passes (the foundation skill's `references/state.md` § The Foundation block): a resume never re-runs G3 or re-files a feature already filed; a `G3 passed` line with the item not done resumes that list at its first step not done (the `foundation` skill's `references/state.md` § The work item); a moved series with no item here takes that section's A moved series past G3; a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
 | `CLEAR` | `STALE` | `UNDER` | **S8** | `spent:` first (§ The GATE); then Step 4 with VARIANT. |
 | `CLEAR` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
 | `NEEDS_CHANGES` | `CURRENT` | `UNDER` | **S9** | Open a fix round (the round tally first, `bindings.md` § The round tally, which writes the `must-fix:` line a dead run left unwritten): resume the producer its `agent:` line names, or dispatch one, with the verdict's own `findings:` block verbatim — never a `findings: cross-check` rider, which goes to the next review brief (`fix-loop.md` § A NEEDS_CHANGES round). In `review` mode, GATE on the dispatch permission first (below). |

@@ -106,7 +106,9 @@ with all three parts on the operator's answer of 2026-12-18):
 | G3 the plan | always, since it files work | — |
 
 A G2 with no one-way ADR, no interface terms drafted or changed and no claim change passes
-on the reviewer's `CLEAR` and is reported to the operator in the Report, not asked. The G3
+on the reviewer's `CLEAR` and is reported to the operator in the Report, not asked. A G2
+whose review carried instead (the `dev-cycle` skill's foundation bullet) is asked, with the
+carried findings. The G3
 decision then carries a short architecture summary (the strategy bullets, the ADRs and the
 H risks, a few lines), so the operator has read the architecture before approving the plan
 built on it.
@@ -118,9 +120,18 @@ skill when the session lists it, else as a plain lettered list in prose:
 - (b) approve with holds — name the held rows; the gate passes when nothing it approves
   depends on one (the reviewer checked this);
 - (c) revise — the operator's words go into a new serial and the gate re-runs on it;
-- (d) reopen an earlier phase — a move (`references/moves.md`);
+- (d) reopen an earlier phase — a move (`references/moves.md`), **offered at a full run's
+  gates G2 and G3 only**: at G0 there is no earlier phase; at G1 the only earlier one,
+  discovery, is evidence with no move tier, so a change to the G0 answer there is (c)
+  revise; a lite run has one gate, so a change there is (c) revise. At G2 a change that
+  touches only architecture is (c) revise, never a reopen. A reopen re-runs only the
+  earlier gates it touches. **The held gate** is the gate a (d) answer was given at: it
+  stays U's, re-run by U's own fresh pass when the reopen closes, and the reopen's
+  impact list never names it or any later gate, nor marks them `re-run after`; a reopen
+  raised after G3 (from a build) holds none;
 - (z) decide later — the run stops at this gate; with a store, the question is a
-  `decision N:` line on the foundation item, so `wi needs-input` lists it.
+  `decision N:` line on the gate's phase item (lite: the foundation item), so `wi
+  needs-input` lists it there (`references/state.md` § The work item).
 
 The approval is recorded where the next writer reads it: in the next serial's Confirmed
 Assumptions ("Gate G1 approved by the operator <YYYY-MM-DD>"), and in `INDEX.md`'s

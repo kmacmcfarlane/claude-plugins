@@ -7,6 +7,16 @@ pairs, and a fresh pair with nothing after it must read RIDERS (S1), never the v
 the landing of the pair before it; a record with one `target:` line, or none, reduces
 exactly as it did before the scoping.
 
+Item 2db6's F2 scopes three more readings to the current pair, each by its own clause:
+GATE's state-scoped arm (with its rule for a pair that holds no phase line: after the last
+`target:` line in a record with more than one, else the whole record), LIVE's generation
+(from the pair's `target:` line when it holds no other phase line) and MERGED (computed only
+when the last phase line in the current pair is a `CLEAR`). Fixtures ix-xii drive them: a
+decision raised before a lone `target:` line still reads PENDING (ix); a fresh foundation
+pair after an answered gate reads GATE NONE (x); a fresh `full` pair after a plan's `CLEAR`
+computes no MERGED (xi); a fresh pair's generation holds only its own agent ids (xii). Each
+clause's mutant changes its fixture's fact, and S1's parenthetical names the current pair.
+
 This test holds a small model of the reduction. Which facts are scoped is read from the
 text, fact by fact, so a mutant of the text (one fact's scope clause removed) changes
 what the model computes. The model is run over fixture records: two-pair records reduce
@@ -57,6 +67,22 @@ WHY = [
 ]
 MODE_LINE = ("The mode and the workspace are the record's last `target:` line's, never "
              "this invocation's words.")
+# F2's clauses, by fact number, and the model flag each sets.
+F2_CLAUSES = {
+    "GATE": (7, "recorded after the last phase line in the current pair"),
+    "GATE_NOPHASE": (7, "in a record with more than one `target:` line, read after its last "
+                        "`target:` line"),
+    "GATE_WHOLE": (7, "otherwise, read the whole record"),
+    "LIVE": (8, "recorded in the current pair since its last phase line that is not a "
+                "`dispatch:`"),
+    "LIVE_TARGET": (8, "with no such line there, the count starts from the pair's "
+                       "`target:` line"),
+    "MERGED": (10, "the last phase line in the current pair is a `verdict: CLEAR`"),
+}
+S1_CLAUSE = ("(the only live case: one raised in the current pair before its first "
+             "dispatch, or, in a one-`target:` record, before it — the Frame decision under "
+             "its `<U>:frame` pair included)")
+S1_OLD = "(the only live case: one raised before the first dispatch)"
 STEP_03 = ("before anything below writes a line or adds a worktree, Step 0.4 reduces the "
            "record and the repository as they stand, so this run's own writes never read "
            "as an interrupted one")
@@ -90,6 +116,23 @@ def scoped_facts(text):
     """The names of the facts whose block carries the scope clause."""
     blocks = fact_blocks(text)
     return {SCOPED[n] for n in SCOPED if CLAUSE in collapse(blocks.get(n, ""))}
+
+
+def f2_scoped(text):
+    """The F2 flags whose clause its fact's block carries."""
+    blocks = fact_blocks(text)
+    return {name for name, (n, clause) in F2_CLAUSES.items()
+            if collapse(clause) in collapse(blocks.get(n, ""))}
+
+
+def remove_f2_clause(text, name):
+    """A mutant: F2 clause `name` removed from its fact's block."""
+    number, clause = F2_CLAUSES[name]
+    block = fact_blocks(text)[number]
+    pattern = r"\s+".join(re.escape(w) for w in clause.split())
+    mutated, n = re.subn(pattern, "", block)
+    assert n == 1, name
+    return text.replace(block, mutated, 1)
 
 
 def remove_clause(text, number):
@@ -136,6 +179,67 @@ def scope(lines, scoped):
 def mode_of(lines):
     targets = [ln for ln in lines if kind(ln) == "target"]
     return targets[-1].split()[1] if targets else "full"
+
+
+def current_pair(lines):
+    targets = [i for i, ln in enumerate(lines) if kind(ln) == "target"]
+    return lines[targets[-1] + 1:] if targets else lines
+
+
+def after_last(lines, pred):
+    idx = [i for i, ln in enumerate(lines) if pred(ln)]
+    return lines[idx[-1] + 1:] if idx else lines
+
+
+def gate_of(record, scoped):
+    """GATE's state-scoped arm: ANSWERED | PENDING | NONE."""
+    region = after_last(record, is_phase)
+    if "GATE" in scoped:
+        cur = current_pair(record)
+        n_targets = sum(1 for ln in record if kind(ln) == "target")
+        if any(is_phase(ln) for ln in cur):
+            region = after_last(cur, is_phase)
+        elif "GATE_NOPHASE" in scoped and n_targets > 1:
+            region = cur
+        elif "GATE_WHOLE" not in scoped:
+            region = cur
+    last = None
+    for ln in region:
+        if kind(ln) in ("decision", "answer"):
+            last = kind(ln)
+    return {"answer": "ANSWERED", "decision": "PENDING", None: "NONE"}[last]
+
+
+def is_live_mark(ln):
+    return is_phase(ln) and kind(ln) != "dispatch"
+
+
+def generation_of(record, scoped):
+    """LIVE's generation: the cycle agent ids since the last phase line not a dispatch."""
+    region = after_last(record, is_live_mark)
+    if "LIVE" in scoped:
+        cur = current_pair(record)
+        if any(is_live_mark(ln) for ln in cur):
+            region = after_last(cur, is_live_mark)
+        elif "LIVE_TARGET" in scoped:
+            region = cur
+    ids, helper = set(), False
+    for ln in region:
+        if kind(ln) == "dispatch":
+            helper = ln.split()[1] in HELPER_ROLES
+        elif kind(ln) == "agent" and not helper:
+            parts = ln.split()
+            ids.add(parts[2] if len(parts) > 2 else parts[1])
+    return ids
+
+
+def merged_computed(record, scoped, mode, landed):
+    """MERGED is computed (SINK reachable) when LANDED is no, the mode is full or review
+    and the last phase line read is a `verdict: CLEAR`."""
+    lines = current_pair(record) if "MERGED" in scoped else record
+    phases = [ln for ln in lines if is_phase(ln)]
+    return (not landed and mode in ("full", "review") and bool(phases)
+            and kind(phases[-1]) == "verdict" and verdict_of(phases[-1]) == "CLEAR")
 
 
 def reduce(record, scoped, fresh_ats=(), merged=False):
@@ -206,7 +310,10 @@ def reduce(record, scoped, fresh_ats=(), merged=False):
     facts = {"LANDED": landed, "PHASE": phase, "FRESH": fresh_value,
              "fresh_subject": fresh_subject, "ROUNDS": rounds, "CAP": cap,
              "RETRIES_return": retries("return"), "RETRIES_verdict": retries("verdict"),
-             "VARIANT": variant}
+             "VARIANT": variant,
+             "GATE": gate_of(record, scoped),
+             "GENERATION": generation_of(record, scoped),
+             "MERGED_COMPUTED": merged_computed(record, scoped, mode, landed)}
 
     # Group P, then groups A-D.
     if landed:
@@ -313,6 +420,37 @@ BUILD_ROUND = BUILD_PAIR + [
     "verdict: NEEDS_CHANGES at 777aaa",
 ]
 
+# (ix) a decision raised before the one `target:` line, nothing after it
+DECISION_THEN_FRAME = ["decision: frame — size and spikes? — options: (a) full | (b) lite",
+                       f"target: plan U:frame {SERIES}"]
+# (x) an answered gate in one foundation pair, then a fresh pair with the same ref
+ARCH_PAIR = [
+    f"target: plan U:architecture {SERIES}",
+    "dispatch: planner opus high — foundation architecture", "agent: planner p1 round 1",
+    f"return: planner DONE {SERIES}",
+    "baseline: 0f0f",
+    "dispatch: reviewer opus high — review", "agent: reviewer r1 round 1",
+    f"verdict: CLEAR round 1 at {SERIES}",
+    "decision: gate G2 — approve the architecture? — options: (a) approve | (d) reopen",
+    "answer: gate G2 — (d) reopen requirements",
+]
+FRESH_ARCH = [f"target: plan U:architecture {SERIES}"]
+# (xi) a plan pair's CLEAR, then a fresh build pair with nothing after it
+PLAN_CLEAR = [
+    f"target: plan U:requirements {SERIES}",
+    "dispatch: planner opus high — foundation requirements", "agent: planner p2 round 1",
+    f"return: planner DONE {SERIES}",
+    "baseline: 1a1a",
+    "dispatch: reviewer opus high — review", "agent: reviewer r2 round 1",
+    f"verdict: CLEAR round 1 at {SERIES}",
+]
+FRESH_FULL = [f"target: full U:charter {WT}"]
+# (xii) a pair that died after a dispatch, then a fresh pair with its own dispatch
+DIED_PAIR = [f"target: full x-1a2b {WT}",
+             "dispatch: implementer opus medium — feature", "agent: implementer A round 1"]
+NEXT_DISPATCH = [f"target: full x-1a2b {WT}",
+                 "dispatch: implementer opus medium — feature", "agent: implementer B round 1"]
+
 FIXTURES = {
     # (record, fresh_ats, the state with every clause)
     # under mode full a series path is never HEAD, so the plan's verdict is stale there
@@ -325,6 +463,11 @@ FIXTURES = {
     "vii_rounds_then_build": (PLAN_ROUNDS + BUILD_ROUND, {"777aaa"}, "S9"),
     # Step 0.3 died after writing the new `target:` line, before any dispatch
     "viii_plan_then_bare_target": (PLAN_PAIR + [BUILD_PAIR[0]], set(), "S1"),
+    # 2db6 F2: GATE, MERGED and LIVE read the current pair
+    "ix_decision_then_lone_target": (DECISION_THEN_FRAME, set(), "S1"),
+    "x_answered_gate_then_fresh_pair": (ARCH_PAIR + FRESH_ARCH, {SERIES}, "S1"),
+    "xi_plan_clear_then_full": (PLAN_CLEAR + FRESH_FULL, set(), "S1"),
+    "xii_died_then_dispatched": (DIED_PAIR + NEXT_DISPATCH, set(), "S3a"),
 }
 ONE_PAIR = {
     "plan_clear": (PLAN_PAIR, {SERIES}),
@@ -348,7 +491,7 @@ class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.text = RESUME.read_text(encoding="utf-8")
-        cls.scoped = scoped_facts(cls.text)
+        cls.scoped = scoped_facts(cls.text) | f2_scoped(cls.text)
 
     def run_fixture(self, name, scoped):
         record, fresh_ats, _ = FIXTURES[name]
@@ -357,7 +500,10 @@ class Base(unittest.TestCase):
 
 class TestModelFromText(Base):
     def test_the_six_facts_carry_the_clause(self):
-        self.assertEqual(self.scoped, ALL)
+        self.assertEqual(scoped_facts(self.text), ALL)
+
+    def test_f2_clauses_carried(self):
+        self.assertEqual(f2_scoped(self.text), set(F2_CLAUSES))
 
     def test_no_other_fact_carries_it(self):
         blocks = fact_blocks(self.text)
@@ -398,7 +544,7 @@ class TestMutants(Base):
 
     def mutant_scoped(self, number):
         mutated = remove_clause(self.text, number)
-        got = scoped_facts(mutated)
+        got = scoped_facts(mutated) | f2_scoped(mutated)
         self.assertEqual(got, self.scoped - {SCOPED[number]})
         return got
 
@@ -438,6 +584,66 @@ class TestMutants(Base):
         self.assertEqual((state, facts["VARIANT"]), ("S4", "re-review"))
 
 
+class TestF2Fixtures(Base):
+    """2db6 F2: GATE, LIVE and MERGED read the current pair; each clause's mutant bites."""
+
+    def f2_mutant(self, name):
+        mutated = remove_f2_clause(self.text, name)
+        got = scoped_facts(mutated) | f2_scoped(mutated)
+        self.assertEqual(got, self.scoped - {name})
+        return got
+
+    def test_ix_decision_before_lone_target_is_pending(self):
+        state, facts = self.run_fixture("ix_decision_then_lone_target", self.scoped)
+        self.assertEqual((state, facts["GATE"]), ("S1", "PENDING"))
+        facts = self.run_fixture("ix_decision_then_lone_target", self.f2_mutant("GATE_WHOLE"))[1]
+        self.assertEqual(facts["GATE"], "NONE")
+        for name in set(F2_CLAUSES) - {"GATE_WHOLE"}:
+            with self.subTest(name):
+                facts = self.run_fixture("ix_decision_then_lone_target",
+                                         self.f2_mutant(name))[1]
+                self.assertEqual(facts["GATE"], "PENDING")
+
+    def test_x_fresh_pair_reads_gate_none(self):
+        state, facts = self.run_fixture("x_answered_gate_then_fresh_pair", self.scoped)
+        self.assertEqual((state, facts["GATE"]), ("S1", "NONE"))
+        for name in ("GATE", "GATE_NOPHASE"):
+            with self.subTest(name):
+                facts = self.run_fixture("x_answered_gate_then_fresh_pair",
+                                         self.f2_mutant(name))[1]
+                self.assertEqual(facts["GATE"], "ANSWERED")
+
+    def test_xi_fresh_full_pair_computes_no_merged(self):
+        state, facts = self.run_fixture("xi_plan_clear_then_full", self.scoped)
+        self.assertEqual((state, facts["MERGED_COMPUTED"]), ("S1", False))
+        facts = self.run_fixture("xi_plan_clear_then_full", self.f2_mutant("MERGED"))[1]
+        self.assertTrue(facts["MERGED_COMPUTED"])
+
+    def test_xii_generation_is_the_current_pair(self):
+        state, facts = self.run_fixture("xii_died_then_dispatched", self.scoped)
+        self.assertEqual((state, facts["GENERATION"]), ("S3a", {"B"}))
+        for name in ("LIVE", "LIVE_TARGET"):
+            with self.subTest(name):
+                facts = self.run_fixture("xii_died_then_dispatched", self.f2_mutant(name))[1]
+                self.assertEqual(facts["GENERATION"], {"A", "B"})
+
+    def test_s1_names_the_current_pair(self):
+        self.assertEqual(s1_problems(self.text), [])
+        mutated = drop(self.text, S1_CLAUSE)
+        mutated = mutated.replace("(GATE, the question being any decision the riders carry",
+                                  "(GATE, the question being any decision the riders carry "
+                                  + S1_OLD, 1)
+        self.assertNotEqual(s1_problems(mutated), [])
+        self.assertNotEqual(s1_problems(drop(self.text, S1_CLAUSE)), [])
+
+
+def name_has_early_decision(record):
+    """A decision recorded before the record's one `target:` line, no phase line after it."""
+    targets = [i for i, ln in enumerate(record) if kind(ln) == "target"]
+    return (len(targets) == 1 and any(kind(ln) == "decision" for ln in record[:targets[0]])
+            and not any(is_phase(ln) for ln in record[targets[0]:]))
+
+
 class TestOnePair(Base):
     """A record with one `target:` line, or none, reduces as it did before the scoping:
     the same state and facts with every clause, with none, and with each one removed."""
@@ -448,8 +654,18 @@ class TestOnePair(Base):
             with self.subTest(name):
                 self.assertEqual(reduce(record, self.scoped, fresh_ats), before)
                 for number in SCOPED:
-                    scoped = scoped_facts(remove_clause(self.text, number))
+                    mutated = remove_clause(self.text, number)
+                    scoped = scoped_facts(mutated) | f2_scoped(mutated)
                     self.assertEqual(reduce(record, scoped, fresh_ats), before, number)
+                for name in F2_CLAUSES:
+                    mutated = remove_f2_clause(self.text, name)
+                    scoped = scoped_facts(mutated) | f2_scoped(mutated)
+                    got = reduce(record, scoped, fresh_ats)
+                    if name == "GATE_WHOLE" and name_has_early_decision(record):
+                        # the clause is what keeps this case: without it, GATE reads NONE
+                        self.assertEqual(got[1]["GATE"], "NONE", name)
+                        continue
+                    self.assertEqual(got, before, name)
 
     def test_one_pair_states(self):
         want = {"plan_clear": "S7", "plan_clear_stale": "S8", "landed": "S2",
@@ -460,6 +676,13 @@ class TestOnePair(Base):
         for name, (record, fresh_ats) in ONE_PAIR.items():
             with self.subTest(name):
                 self.assertEqual(reduce(record, self.scoped, fresh_ats)[0], want[name])
+
+
+def s1_problems(text):
+    """S1's row names the current pair, and the old parenthetical is gone."""
+    table = collapse(section(text, "## The state table"))
+    out = [] if collapse(S1_CLAUSE) in table else ["S1 without the current pair"]
+    return out + (["S1's old parenthetical"] if S1_OLD in table else [])
 
 
 def why_missing(text):
@@ -503,7 +726,9 @@ class TestText(Base):
         self.assertIn(none, body)
         self.assertIn(riders, body)
         for part in (none, riders):
-            self.assertNotIn(part, collapse(drop(fact_blocks(self.text)[2], part)))
+            # the part dropped from the whole text: fact 2's block, read again, lacks it
+            mutated = drop(self.text, part)
+            self.assertNotIn(part, collapse(fact_blocks(mutated)[2]))
 
     def test_step_03_reduces_before_it_writes(self):
         skill = SKILL.read_text(encoding="utf-8")
@@ -546,7 +771,7 @@ class TestNoBudgetInTheReduction(Base):
         mutated_block = block[:end] + ", or its `budget:` line" + block[end:]
         mutated = self.text.replace(block, mutated_block, 1)
         self.assertEqual(budget_count(mutated), 2)
-        self.assertEqual(scoped_facts(mutated), self.scoped)  # CLAUSE intact
+        self.assertEqual(scoped_facts(mutated), ALL)  # CLAUSE intact
 
     def test_cap_reads_rounds_only(self):
         self.assertEqual(cap_problems(self.text), [])
