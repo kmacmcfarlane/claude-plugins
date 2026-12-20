@@ -1353,12 +1353,26 @@ class Ctx:
 
 
 def transact(d, cfg, reading, body):
-    """The reading was taken before; here one locked section: load, sweep, body, save."""
+    """The reading was taken before; here one locked section: load, sweep, body, save.
+
+    A body that refuses (raises Fail) still leaves the sweep's work saved: the state as
+    swept, never the body's partial changes, and only when the sweep changed something.
+    The refusal itself goes out unchanged; a failed save of the swept state leaves the old
+    state standing, as before, and never replaces the refusal."""
     with locked(d):
         st = load_state(d)
+        loaded = json.dumps(st, sort_keys=True)  # snapshots for a refusal, below
         ctx = Ctx(st, clock(), reading, cfg)
         ctx.events += sweep(st, reading, cfg, ctx.now, boot_id())
-        out = body(ctx)
+        ctx.mark_freed()
+        swept = json.dumps(st, sort_keys=True)
+        try:
+            out = body(ctx)
+        except Fail:
+            if swept != loaded:
+                with contextlib.suppress(Fail):
+                    save_state(d, json.loads(swept))
+            raise
         ctx.mark_freed()
         save_state(d, st)
     return out, ctx.events

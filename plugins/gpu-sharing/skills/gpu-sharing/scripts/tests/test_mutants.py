@@ -69,6 +69,21 @@ mutant("network fs allowed", E + "Init.test_network_fs_refused", PY,
 mutant("commands make the dir", E + "Init.test_missing_dir_refused_creates_nothing", PY,
        ("    if missing:\n        raise Fail(8, f\"no gpu-sharing state",
         "    if missing and not os.makedirs(d, exist_ok=True):\n        raise Fail(8, f\"no gpu-sharing state"))
+# --- a refused command: the sweep's work saved, the body's discarded, no churn
+mutant("refusal discards the sweep", E + "Refused.test_refusal_saves_the_sweep", PY,
+       ("            if swept != loaded:\n                with contextlib.suppress(Fail):\n"
+        "                    save_state(d, json.loads(swept))\n", "            pass\n"))
+mutant("refusal saves the body's changes", E + "Refused.test_refusal_saves_no_partial_body_change",
+       PY, ("save_state(d, json.loads(swept))", "save_state(d, st)"))
+mutant("no-op refusal rewrites the state", E + "Refused.test_no_op_refusal_writes_nothing", PY,
+       ("if swept != loaded:", "if True:"))
+mutant("failed swept save replaces the refusal",
+       E + "Refused.test_failed_swept_save_keeps_the_refusal", PY,
+       ("                with contextlib.suppress(Fail):\n"
+        "                    save_state(d, json.loads(swept))\n",
+        "                save_state(d, json.loads(swept))\n"))
+mutant("sweep's reclaim not marked freed", E + "Refused.test_refusal_saves_the_sweep", PY,
+       ("        ctx.mark_freed()\n        swept = ", "        swept = "))
 # --- leases, clocks, sweep
 mutant("no grace", E + "Lease.test_stale_lease_reclaimed_after_lease_plus_grace", PY,
        ('+ h["lease_s"] + cfg["grace_s"]:', '+ h["lease_s"]:'))

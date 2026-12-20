@@ -255,6 +255,74 @@ class Lease(Case):
         self.assertFalse(self.holds()["a"]["stale"])
 
 
+class Refused(Case):
+    """A refused command still saves what its own sweep did, and nothing of its body."""
+    config = {"grace_s": 1}
+
+    def stale_a(self):
+        """Hold a, its lease past lease + grace on a quiet card: the next sweep reclaims it."""
+        hid = self.req("a", "shared", 1000, 30, "--lease", 1)[1]["hold"]["id"]
+        self.host.advance(2.5)
+        return hid
+
+    def section(self, body):
+        d = gs.resolve_dir(self.dir)
+        gs.open_dir(d)
+        cfg = gs.load_config(d)[0]
+        return gs.transact(d, cfg, gs.take_reading(cfg), body)
+
+    def test_refusal_saves_the_sweep(self):
+        hid = self.stale_a()
+        code, data = self.j("release", "--id", hid)
+        self.assertEqual(code, 5)
+        self.assertIn(f"no hold {hid}", data["error"])
+        self.assertEqual(self.holds(), {})
+        self.assertIn("freed_bt", self.state())
+
+    def test_refusal_saves_no_partial_body_change(self):
+        self.stale_a()
+
+        def body(ctx):
+            ctx.st["seq"] += 100
+            ctx.st["tickets"].append({"id": "t-partial"})
+            raise gs.Fail(7, "refused after a partial change, injected")
+        seq = self.state()["seq"]
+        with self.assertRaises(gs.Fail) as e:
+            self.section(body)
+        self.assertEqual((e.exception.code, e.exception.msg),
+                         (7, "refused after a partial change, injected"))
+        st = self.state()
+        self.assertEqual((st["holds"], st["tickets"], st["seq"]), ([], [], seq))
+
+    def test_no_op_refusal_writes_nothing(self):
+        self.req("a", "shared")
+        path = Path(self.dir, "state.json")
+        before = (os.stat(path).st_ino, path.read_bytes())
+        self.assertEqual(self.gs("release", "--id", "g-unknown")[0], 5)
+        self.assertEqual((os.stat(path).st_ino, path.read_bytes()), before)
+
+    def test_failed_swept_save_keeps_the_refusal(self):
+        """A full disk while saving the swept state: the refusal still goes out as itself,
+        the old state stands and no temp file is left behind."""
+        hid = self.stale_a()
+        path = Path(self.dir, "state.json")
+        before = path.read_bytes()
+        real = gs.serialize
+
+        def boom(st):
+            raise OSError("disk full, injected")
+        gs.serialize = boom
+        try:
+            code, out, err = self.gs("release", "--id", hid)
+        finally:
+            gs.serialize = real
+        self.assertEqual(code, 5)
+        self.assertIn(f"no hold {hid}: it expired, was reclaimed, released or cancelled", err)
+        self.assertNotIn("could not be written", out + err)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertNotIn(gs.TMP, os.listdir(self.dir))
+
+
 class Timeouts(Case):
     def test_wait_timeout_exits_3_naming_holder(self):
         self.req("a", "exclusive")
