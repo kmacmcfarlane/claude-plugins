@@ -70,13 +70,14 @@ reading (its wait exits 5), so it never holds the queue.
 | `attach --id H \| --holder S --pid P…` | records each PID on your hold (start time, a digest of its command line, its namespaces); a hold with a live PID never expires by lease |
 | `detach --id H \| --holder S --pid P…` | removes those PIDs and renews the lease; `--holder` with no hold exits 0 |
 | `extend --id H \| --holder S --est-min M` | moves your expected end to M minutes from now |
+| `shrink --id H \| --holder S --vram MIB` | lowers your hold's budget (a raise exits 7) and grants what now fits; prints the new budget and what the hold counts |
 | `run <acquire options> [--detach] -- CMD…` | acquires, starts CMD with its output in the state dir's `runs/`, attaches itself and CMD, and releases on any exit (an `EXIT <code>` line ends the log); `--detach` returns once CMD runs and is attached, printing the hold, the wrapper PID and the log |
 | `run --id H [--detach] -- CMD…` | the same under a hold you already have: it detaches its PIDs at the end and never releases H |
 | `run … --tag T -- CMD…` | also makes the state dir's `out/T/` (owner-only) before taking any hold, and gives CMD its path in `GPU_SHARING_OUT`, for the job's outputs |
 | `fetch --tag T [--max-mib N]` | writes `out/T/` to stdout as a tar whose top entry is `T/`: folders and regular files only, at most 10000 entries, 32 deep and `--max-mib` (default 1024, at most 16384), refused whole when larger; no lock |
 | `break --id H \| --holder S --operator-approved --reason R` | drops a hold no sweep can (a stale one); refused while any recorded PID is alive or not provably dead |
 | `kill --id H \| --holder S --pid P --operator-approved [--signal TERM\|KILL] [--wait S]` | signals one recorded PID after checking its start time, command-line digest and PID namespace, through a pidfd; waits up to `--wait` and says `gone` or `STILL RUNNING`; never escalates |
-| `status [--id H]` | the reading, holds (each PID alive, dead or unknown, and a run's log and EXIT line), queue, overtime, and what the next command would reclaim, read-only |
+| `status [--id H]` | the reading, holds (each PID alive, dead or unknown, a run's log and EXIT line, and `counts N MiB` when measured above its budget), queue, overtime, and what the next command would reclaim, read-only |
 | `inspect [--no-probe]` | what is loaded on the card, which hold each app belongs to, the holds and the queue, the host's probes, and a verdict (`idle`, `idle-resident`, `busy` or `unknown`) with its evidence; read-only, takes no lock, runs before `init`, always exits 0 |
 | `config show` | the values in force and their source |
 
@@ -105,7 +106,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" release 
 Attach the job's own long-lived process (`$!` of the backgrounded job, a unit's MainPID),
 never a shell or launcher that exits before the job does: a hold whose PIDs have all exited
 is reclaimed while the job may still run. The job's children and grandchildren are then
-counted against your budget, wherever they sit below it, and the hold lives exactly as long
+counted as your hold's, wherever they sit below it, and the hold lives exactly as long
 as one of its PIDs does; when they have all exited, the next command reclaims it. A hold
 with no PIDs
 lives by its lease: renew within each lease (default 10 min); past its lease plus grace it is
@@ -118,8 +119,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" status
 
 `--holder` is the identity that waits and holds: one entry each. Two jobs that wait
 independently use two names. `--vram` is the job's budget: what it may use at its peak, an
-LLM server's whole reservation included. `--est-min` is shown to the queue as your expected
-end; it is information for others, never permission.
+LLM server's whole reservation included. A hold counts at the larger of its budget and the
+memory its processes are seen using; lower your budget with `shrink` when you know you need
+less. `--est-min` is shown to the queue as your expected end; it is information for others,
+never permission.
 
 ## Exit codes
 
@@ -208,7 +211,7 @@ shared one on a quiet card.
 
 On the host itself (a sighted reading), a shared request beside a loaded holder works when
 that holder attached its job's PID (or used `run`): the job's memory then counts against its
-own budget, not as unattributed. A hold with no PIDs attributes nothing, so its job's memory
+own hold, not as unattributed. A hold with no PIDs attributes nothing, so its job's memory
 counts twice (its budget and the unattributed memory), and a shared request beside it can be
 refused.
 

@@ -121,7 +121,9 @@ timed-out wait) counts the tickets ahead of it with a strictly higher priority.
 - an *exclusive* ticket needs no hold at all, and a *clean* one (`--clean`) also a card that
   passes `inspect`'s idle test (§ Clean slots);
 - a *shared* ticket needs no exclusive hold;
-- both need the accounting: `Σ(holds' vram) + U + vram_T ≤ total − reserve`, and the
+- both need the accounting: `Σ(holds' charges) + U + vram_T ≤ total − reserve`, where a
+  hold's charge is `max(vram, its attributed use)` on a sighted reading and its `vram` on a
+  blind or unmeasured one (blind, `U` already counts every hold's use); and the
   measured guard: `max(0, used − idle_floor) + Σ(this pass's grants) + vram_T ≤ total −
   reserve` (the floor counted once, inside the reserve);
 - a ticket whose holder already holds is skipped and reported, never granted.
@@ -140,6 +142,11 @@ reclaims it on proof or shows it stale.
 A ticket larger than `total − reserve` is refused by `request` when the reading works; one
 filed while the reading failed is dropped by the first grant pass with a working reading
 (event `over-cap`), so it never blocks the queue.
+
+`shrink` lowers a hold's budget to a whole number of MiB, never raises it (exit 7; the same
+value changes nothing), and runs a grant pass in the same locked section, so what now fits
+is granted at once. A hold whose processes are seen using more than its new budget still
+counts at that use.
 
 Each locked section in which a hold ends (a release, a reclaim, a signalled waiter's
 release) records when, as `freed_bt`. A grant pass whose reading was taken before that time
@@ -184,8 +191,10 @@ max(256 MiB, 5 % of total)`.
 **Attribution (sighted).** A listed app belongs to hold H when the app, or an ancestor on its
 parent chain (`PPid:` in `/proc/<pid>/status`, at most 64 steps), is one of H's attached
 PIDs, compared by PID and start time (`stat` field 22). So a job's children and
-grandchildren count against its budget. A process that daemonized away (re-parented to PID
-1) is unattributed: conservative.
+grandchildren count as its hold's. A hold's attributed use is the sum of the listed MiB of
+its apps, and the hold counts at the larger of its budget and that use (§ The grant pass):
+a hold over its budget takes that much room from everyone. A process that daemonized away
+(re-parented to PID 1) is unattributed: conservative.
 
 **U, the memory no hold accounts for:**
 
@@ -328,15 +337,16 @@ in use cannot be assigned to a process or a hold; the output says so and names t
 
 ## Soundness
 
-Assumptions: each hold's processes stay within its declared `vram`; memory belonging to no
-hold grows only outside the protocol; `reserve ≥ idle_floor` (a config breaking this is
-refused).
+Assumptions: a hold's attributed memory above its budget is counted at each sighted reading;
+memory a hold adds above its budget after the reading is covered only by the next reading;
+memory belonging to no hold grows only outside the protocol; `reserve ≥ idle_floor` (a
+config breaking this is refused).
 
 - **Lock:** every read-modify-write of the state runs under one flock on a file never
   replaced, with signals masked and no fork inside, and writes by temp-and-rename, so every
   decision sees one consistent state.
-- **Sighted grants:** attributed memory is some hold's and within its budget, and `U` counts
-  all other memory above the floor (listed or not), so `Σ budgets + U + vram_T ≤ total −
+- **Sighted grants:** attributed memory is some hold's and within its charge, and `U` counts
+  all other memory above the floor (listed or not), so `Σ charges + U + vram_T ≤ total −
   reserve` bounds the card's use after the grant by its total, the floor covered by the
   reserve.
 - **Blind grants:** `U = used − floor` is at least all memory above the floor that belongs to
@@ -349,7 +359,8 @@ refused).
   card's use after the grant by `total − reserve + idle_floor ≤ total`; the floor is counted
   once, in the reserve, and a request of exactly `total − reserve` fits an idle card.
 - **Reading age:** memory that appears between the reading and the lock is a live
-  holder's (inside its budget) or outside the protocol; memory a holder loaded after the
+  holder's (inside its budget, or above it and counted from the next reading, as the first
+  assumption says) or outside the protocol; memory a holder loaded after the
   reading and left behind when its hold ended is in neither the reading nor any budget, so
   a grant pass whose reading is older than the last hold's end grants nothing. With that,
   the up-to-10 s age loses no bound.

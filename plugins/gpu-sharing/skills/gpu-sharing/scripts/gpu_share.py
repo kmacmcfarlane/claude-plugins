@@ -1165,6 +1165,25 @@ def memory_view(reading, holds, cfg):
     return sum(m for _, m in un) + unlisted, un, unlisted
 
 
+def hold_use(reading, holds, cfg):
+    """{hold id: MiB its processes are seen using}: on a sighted reading, the listed apps
+    attributed to each hold by ancestry, summed; {} otherwise (blind, unmeasured, failed)."""
+    if not (reading["measured"] and reading["ok"] and reading["sighted"]):
+        return {}
+    keys, use = attribution_keys(holds, Procs()), {}
+    for pid, mib in reading["apps"]:
+        hid = attributed(pid, keys)
+        if hid is not None:
+            use[hid] = use.get(hid, 0) + mib
+    return use
+
+
+def charge(h, use, sighted):
+    """The MiB a hold counts for: the larger of its budget and its attributed use on a
+    sighted reading; its budget alone on a blind one, whose U already counts its use."""
+    return max(h["vram_mib"], use.get(h["id"], 0)) if sighted else h["vram_mib"]  # check: charge-max
+
+
 def cap_of(reading, cfg):
     return reading["total"] - cfg["reserve_mib"]
 
@@ -1292,8 +1311,9 @@ def ended_why(st, tid):
     return None
 
 
-def why_not(t, holds, U, passed, reading, cfg):
-    """Why ticket t cannot be granted now; None when it can."""
+def why_not(t, holds, U, passed, reading, cfg, use):
+    """Why ticket t cannot be granted now; None when it can. use is hold_use's map for
+    this reading: each hold counts at its charge."""
     if reading["measured"] and not reading["ok"]:
         return reading["error"]
     if t["mode"] == "exclusive":
@@ -1306,8 +1326,9 @@ def why_not(t, holds, U, passed, reading, cfg):
     elif any(h["mode"] == "exclusive" for h in holds):
         return "an exclusive hold is in place"
     cap = cap_of(reading, cfg)
-    if sum(h["vram_mib"] for h in holds) + U + t["vram_mib"] > cap:
-        return (f"does not fit: holds {sum(h['vram_mib'] for h in holds)} + unaccounted {U} "
+    held = sum(charge(h, use, reading["sighted"]) for h in holds)
+    if held + U + t["vram_mib"] > cap:
+        return (f"does not fit: holds {held} + unaccounted {U} "
                 f"+ {t['vram_mib']} MiB > {cap} MiB")
     above = max(0, reading["used"] - cfg["idle_floor_mib"]) if reading["measured"] else 0
     if reading["measured"] and above + passed + t["vram_mib"] > cap:
@@ -1326,6 +1347,7 @@ def grant_pass(st, reading, cfg, now):
     if reading["measured"] and reading["bt"] < st.get("freed_bt", float("-inf")):
         return ev  # a hold ended after this reading: grant on the next, fresher one
     U = memory_view(reading, st["holds"], cfg)[0]
+    use = hold_use(reading, st["holds"], cfg)  # once per pass, from this pass's reading
     passed = 0
     for t in queue_order(st["tickets"]):
         if t["vram_mib"] > cap_of(reading, cfg):
@@ -1340,7 +1362,7 @@ def grant_pass(st, reading, cfg, now):
             end_ticket(st, t, NOT_IDLE, now)  # it must not hold the head for its max-wait
             ev.append(("dropped", t["id"], t["holder"], "not-idle: " + NOT_IDLE))
             continue
-        if why_not(t, st["holds"], U, passed, reading, cfg) is not None:
+        if why_not(t, st["holds"], U, passed, reading, cfg, use) is not None:
             break  # strict head-of-line: nothing passes the head
         st["tickets"].remove(t)
         h = dict(t)
@@ -1470,13 +1492,15 @@ def overtime_text(h, now):
             f"operator after {round(threshold / 60)} min over")
 
 
-def hold_line(h, now):
+def hold_line(h, now, charge_mib=None):
     s = (f"hold {h['id']} {h['holder']} {h['mode']}{' clean' if h.get('clean') else ''} "
          f"{h['vram_mib']} MiB "
          f"purpose \"{h['purpose']}\", expected end "
          f"{host_time(now, h['granted_bt'] + h['est_min'] * 60)}")
     if h["pids"]:
         s += f", {len(h['pids'])} PID{'s' if len(h['pids']) > 1 else ''} attached"
+    if charge_mib is not None and charge_mib > h["vram_mib"]:
+        s += f"; counts {charge_mib} MiB, measured above its {h['vram_mib']} MiB budget"
     ot = overtime_text(h, now)
     if ot:
         s += "; " + ot
@@ -1507,12 +1531,13 @@ def reading_line(reading, U):
             f"unaccounted {U} MiB")
 
 
-def queue_lines(st, now, mine=None, under=None, behind=None):
+def queue_lines(st, now, mine=None, under=None, behind=None, charges=None):
     """Each hold (with the lines under(h) gives, indented), then the queue in order; with
-    behind (the whole queue's tickets), each ticket's "behind N" line under it."""
+    behind (the whole queue's tickets), each ticket's "behind N" line under it; with
+    charges ({hold id: MiB}), each hold's charge when it is above its budget."""
     lines = []
     for h in st["holds"]:
-        lines.append(hold_line(h, now))
+        lines.append(hold_line(h, now, (charges or {}).get(h["id"])))
         lines += ["  " + ln for ln in (under(h) if under else [])]
     lines = lines or ["no holds"]
     for pos, t in enumerate(queue_order(st["tickets"]), 1):
@@ -1585,7 +1610,8 @@ def do_request(d, cfg, args, reading):
                     f"{round(est / 60)} min); for a long gap use a --max-wait above that "
                     "plus your margin (SKILL.md, Waiting long)")
         U = memory_view(reading, st["holds"], cfg)[0] if reading["ok"] else 0
-        why = why_not(queue_order(st["tickets"])[0], st["holds"], U, 0, reading, cfg)
+        why = why_not(queue_order(st["tickets"])[0], st["holds"], U, 0, reading, cfg,
+                      hold_use(reading, st["holds"], cfg))
         return 3, t, {"warning": warn, "why": why, "lines": queue_lines(st, now, t["id"]),
                       "head": head_lines(d, st)}
     return transact(d, cfg, reading, body)[0]
@@ -1661,7 +1687,8 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
             extra = {"head": head_lines(d, st), "lines": queue_lines(st, now, tid),
                      "why": why_not(queue_order(st["tickets"])[0], st["holds"],
                                     memory_view(reading, st["holds"], cfg)[0]
-                                    if reading["ok"] else 0, 0, reading, cfg),
+                                    if reading["ok"] else 0, 0, reading, cfg,
+                                    hold_use(reading, st["holds"], cfg)),
                      "behind": behind_line(st["tickets"], t),
                      "behind_n": behind_count(st["tickets"], t)}
             if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:
@@ -1989,6 +2016,8 @@ def cmd_status(d, cfg, args):
     probe = copy.deepcopy(st)
     ev = sweep(probe, reading, cfg, now, boot_id())
     U = memory_view(reading, probe["holds"], cfg)[0] if reading["ok"] else 0
+    use = hold_use(reading, probe["holds"], cfg)
+    charges = {h["id"]: charge(h, use, reading["sighted"]) for h in st["holds"]}
     holds, tickets = st["holds"], st["tickets"]
     if args.id:
         holds = [h for h in holds if h["id"] == args.id]
@@ -2002,7 +2031,7 @@ def cmd_status(d, cfg, args):
         pid_view[h["id"]] = views = pid_views(d, h, procs)
         return [v["line"] for v in views]
     lines = head_lines(d, st) + [reading_line(reading, U)] + queue_lines(
-        shown, now, under=under, behind=st["tickets"])
+        shown, now, under=under, behind=st["tickets"], charges=charges)
     for kind, i, holder, why in ev:
         if kind != "granted":
             lines.append(f"next command would mark {i} ({holder}) {kind}: {why}")
@@ -2010,7 +2039,8 @@ def cmd_status(d, cfg, args):
         lines.append("note: a blind reading counts loaded holds' memory as unaccounted, so "
                      "nothing shared is granted beside a loaded holder")
     data = {"dir": d, "instance": st.get("instance"), "reading": reading, "unaccounted_mib": U,
-            "holds": holds, "queue": queue_order(tickets), "pids": pid_view,
+            "holds": [dict(h, charge_mib=charges[h["id"]]) for h in holds],
+            "queue": queue_order(tickets), "pids": pid_view,
             "behind": {t["id"]: behind_count(st["tickets"], t) for t in tickets},
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
     return 0, lines, data
@@ -3024,6 +3054,30 @@ def cmd_fetch(d, cfg, args):
 
 # ---------------------------------------------------------------- the command line
 
+def cmd_shrink(d, cfg, args):
+    bounded("--vram", args.vram, 0, MAX_MIB)
+    reading = take_reading(cfg)
+
+    def body(ctx):
+        h, now = hold_for(ctx.st, args), ctx.now
+        if args.vram > h["vram_mib"]:  # check: shrink-only
+            raise Fail(7, f"shrink only lowers a budget: {h['id']} has {h['vram_mib']} MiB; "
+                          "for more, release and request again")
+        same = args.vram == h["vram_mib"]
+        if not same:
+            h["vram_mib"] = args.vram
+            touch(h, now)
+            ctx.grant()  # check: shrink-grant
+        c = charge(h, hold_use(ctx.reading, ctx.st["holds"], ctx.cfg), ctx.reading["sighted"])
+        line = (f"budget of {h['id']} ({h['holder']}) unchanged at {h['vram_mib']} MiB" if same
+                else f"shrunk {h['id']} ({h['holder']}) to a budget of {h['vram_mib']} MiB")
+        line += f"; counts {c} MiB"
+        if c > h["vram_mib"]:
+            line += ", measured above its budget"
+        return 0, [line], {"hold": h, "charge_mib": c, "unchanged": same}
+    return transact(d, cfg, reading, body)[0]
+
+
 def parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--dir", help="state dir (default: $GPU_SHARING_DIR, else "
@@ -3078,6 +3132,10 @@ def parser():
     sp = sub.add_parser("extend", parents=[common])
     target(sp)
     sp.add_argument("--est-min", required=True, type=float, help="minutes from now")
+    sp = sub.add_parser("shrink", parents=[common], help="lower your hold's budget")
+    target(sp)
+    sp.add_argument("--vram", required=True, type=int,
+                    help="the new budget in MiB, at most the current one")
     sp = sub.add_parser("break", parents=[common])
     target(sp)
     sp.add_argument("--operator-approved", action="store_true")
@@ -3130,6 +3188,7 @@ def run(argv):
         fn = {"request": cmd_request, "acquire": cmd_acquire, "wait": cmd_wait,
               "release": cmd_release, "renew": cmd_renew, "status": cmd_status,
               "attach": cmd_attach, "detach": cmd_detach, "extend": cmd_extend,
+              "shrink": cmd_shrink,
               "break": cmd_break, "kill": cmd_kill, "run": cmd_run,
               "fetch": cmd_fetch}[args.cmd]
         return (*fn(d, cfg, args), js)

@@ -116,6 +116,20 @@ mutant("behind counts equal priorities", PR + "Status.test_behind_count_counts_o
 mutant("strict priority sentence cut", T + "Rules.test_strict_priority_stated", MD,
        ("Priority is strict: a lower-priority ticket never runs while a higher-priority one waits,\n"
         "even when it would fit. ", ""))
+AC = "test_accounting."
+mutant("a hold counts at its budget only", AC + "Charge.test_overrun_counted_against_everyone", PY,
+       ('return max(h["vram_mib"], use.get(h["id"], 0)) if sighted else h["vram_mib"]  # check: charge-max',
+        'return h["vram_mib"]  # check: charge-max'))
+mutant("a hold counts at its measured use only", AC + "Charge.test_under_budget_keeps_room", PY,
+       ('return max(h["vram_mib"], use.get(h["id"], 0)) if sighted else h["vram_mib"]  # check: charge-max',
+        'return use.get(h["id"], 0) if sighted else h["vram_mib"]  # check: charge-max'))
+mutant("shrink raises a budget", AC + "Shrink.test_raise_refused_7", PY,
+       ('if args.vram > h["vram_mib"]:  # check: shrink-only', 'if False:  # check: shrink-only'))
+mutant("shrink grants nothing", AC + "Shrink.test_shrink_lowers_and_grants", PY,
+       ("ctx.grant()  # check: shrink-grant", "pass  # check: shrink-grant"))
+mutant("charge sentence cut", T + "Rules.test_charge_stated", MD,
+       ("A hold counts at the larger of its budget and the\nmemory its processes are seen using; "
+        "lower your budget with `shrink` when you know you need\nless. ", ""))
 mutant("no reserve", E + "FitsBeside.test_fits_beside", PY,
        ('return reading["total"] - cfg["reserve_mib"]', 'return reading["total"]'))
 mutant("vram above the cap queued", E + "FitsBeside.test_vram_above_cap_refused", PY,
@@ -152,7 +166,8 @@ mutant("empty list sighted", E + "Accounting.test_empty_readable_list_is_blind",
        ('\n                    and listed >= used - floor - slack_card(r["total"]))', ")"))
 mutant("sighted in any namespace", E + "Accounting.test_sighted_needs_initial_namespace", PY,
        ("own_pidns() == INIT_PIDNS and apps", "apps"))
-mutant("no measured guard", E + "Accounting.test_measured_guard", PY,
+# charges at max(budget, use) cover what the guard measures; its test hides the use (D11)
+mutant("no measured guard", "test_accounting.Charge.test_measured_guard_still_guards", PY,
        ('if reading["measured"] and above + passed + t["vram_mib"] > cap:',
         "if False:"))
 mutant("failed reading grants", E + "Readings.test_failed_reading_grants_nothing", PY,
