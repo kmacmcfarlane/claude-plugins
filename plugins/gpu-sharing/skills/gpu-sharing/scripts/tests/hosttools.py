@@ -163,7 +163,10 @@ class HostCase(unittest.TestCase):
     def entry(self, holder):
         return holder in self.holds() or holder in self.tickets()
 
-    def until(self, cond, within=10.0, what="the condition"):
+    def until(self, cond, within=60.0, what="the condition"):
+        """Poll cond until it holds. The bound is generous, since it is spent only on a
+        failure: a loaded host (suites run in parallel) can take many seconds to start a
+        bash recipe and the Python processes under it."""
         end = time.monotonic() + within
         while time.monotonic() < end:
             got = cond()
