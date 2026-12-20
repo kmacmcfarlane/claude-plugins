@@ -246,21 +246,15 @@ and run on it reads it. There is one file and the last writer wins.
   `reserves.seven_day` is the untapered `R`. The taper needs nothing from the idle turn
   or a scheduler: it is recomputed from the reading on every call, and `next_check`
   (at most an hour out) already re-reads it through the last 48 h.
-- **Spend inputs** (`spend_inputs`, printed on every call, with or without a signal). Each
-  spend kind's `p75` (its typical phase spend) and `ceiling` (its sanity ceiling), in
-  list-price dollars per phase, from `SPEND_KINDS`: `plan.spike` (the plan of a `spike`),
-  `plan.other`, `build.chore`, `build.bug` and `build.other`. Beside them:
-  `usd_per_point` (`USD_PER_POINT`, list dollars per weekly percentage point),
-  `fable_factor` (`FABLE_FACTOR`, the scale a `model: fable` pin puts on ceiling and
-  `p75`), `burst_per_sqrt_day` (`BURST_PER_SQRT_DAY`, b), `alpha` (`ASK_ALPHA`),
-  `go_on_points` (`GO_ON_POINTS`, the weekly points one go-on covers), `phase_hours`
-  (`PHASE_HOURS`) and `share_floor` (`SHARE_FLOOR`). The values are the constants at the
-  top of the script, never restated here. `source` names where they came from:
-  `"constants"` today. `spend_inputs()` is the one seam: a reader of agent-analytics'
-  reports plugs in there, and nothing that reads the result changes when it does. The
-  p75s, the dollars per point and b are measured defaults, to retune; the ceilings,
-  `alpha`, `go_on_points`, `phase_hours`, `share_floor` and `fable_factor` are the ask
-  rule's design values.
+- **Spend inputs** (`spend_inputs`, printed on every call, with or without a signal):
+  `burst_per_sqrt_day` (`BURST_PER_SQRT_DAY`, b, the weekly points a big day can take)
+  and `go_on_points` (`GO_ON_POINTS`, the weekly points one go-on covers). They serve the
+  idle turn's concurrency (item c79e), which reads the burst room and the free headroom,
+  and the go-on store. The values are the constants at the top of the script, never
+  restated here. `source` names where they came from: `"constants"` today.
+  `spend_inputs()` is the one seam: a reader of agent-analytics' reports plugs in there,
+  and nothing that reads the result changes when it does. b is a measured default, to
+  retune; `go_on_points` is a design value.
 - **Quota pressure** (`quota_pressure`; `null` with no signal). It reads the weekly window
   only (`windows.seven_day`); the five-hour window never enters it. With `d` the days to
   the weekly reset (`hours_to_reset ÷ 24`), the reserve the tapered weekly reserve, and
@@ -268,17 +262,8 @@ and run on it reads it. There is one file and the last writer wins.
 
   - `burst` (burst room) `= burst_per_sqrt_day × √d`: what a big day may still take. It
     shrinks toward the reset, where unused quota is lost.
-  - `free` (the free headroom after burst room) `= 100 − used − reserve − burst`.
-  - `before_reset_share = max(share_floor, min(1, hours to the reset ÷ phase_hours))`: the
-    share of a phase's spend expected to land before the reset.
-  - `ask_all` is `free ≤ 0`.
-  - `ask_above_points` is 0 when `ask_all`, else `alpha × free ÷ before_reset_share`;
-    `ask_above_usd = ask_above_points × usd_per_point`. Comparing an expected spend with
-    it is the same as asking whether the share of it before the reset exceeds `alpha ×
-    free`.
-  - `room_usd` (the room above the reserve, in dollars) `= max(0, headroom) ×
-    usd_per_point ÷ before_reset_share`. It ignores burst room.
-
+  - `free` (the free headroom after burst room) `= 100 − used − reserve − burst`. It is
+    ≤ 0 when burst room takes all the headroom above the reserve.
   - `answer`: the stored go-on as it applies now (§ The store, `quota-answer.json`), or
     `null` when there is none, or it is unreadable, of another `v` or `kind`, or from
     another weekly window (its `resets_at` more than 60 s from the current one). Its keys:
@@ -292,8 +277,8 @@ and run on it reads it. There is one file and the last writer wins.
     (`""` when none, or not a string).
 
   It also echoes `days_to_reset`, `used`, `reserve` and `headroom`. Points are rounded to
-  3 places, dollars to 2. The script decides no ask, and no skill reads this block yet: its
-  intended reader is the idle turn's concurrency sum (item c79e).
+  3 places. The script decides nothing, and no skill reads this block yet: its intended
+  reader is the idle turn's concurrency sum (item c79e).
 - **No signal.** The result is `signal: "none"` with a `reason` when there is no session
   id or sensor record, the record's `v` is not 1, it has no rate limits (an API-key
   session, or no render yet), it lacks either window, it is older than `--stale-after`, it
@@ -360,19 +345,10 @@ runs. An unreadable `at` is never fresh. The count reads `claims/*.json` only, n
                            "velocity_points": 9, "velocity_span_s": 7210.0, "allowed": 51.5},
              "seven_day": {"...": "the same keys"}},
  "binding": "seven_day", "allowed": 0.44,
- "spend_inputs": {"source": "constants",
-                  "kinds": {"plan": {"spike": {"p75": "<$>", "ceiling": "<$>"},
-                                     "other": {"...": "the same keys"}},
-                            "build": {"chore": {"...": "the same keys"},
-                                      "bug": {"...": "the same keys"},
-                                      "other": {"...": "the same keys"}}},
-                  "usd_per_point": "<$>", "fable_factor": "<x>",
-                  "burst_per_sqrt_day": "<pts>", "alpha": "<share>",
-                  "go_on_points": "<pts>", "phase_hours": "<h>", "share_floor": "<share>"},
+ "spend_inputs": {"source": "constants", "burst_per_sqrt_day": "<pts>",
+                  "go_on_points": "<pts>"},
  "quota_pressure": {"days_to_reset": 4.1667, "used": 41.0, "reserve": 15.0,
                     "headroom": 44.0, "burst": "<pts>", "free": "<pts>",
-                    "before_reset_share": 1.0, "ask_all": false,
-                    "ask_above_points": "<pts>", "ask_above_usd": "<$>", "room_usd": "<$>",
                     "answer": {"until_used": "<pts>", "resets_at": 1790120000.0,
                                "authority": "answer 12", "covers": true,
                                "answered_at": "2026-10-14T09:12Z", "reply": "<text>"}},

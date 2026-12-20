@@ -398,27 +398,15 @@ class TestWeeklyTaper(Base):
 
 
 class TestSpendInputs(Base):
-    """28e1 F1: the spend inputs are printed on every call, from the constants."""
-
-    KINDS = {("plan", "spike"), ("plan", "other"), ("build", "chore"), ("build", "bug"),
-             ("build", "other")}
+    """28e1 F1, trimmed by 3afc F3: the spend inputs are printed on every call,
+    from the constants: the burst size and the points one go-on covers."""
 
     def check(self, r):
         si = r["spend_inputs"]
         self.assertEqual(si, qb.spend_inputs())
-        self.assertEqual(si["source"], "constants")
-        got = {(ph, k) for ph, ks in si["kinds"].items() for k in ks}
-        self.assertEqual(got, self.KINDS)
-        for (ph, k), (p75, ceiling) in qb.SPEND_KINDS.items():
-            self.assertEqual(si["kinds"][ph][k], {"p75": p75, "ceiling": ceiling})
-            self.assertLess(p75, ceiling, (ph, k))
-        self.assertEqual(si["usd_per_point"], qb.USD_PER_POINT)
-        self.assertEqual(si["fable_factor"], qb.FABLE_FACTOR)
-        self.assertEqual(si["burst_per_sqrt_day"], qb.BURST_PER_SQRT_DAY)
-        self.assertEqual(si["alpha"], qb.ASK_ALPHA)
-        self.assertEqual(si["go_on_points"], qb.GO_ON_POINTS)
-        self.assertEqual(si["phase_hours"], qb.PHASE_HOURS)
-        self.assertEqual(si["share_floor"], qb.SHARE_FLOOR)
+        self.assertEqual(si, {"source": "constants",
+                              "burst_per_sqrt_day": qb.BURST_PER_SQRT_DAY,
+                              "go_on_points": qb.GO_ON_POINTS})
 
     def test_with_a_signal(self):
         self.sensor(at=NOW)
@@ -434,13 +422,14 @@ class TestSpendInputs(Base):
     def test_the_seam_feeds_quota_pressure(self):
         # A later source plugs in at spend_inputs(); quota_pressure reads it, not
         # the module constants.
-        inputs = dict(qb.spend_inputs(), source="test", usd_per_point=50.0)
-        self.sensor(week=(30.0, NOW + 100 * H), at=NOW)
+        inputs = dict(qb.spend_inputs(), source="test", burst_per_sqrt_day=5.0)
+        self.sensor(week=(30.0, NOW + 96 * H), at=NOW)
         with mock.patch.object(qb, "spend_inputs", return_value=inputs):
             _, r, _ = self.run_qb("--read-only")
         self.assertEqual(r["spend_inputs"]["source"], "test")
         qp = r["quota_pressure"]
-        self.assertAlmostEqual(qp["ask_above_usd"], qp["ask_above_points"] * 50.0, places=1)
+        self.assertAlmostEqual(qp["burst"], 5.0 * 4 ** 0.5, places=3)  # 96 h = 4 days
+        self.assertAlmostEqual(qp["free"], qp["headroom"] - 10.0, places=2)
 
     def test_absent_from_the_internal_error_object(self):
         with mock.patch.object(qb, "compute", side_effect=ValueError("boom")):
@@ -450,9 +439,65 @@ class TestSpendInputs(Base):
         self.assertNotIn("quota_pressure", r)
 
 
+# The keys only the dropped dollar budget and 28e1's spend ask read (3afc F3).
+DROPPED_KEYS = ("kinds", "usd_per_point", "fable_factor", "alpha", "phase_hours",
+                "share_floor", "before_reset_share", "ask_all", "ask_above_points",
+                "ask_above_usd", "room_usd")
+
+
+class TestDroppedKeys(Base):
+    """3afc F3: neither the result nor quota_pressure carries a dropped key."""
+
+    def assert_none_dropped(self, r):
+        for block in (r, r["spend_inputs"], r["quota_pressure"] or {}):
+            for key in DROPPED_KEYS:
+                self.assertNotIn(key, block)
+        if r["quota_pressure"] is not None:
+            self.assertEqual(set(r["quota_pressure"]) - {"answer"},
+                             {"days_to_reset", "used", "reserve", "headroom", "burst",
+                              "free"})
+
+    def reading(self):
+        self.sensor(week=(30.0, NOW + 100 * H), at=NOW)
+        _, r, _ = self.run_qb("--read-only")
+        self.assertEqual(r["signal"], "ok")
+        return r
+
+    def test_no_dropped_key_with_a_signal(self):
+        r = self.reading()
+        self.assertIn("answer", r["quota_pressure"])
+        self.assert_none_dropped(r)
+
+    def test_no_dropped_key_with_no_signal(self):
+        _, r, _ = self.run_qb("--read-only")
+        self.assertIsNone(r["quota_pressure"])
+        self.assert_none_dropped(r)
+
+    def test_no_dropped_key_from_quota_pressure_itself(self):
+        qp = qb.quota_pressure({"used": 30.0, "hours_to_reset": 100.0, "reserve": 15.0,
+                                "headroom": 55.0}, qb.spend_inputs())
+        self.assertEqual(set(qp), {"days_to_reset", "used", "reserve", "headroom",
+                                   "burst", "free"})
+        for name in ("SPEND_KINDS", "FABLE_FACTOR", "USD_PER_POINT", "ASK_ALPHA",
+                     "PHASE_HOURS", "SHARE_FLOOR", "before_reset_share"):
+            self.assertFalse(hasattr(qb, name), name)
+
+    def test_mutant_room_usd_readded_fails(self):
+        # The mutant: quota_pressure's dict with room_usd added back.
+        real = qb.quota_pressure
+
+        def mutant(week, inputs):
+            return dict(real(week, inputs), room_usd=0.0)
+
+        with mock.patch.object(qb, "quota_pressure", mutant):
+            r = self.reading()
+        with self.assertRaises(AssertionError):
+            self.assert_none_dropped(r)
+
+
 class TestQuotaPressure(Base):
-    """28e1 F1: burst room, the free headroom after burst room, and the ask
-    threshold; the weekly window only."""
+    """28e1 F1: burst room and the free headroom after burst room; the weekly
+    window only."""
 
     def run_at(self, hours, used=30.0, mode=None, five=(40.0, NOW + 3 * H)):
         if mode:
@@ -493,64 +538,21 @@ class TestQuotaPressure(Base):
         _, b = self.run_at(100, used=20.0, five=(99.0, NOW + 1 * H))
         self.assertEqual(a, b)
 
-    def test_ask_all_when_free_is_spent(self):
+    def test_free_spent(self):
         _, qp = self.run_at(96, used=60.0)  # 100 - 60 - 15 - 40 < 0
         self.assertLessEqual(qp["free"], 0)
-        self.assertTrue(qp["ask_all"])
-        self.assertEqual((qp["ask_above_points"], qp["ask_above_usd"]), (0.0, 0.0))
 
-    def test_threshold_when_free_is_left(self):
-        _, qp = self.run_at(100, used=10.0)
-        self.assertGreater(qp["free"], 0)
-        self.assertFalse(qp["ask_all"])
-        self.assertEqual(qp["before_reset_share"], 1.0)
-        self.assertAlmostEqual(qp["ask_above_points"], qb.ASK_ALPHA * qp["free"], places=2)
-        self.assertAlmostEqual(qp["ask_above_usd"],
-                               qp["ask_above_points"] * qb.USD_PER_POINT, places=1)
-
-    def test_before_reset_share(self):
-        inputs = qb.spend_inputs()
-        ph = qb.PHASE_HOURS
-        self.assertEqual(qb.before_reset_share(ph, inputs), 1.0)
-        self.assertEqual(qb.before_reset_share(ph * 5, inputs), 1.0)
-        self.assertAlmostEqual(qb.before_reset_share(ph / 2, inputs), 0.5)
-        self.assertAlmostEqual(qb.before_reset_share(ph / 4, inputs), 0.25)
-        self.assertEqual(qb.before_reset_share(0.0, inputs), qb.SHARE_FLOOR)
-        self.assertEqual(qb.before_reset_share(-1.0, inputs), qb.SHARE_FLOOR)
-        self.assertEqual(qb.before_reset_share(ph * qb.SHARE_FLOOR / 10, inputs), qb.SHARE_FLOOR)
-
-    def test_share_scales_the_threshold_near_the_reset(self):
-        _, qp = self.run_at(1, used=50.0)  # free > 0 even an hour out
-        self.assertFalse(qp["ask_all"])
-        self.assertAlmostEqual(qp["before_reset_share"], 1 / qb.PHASE_HOURS, places=4)
-        self.assertAlmostEqual(qp["ask_above_points"],
-                               qb.ASK_ALPHA * qp["free"] * qb.PHASE_HOURS, places=2)
-        self.assertAlmostEqual(qp["room_usd"],
-                               qp["headroom"] * qb.USD_PER_POINT * qb.PHASE_HOURS, places=1)
-
-    def test_room_usd(self):
-        _, qp = self.run_at(100, used=30.0)
-        self.assertAlmostEqual(qp["room_usd"], qp["headroom"] * qb.USD_PER_POINT, places=2)
-
-    def test_room_usd_zero_below_the_reserve(self):
-        _, qp = self.run_at(100, used=90.0)
-        self.assertLessEqual(qp["headroom"], 0)
-        self.assertEqual(qp["room_usd"], 0.0)
-        self.assertTrue(qp["ask_all"])
-
-    def test_room_usd_ignores_burst(self):
-        # free <= 0 while the room above the reserve is left: every item asks,
-        # and go-on is still the recommendation the room supports.
+    def test_headroom_left_while_free_is_spent(self):
+        # Burst room can take all the headroom above the reserve.
         _, qp = self.run_at(168, used=40.0)  # 100 - 40 - 15 = 45 headroom, burst ~52.9
-        self.assertGreater(qp["headroom"], 0)
+        self.assertAlmostEqual(qp["headroom"], 45.0, places=3)
         self.assertLessEqual(qp["free"], 0)
-        self.assertTrue(qp["ask_all"])
-        self.assertAlmostEqual(qp["room_usd"], 45.0 * qb.USD_PER_POINT, places=2)
         with mock.patch.object(qb, "BURST_PER_SQRT_DAY", 0.0):
             _, qp0 = self.run_at(168, used=40.0)
-        self.assertEqual(qp0["room_usd"], qp["room_usd"])
+        self.assertEqual(qp0["headroom"], qp["headroom"])
+        self.assertAlmostEqual(qp0["free"], qp0["headroom"], places=3)
 
-    def test_golden_asks_start(self):
+    def test_golden_free_reaches_zero(self):
         # Where free reaches 0 under `present` intent, b = 20 (patched so a
         # retune does not break it): 168/96/48/24/12/2 h before the reset.
         golden = ((168, 32.1), (96, 45.0), (48, 56.7), (24, 72.5), (12, 82.1), (2, 91.2))
@@ -559,9 +561,9 @@ class TestQuotaPressure(Base):
                 _, qp = self.run_at(hours, used=used)
                 self.assertAlmostEqual(qp["free"], 0.0, delta=0.1, msg=hours)
                 _, below = self.run_at(hours, used=used - 1)
-                self.assertFalse(below["ask_all"], hours)
+                self.assertGreater(below["free"], 0, hours)
                 _, above = self.run_at(hours, used=used + 1)
-                self.assertTrue(above["ask_all"], hours)
+                self.assertLessEqual(above["free"], 0, hours)
 
     def test_free_never_falls_as_the_reset_nears(self):
         for used in (20.0, 50.0, 80.0):

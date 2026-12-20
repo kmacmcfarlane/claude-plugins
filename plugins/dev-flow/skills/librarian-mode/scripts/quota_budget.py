@@ -15,9 +15,9 @@ sandboxes share), `CFG` = ${CLAUDE_CONFIG_DIR:-~/.claude}:
     CFG/claude-kit/librarian/claims/<repo>.json  one claim per repo (this repo's written)
     CFG/claude-kit/librarian/quota-answer.json   the stored go-on (written by --quota-answer)
 
-It also prints the spend inputs (each spend kind's sanity ceiling and p75, the
-dollars per weekly point, the burst size, the ask share) and, with a reading,
-the weekly quota pressure that dev-cycle's spend asks read; it decides no ask.
+It also prints the spend inputs (the burst size and the points one go-on covers)
+and, with a reading, the weekly quota pressure (headroom, burst room, free
+headroom) that the idle turn's concurrency reads; it decides nothing.
 With --quota-answer go-on it stores the operator's go-on for the subscription
 (and writes nothing else); every reading prints it as quota_pressure.answer.
 
@@ -80,34 +80,17 @@ DEFAULT_INTENT = "present"
 # The five-hour reserve does not taper.
 WEEKLY_TAPER_H = 48.0
 WEEKLY_TAPER_FLOOR = 3.0
-# Spend inputs: what dev-cycle's spend asks read (references/budget.md § Spend
-# inputs, § Quota pressure). claude-plugins owns these values, as it does the
-# reserves; a change is a claude-plugins decision, made here, the one copy.
-# Measured inputs - SPEND_KINDS' p75s, USD_PER_POINT, BURST_PER_SQRT_DAY - are
-# defaults from one maintainer's usage, autumn 2026; retune. agent-analytics
-# supplies these through spend_inputs() once its reports exist.
-# Design values - the sanity ceilings, ASK_ALPHA, GO_ON_POINTS, PHASE_HOURS,
-# SHARE_FLOOR, FABLE_FACTOR - are the ask rule's own (operator-approved design,
-# 2026-10-13).
-SPEND_KINDS = {            # list-price dollars per phase: (p75, sanity ceiling)
-    ("plan", "spike"): (26.0, 60.0),
-    ("plan", "other"): (17.0, 45.0),
-    ("build", "chore"): (3.0, 30.0),
-    ("build", "bug"): (6.0, 35.0),
-    ("build", "other"): (12.0, 65.0),
-}
-# A model: fable pin scales ceiling and p75 by this (dev-cycle's fable doubling).
-FABLE_FACTOR = 2.0
-USD_PER_POINT = 25.0       # list dollars per weekly percentage point
+# Spend inputs (references/budget.md § Spend inputs, § Quota pressure): these
+# are claude-plugins' values for the idle turn's concurrency (c79e), which reads
+# the burst room and the free headroom, and for the go-on store. claude-plugins
+# owns them, as it does the reserves; a change is a claude-plugins decision,
+# made here, the one copy. BURST_PER_SQRT_DAY is a default from one
+# maintainer's usage, autumn 2026; retune. agent-analytics supplies it through
+# spend_inputs() once its reports exist. GO_ON_POINTS is a design value
+# (operator-approved, 2026-10-13).
 BURST_PER_SQRT_DAY = 20.0  # b: weekly points a big day can take; burst(d) = b * sqrt(d)
-# An item may take this share of the free headroom after burst room unasked.
-ASK_ALPHA = 0.25
 # Weekly points one stored go-on covers (operator answer (c), 2026-10-13).
 GO_ON_POINTS = 10.0
-# Time decay: the share before the reset = min(1, hours to reset / PHASE_HOURS),
-# never below SHARE_FLOOR.
-PHASE_HOURS = 2.0
-SHARE_FLOOR = 0.05
 IDLE_TTL_S = 2 * 3600          # a claim with nothing in flight is fresh this long
 IN_FLIGHT_TTL_S = 4 * 3600     # a claim with items in flight is fresh this long
 STALE_AFTER_S = 30 * 60        # a reading older than this is no signal
@@ -547,45 +530,26 @@ def windows_result(current, history, reserves, now):
 # ---------------------------------------------------------------- spend inputs
 
 def spend_inputs():
-    """The inputs dev-cycle's spend asks read: each spend kind's p75 and sanity
-    ceiling, and the quota-pressure parameters. The one seam for their source:
-    `source` is "constants" (the values at the top of this file); a later
-    reader of agent-analytics' reports plugs in here, and nothing downstream
-    changes when it does."""
-    kinds = {}
-    for (phase, kind), (p75, ceiling) in sorted(SPEND_KINDS.items()):
-        kinds.setdefault(phase, {})[kind] = {"p75": p75, "ceiling": ceiling}
-    return {"source": "constants", "kinds": kinds, "usd_per_point": USD_PER_POINT,
-            "fable_factor": FABLE_FACTOR, "burst_per_sqrt_day": BURST_PER_SQRT_DAY,
-            "alpha": ASK_ALPHA, "go_on_points": GO_ON_POINTS,
-            "phase_hours": PHASE_HOURS, "share_floor": SHARE_FLOOR}
-
-
-def before_reset_share(hours_to_reset, inputs):
-    """The share of a phase's spend expected to land before the weekly reset:
-    min(1, hours / phase_hours), never below share_floor."""
-    frac = max(0.0, hours_to_reset) / inputs["phase_hours"]
-    return max(inputs["share_floor"], min(1.0, frac))
+    """The quota-pressure parameters: the burst size per root day and the
+    weekly points one go-on covers. The one seam for their source: `source` is
+    "constants" (the values at the top of this file); a later reader of
+    agent-analytics' reports plugs in here, and nothing downstream changes
+    when it does."""
+    return {"source": "constants", "burst_per_sqrt_day": BURST_PER_SQRT_DAY,
+            "go_on_points": GO_ON_POINTS}
 
 
 def quota_pressure(week, inputs):
     """The weekly quota-pressure block from windows.seven_day (`week`) and the
-    spend inputs. The five-hour window never enters it. It decides nothing: the
-    orchestrator compares its own expected spend with the thresholds.
+    spend inputs. The five-hour window never enters it. It decides nothing.
 
     burst = b * sqrt(d), d the days to the reset; free (the free headroom after
-    burst room) = 100 - used - reserve - burst, the reserve tapered; ask_all
-    when free <= 0, else ask_above_points = alpha * free / share; room_usd (the
-    room above the reserve, in dollars) = max(0, headroom) * $/pt / share."""
+    burst room) = 100 - used - reserve - burst, the reserve tapered."""
     hours = week["hours_to_reset"]
     days = max(0.0, hours) / 24.0
     headroom = week["headroom"]  # 100 - used - the tapered reserve
     burst = inputs["burst_per_sqrt_day"] * math.sqrt(days)
     free = headroom - burst
-    share = before_reset_share(hours, inputs)
-    ask_all = free <= 0
-    above = 0.0 if ask_all else inputs["alpha"] * free / share
-    usd = inputs["usd_per_point"]
     return {
         "days_to_reset": round(days, 4),
         "used": week["used"],
@@ -593,11 +557,6 @@ def quota_pressure(week, inputs):
         "headroom": headroom,
         "burst": round(burst, 3),
         "free": round(free, 3),
-        "before_reset_share": round(share, 4),
-        "ask_all": ask_all,
-        "ask_above_points": round(above, 3),
-        "ask_above_usd": round(above * usd, 2),
-        "room_usd": round(max(0.0, headroom) * usd / share, 2),
     }
 
 

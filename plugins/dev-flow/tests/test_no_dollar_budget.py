@@ -1,9 +1,9 @@
-"""No dollar budget in dev-cycle, investigate and librarian-mode (item 3afc, F1; answer 416).
+"""No dollar budget in dev-cycle, investigate and librarian-mode (item 3afc, F1 and F3; answer 416).
 
 The operator ruled (answer 416) that the dev cycle keeps no dollar budget: agent work on a
 subscription is weighed in time and weekly quota. This test holds the text to that:
 
-- PATTERNS P1-P7 are scanned over the whole text of every file in FILES, fenced code
+- PATTERNS P1-P8 are scanned over the whole text of every file in FILES, fenced code
   included, with any whitespace between the words of P4-P7, so a phrase wrapped across a
   line break is found; a hit's line is its match's first. A few exact
   substrings may still name an older record's lines; ALLOW lists each, and each must occur
@@ -63,6 +63,8 @@ PATTERNS = {
     "P5": r"Estimated\s+cost:",
     "P6": r"(?i)convergence\s+stop",
     "P7": r"answer\s+176",
+    # F3: the quota sense's dropped dollar and ask-only keys
+    "P8": r"room_usd|usd_per_point|ask_above_usd|ask_above_points|before_reset_share",
 }
 
 ALLOW = [
@@ -131,6 +133,7 @@ MUTANTS = [
      "P4"),
     (8, SKILL, "an `Estimated cost:` over its build's default", "P5"),
     (9, CYCLE_BINDINGS, "(authority `answer 176`)", "P7"),
+    (10, BUDGET, "`room_usd`", "P8"),
 ]
 # The same phrases wrapped across a line break: the scan reads the whole text.
 WRAPPED = [
