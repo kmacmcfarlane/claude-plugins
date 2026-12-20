@@ -13,9 +13,10 @@ whole set before anything is filed.
 This test holds the text that says so: artifacts' Features template and its filing
 columns, gates' G3 lines and § 3, state's filing list (step 2's command, step 5's check,
 the close renumbered to step 6), a filing cut short, a moved series past G3 and § Older
-series, a reopen's G3 re-run filing (R3 and After a later reopen: new rows by step 2,
-revised rows never re-filed but named for a reshape, their own items no duplicates) and
-moves' matching sentence, the review brief's G3 listing of every open status, and the
+series (its match standing in for step 5's, rows filed late by step 2's command with
+stated defaults), a reopen's G3 re-run filing (R3, R4 and After a later reopen: new rows,
+named on the impact list, by step 2; revised rows never re-filed but named for a reshape
+at the close; their own items no duplicates) and moves' matching sentences, the review brief's G3 listing of every open status, and the
 foundation and dev-cycle SKILL.md pointers.
 Every check is proved by a mutant applied to an in-memory copy of the text. Standard
 library only. Run from plugins/dev-flow:
@@ -78,6 +79,7 @@ SCOPES = {
     "nostore": ("record, and the Report lists the features", "## Landing\n"),
     "later": ("- **After a later reopen**", "With no store, the Foundation block"),
     "reopens": ("## Reopens", "## The work item"),
+    "moves_step2": ("2. **Read the impact off the traceability table.**", "3. **File the reopen**"),
     "moves_after": ("A reopen after gate G3, once features are filed", "A reopen found inside"),
     "older": ("## Older series", "**Adoption.**"),
     "planrev": ("**A foundation series** (its", "A `NEEDS_CHANGES` goes back to the plan"),
@@ -207,8 +209,36 @@ PRESENT = [
      "A row with a new `F<n>` and no item is filed by step 2's command", None),
     ("later reopen: a revised row never re-filed", STATE, "later",
      "A revised row whose `F<n>` already has an item is never filed again", None),
-    ("later reopen: reshape pending", STATE, "later",
-     "the Report names it `revised, reshape pending`", None),
+    ("later reopen: reshape pending at the close, filed or not", STATE, "later",
+     "at the reopen's close (R4), whether or not R3 filed a row, the Report names every such "
+     "row the impact list names `revised, reshape pending`",
+     (", whether or not R3 filed a row", "")),
+    ("later reopen: new rows on the impact list", STATE, "later",
+     "The impact list names every new row, one added only at the G3 re-run included", None),
+    ("moves: the impact list names every new row", MOVES, "moves_step2",
+     "it also names every feature row the reopen adds, one added only at the G3 re-run "
+     "included", (", one added only at the G3 re-run included", "")),
+    ("R4: names the revised rows first", STATE, "reopens",
+     "| R4 | otherwise | close: with a store and an impact list naming G3, the Report first "
+     "names each revised row `revised, reshape pending`", None),
+    ("store-less: new rows to file, revised named", STATE, "reopens",
+     "Store-less, R3 never matches: the Report lists the new rows the impact list names to "
+     "file, names its revised rows `revised, reshape pending`", None),
+    ("step 5: the older match stands in", STATE, "filing",
+     "In an older series past G3 whose table has no filing columns, § Older series, Filing "
+     "columns, stands in for this check's match, here and on a resume.", None),
+    ("cut short: the older match", STATE, "cutshort",
+     "(in an older series without filing columns, the match of § Older series, Filing "
+     "columns)", None),
+    ("older: in place of step 5's match", STATE, "older",
+     "in place of step 5's match: by a `summary` ending `§ Features, F<n>` (a row this "
+     "clause filed before), else by its Feature cell as the title",
+     ("by a `summary` ending `§ Features, F<n>` (a row this clause filed before), else ", "")),
+    ("older: filed late by step 2 with defaults", STATE, "older",
+     "is filed by step 2's command, with Title its Feature cell", None),
+    ("older: the defaults", STATE, "older",
+     "Name that title's first 40 characters, Type `feature` and Priority 2, so its summary "
+     "carries the `§ Features, F<n>` suffix", None),
     ("G3 re-run: a revised row's own item exempt", GATES, "g3",
      "at a G3 re-run, a revised row's own item (the one its `F<n>` already has) is not a "
      "duplicate", None),
@@ -218,7 +248,8 @@ PRESENT = [
     # the review brief's G3 listing
     ("review brief: the G3 listing", REVIEW, "planrev",
      "<at gate G3:> The store's open items, for the duplicate check (`$WI ls --status "
-     "todo,doing,blocked,grooming,parked --json`: each item's id, title and status):", None),
+     "todo,doing,blocked,grooming,parked --json`: each item's id, title, status, parent and "
+     "summary, so a G3 re-run finds a revised row's own item):", None),
     ("review brief: the no-store line", REVIEW, "planrev",
      "<the listing | no store: the duplicate check is skipped>", None),
     ("review brief: G3 alone", REVIEW, "planrev",
@@ -247,6 +278,9 @@ ABSENT = [
     ("no separate manifest (state)", STATE, None, "manifest"),
     ("no separate manifest (gates)", GATES, None, "manifest"),
     ("the old R3 found", STATE, "reopens", "the revised features are not all filed"),
+    ("the old store-less list", STATE, "reopens", "the Report lists the revised features to file"),
+    ("no reshape pending only at a filing", STATE, "later",
+     "never filed again: the Report names it"),
     ("the old later-reopen filing", STATE, "later",
      "files the revised features the impact list names"),
     ("no double-quoted title", STATE, "filing", "$WI add \"<Title>\""),

@@ -423,8 +423,8 @@ PRESENT += [
     ("R1: the after line", STATE, "reopens",
      "`G<n> passed <date> (<ref>) after <its serial>`", None),
     ("R4: closed line then done", STATE, "reopens",
-     "| R4 | otherwise | close: a `reopen <what> closed <YYYY-MM-DD>` line under Gates "
-     "passed, then, with a store, `$WI done <R>`", None),
+     "then a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a "
+     "store, `$WI done <R>`", None),
     ("R4: hands U back", STATE, "reopens",
      "`$WI handoff <U> --next \"<the step it held>: back from reopen <what>\"`; the reopen's "
      "record ends there", None),
@@ -626,8 +626,8 @@ PRESENT += [
      "`$WI claim <reopen id>`", None),
     ("R3 is a store's", STATE, "reopens", "| R3 | with a store,", ("| R3 | with a store,", "| R3 |")),
     ("store-less R3 never matches", STATE, "reopens",
-     "Store-less, R3 never matches: the Report lists the revised features to file, and R4 "
-     "closes.", None),
+     "Store-less, R3 never matches: the Report lists the new rows the impact list names to "
+     "file, names its revised rows `revised, reshape pending`, and R4 closes.", None),
     ("idle: a reopen item is its own row", IDLE, "work_rows",
      "A reopen item (`reopen <what>`) is not a phase item: it is its own row and runs its "
      "own record.", None),

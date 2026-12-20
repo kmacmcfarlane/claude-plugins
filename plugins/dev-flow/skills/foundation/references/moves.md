@@ -51,8 +51,9 @@ change to the terms, and its reopen serial revises both.
    result, a review finding), and the artifact it touches, which sets the tier.
 2. **Read the impact off the traceability table.** For a requirement or quality scenario,
    every mechanism, ADR, contract and feature its row reaches; for a phase-2 artifact,
-   every feature and contract that cites it. That list is the impact list. A reopen with
-   a held gate (`references/gates.md` § 3, (d)) names only gates before it: the held
+   every feature and contract that cites it. That list is the impact list; it also names
+   every feature row the reopen adds, one added only at the G3 re-run included. A reopen
+   with a held gate (`references/gates.md` § 3, (d)) names only gates before it: the held
    phase's artifacts and later ones are revised in U's fresh pass, not here.
 3. **File the reopen** with a store, as its own item claimed at once by its filer
    (`references/state.md` § The work item, A reopen): it runs in its own record, and its

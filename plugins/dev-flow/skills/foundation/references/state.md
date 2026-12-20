@@ -305,13 +305,14 @@ item. Inside it these rows are read in order, first match wins, and rows 0–16 
 | R1 | the reopened phase's gate (G1 for Reopen requirements, G2 for Reopen architecture), or a later gate its impact list names, with no Gates passed line ending `after <its serial>`, taken in gate order, and only gates before the held gate (`references/gates.md` § 3, (d)) | that gate's re-run: pair `<R>:<phase>`; with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's reopen words (the `answer N:` on the item U's `gate:` rider names; store-less, the `answer:` line in U's scratchpad record) and its impact list, which never names the held gate or any later gate; then the review on the delta, the gate decision on R, and on its approval the line `G<n> passed <date> (<ref>) after <its serial>` |
 | R2 | it touched landed docs: an artifact it revised belongs to a doc set with a `landed` line (the Landing map, § Landing), and the series holds no `reopen <what> landed` line | land them: the landing step `docs`, pair `<R>:docs`, worktree `<R>-docs`, its Files in scope the touched doc sets (§ Landing); its close writes the `reopen <what> landed <YYYY-MM-DD> (<merge sha>)` line and nothing else |
 | R3 | with a store, the reopen has no held gate (raised after G3), its impact list names G3, and step 5's check (§ The work item, After gate G3 is approved), limited to the rows the impact list names, finds a row with a new `F<n>` and no item | the G3 re-run's filing (§ The work item, After a later reopen) |
-| R4 | otherwise | close: a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a store, `$WI done <R>` and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
+| R4 | otherwise | close: with a store and an impact list naming G3, the Report first names each revised row `revised, reshape pending` (§ The work item, After a later reopen); then a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a store, `$WI done <R>` and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
 
 R2 runs once, after every re-run gate: R1 matches first while any is left. A doc set the
 reopen touched that is still deferred or carried has no `landed` line, so R2 leaves it to
-its own landing, which lands the series as revised. Store-less, R3 never matches: the Report lists the revised features to file, and
-R4 closes. Once R is done (store-less: its closed line written), row 1 no longer matches in
-U's record; the phase item's dep on R is resolved, so U's run is ready again, and the step
+its own landing, which lands the series as revised. Store-less, R3 never matches: the
+Report lists the new rows the impact list names to file, names its revised rows `revised,
+reshape pending`, and R4 closes. Once R is done (store-less: its closed line written), row
+1 no longer matches in U's record; the phase item's dep on R is resolved, so U's run is ready again, and the step
 whose gate was answered with the reopen writes a fresh pair: a planner revision against the
 reopen serial (a new serial with its `Supersedes`), its gate review, and a new gate decision
 on its phase item (the `dev-cycle` skill's foundation bullet, rule 2).
@@ -472,7 +473,9 @@ items carry the run:
      on the item each entry in its Deps names. A row with none is filed now, by step 2's
      command, and groomed by step 3 when a hold blocks it; a missing dep is added with
      `$WI set <item> deps <its deps>,<dep>`; a row with two items is named in the Report,
-     neither dropped unasked. Nothing is filed twice.
+     neither dropped unasked. Nothing is filed twice. In an older series past G3 whose
+     table has no filing columns, § Older series, Filing columns, stands in for this
+     check's match, here and on a resume.
   6. `$WI done <plan item> --note <series path>`, the plan item, when one exists; then,
      while the Landed list still holds a `landing deferred` line, `$WI handoff <id> --next
      "land the deferred docs: dispatch <slug> to dev-cycle in <future repo> once the series
@@ -485,8 +488,9 @@ items carry the run:
 - **A filing cut short.** A `G3 passed` line with the foundation item (the block's
   `Item:`, or in a moved series the item that refs the series path) not done means the
   list stopped after step 1: a resume continues it at step 2, filing only the rows step 5's
-  check finds with no item and the aspects with no item whose `parent:` is the foundation
-  item yet, then steps 3–6. That
+  check finds with no item (in an older series without filing columns, the match of
+  § Older series, Filing columns) and the aspects with no item whose `parent:` is the
+  foundation item yet, then steps 3–6. That
   finishes G3; it is not a re-run or a re-file.
 - **A moved series past G3.** A resume that finds the `G3 passed` line in a series moved
   here (its `INDEX.md` has a `Moved from` note), when the block's `Item:` id (the field's
@@ -507,10 +511,13 @@ items carry the run:
 - **After a later reopen** passes its gates, its own record lands the docs it touched
   (§ Reopens, R2) and runs the G3 re-run's filing under the foundation item (R3), on the
   rows of the reopen serial's Features table that the impact list names. Step 5's check,
-  limited to those rows, finds each one's item. A row with a new `F<n>` and no item is
-  filed by step 2's command (and groomed by step 3 when a hold blocks it). A revised row
-  whose `F<n>` already has an item is never filed again: the Report names it `revised,
-  reshape pending`, and that item stays as filed until a reshape changes it. A reopen a
+  limited to those rows, finds each one's item. The impact list names every new row, one
+  added only at the G3 re-run included (`references/moves.md` § The reopen procedure,
+  step 2). A row with a new `F<n>` and no item is filed by step 2's command (and groomed
+  by step 3 when a hold blocks it). A revised row whose `F<n>` already has an item is
+  never filed again: at the reopen's close (R4), whether or not R3 filed a row, the Report
+  names every such row the impact list names `revised, reshape pending`, and its item
+  stays as filed until a reshape changes it. A reopen a
   feature's build raised is itself filed as an item under the foundation item when the
   operator takes it (`references/moves.md`). A G3 re-run takes step 1 alone; its filing is
   this bullet's.
@@ -603,10 +610,13 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
 - **Filing columns.** A plan serial whose Features table has no filing columns
   (`references/artifacts.md` § Templates, The filing columns), not yet past G3, gains them
   in its next revision: gate G3's checklist asks for them. One past G3 is left as it is: a
-  filing it cut short matches each row to an item under the foundation item by its Feature
-  cell as the title, else by reading those items (`$WI show <id>`). A matched row is filed
-  already; a row the reading shows has no item is filed, titled by its Feature cell (a
-  short title of at most 120 characters when the cell is longer); a row it cannot settle
+  filing it cut short matches each row to an item under the foundation item, in place of
+  step 5's match: by a `summary` ending `§ Features, F<n>` (a row this clause filed
+  before), else by its Feature cell as the title, else by reading those items (`$WI show
+  <id>`). A matched row is filed already; a row the reading shows has no item is filed by
+  step 2's command, with Title its Feature cell (a short title of at most 120 characters
+  when the cell is longer), Name that title's first 40 characters, Type `feature` and
+  Priority 2, so its summary carries the `§ Features, F<n>` suffix; a row it cannot settle
   either way is named in the Report and not filed.
 - **Runs begun before landings, with phase items.** A requirements item an earlier run
   closed at G1, with no Landed line for the charter, reads row 10 as due: the charter

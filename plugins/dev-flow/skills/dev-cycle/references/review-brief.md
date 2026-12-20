@@ -398,7 +398,8 @@ the foundation bullet) is reviewed one gate at a time. Add to What to do:
    whole phase.
 <the gate's checklist, verbatim>
 <at gate G3:> The store's open items, for the duplicate check (`$WI ls --status
-todo,doing,blocked,grooming,parked --json`: each item's id, title and status):
+todo,doing,blocked,grooming,parked --json`: each item's id, title, status, parent and
+summary, so a G3 re-run finds a revised row's own item):
 <the listing | no store: the duplicate check is skipped>
 ```
 
