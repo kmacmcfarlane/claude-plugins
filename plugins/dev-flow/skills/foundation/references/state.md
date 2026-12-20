@@ -447,14 +447,29 @@ items carry the run:
      file write; the series is committed only as its home's tracking mode says, the
      `investigate` skill's `references/investigation-format.md` § A repo not yet
      created). This step runs with no store too.
-  2. File each feature of the plan serial's Features table as an item, in the table's
-     order: `$WI add … --parent <id>`, with a `--dep` naming the filed item of each
-     feature it depends on.
+  2. File exactly the rows of the plan serial's Features table, in the table's order, each
+     from its filing columns (`references/artifacts.md` § Templates, The filing columns):
+
+     ```bash
+     $WI add "<Title>" -t <Type> -p <Priority> --parent <id> --short-display-name "<Name>" \
+         --desc "<Acceptance, with its ids>. test plan: <series path> § Features, F<n>" \
+         --dep <each entry in Deps: an earlier row's filed id, or the existing id> --json
+     ```
+
+     One `--dep` per entry, each row's id taken from the add that filed it. Nothing is
+     filed that the table does not hold: a change to the set after the approval is a new
+     serial and a G3 re-run on its delta.
   3. Put each filed feature that a hold blocks to `$WI groom <feature-id> "<the hold>"`,
      so it waits for the answer.
   4. File each factored-out aspect that has no item yet: `$WI add … --parent <id>`, or
      `--ref <series path>` for an aspect that belongs to another repo.
-  5. `$WI done <plan item> --note <series path>`, the plan item, when one exists; then,
+  5. **The filing check**: `$WI ls --status all --json`. Each row has exactly one item
+     whose `parent` is `<id>` and whose `summary` ends with `§ Features, F<n>`, depending
+     on the item each entry in its Deps names. A row with none is filed now, by step 2's
+     command; a missing dep is added with `$WI set <item> deps <its deps>,<dep>`; a row
+     with two items is named in the Report, neither dropped unasked. Nothing is filed
+     twice.
+  6. `$WI done <plan item> --note <series path>`, the plan item, when one exists; then,
      while the Landed list still holds a `landing deferred` line, `$WI handoff <id> --next
      "land the deferred docs: dispatch <slug> to dev-cycle in <future repo> once the series
      has moved"`; then `$WI done <id> --note <series path>`.
@@ -465,8 +480,9 @@ items carry the run:
   adopted tool is filed separately, when the operator asks for it.
 - **A filing cut short.** A `G3 passed` line with the foundation item (the block's
   `Item:`, or in a moved series the item that refs the series path) not done means the
-  list stopped after step 1: a resume continues it at step 2, filing only the features and
-  aspects with no item whose `parent:` is the foundation item yet, then step 5. That
+  list stopped after step 1: a resume continues it at step 2, filing only the rows step 5's
+  check finds with no item and the aspects with no item whose `parent:` is the foundation
+  item yet, then steps 5 and 6. That
   finishes G3; it is not a re-run or a re-file.
 - **A moved series past G3.** A resume that finds the `G3 passed` line in a series moved
   here (its `INDEX.md` has a `Moved from` note), when the block's `Item:` id (the field's
@@ -479,7 +495,7 @@ items carry the run:
   original approval stands and no second one is asked; the note also names the old repo's
   items the series records (the block's `Item:`, any filed feature) as `<old-repo>:<id>`.
   Regenerate `INDEX.md` then, its `Item:` the new id, followed by `(was <old-repo>:<id>)`
-  only when the old `Item:` was an id, and run steps 2–5 above under the new item; a
+  only when the old `Item:` was an id, and run steps 2–6 above under the new item; a
   cut-short filing resumes as above. With no store, or with `no wi found`, the Report
   lists the features to file, naming those old items the same way.
 - **Factored-out aspects** are filed when factored out where the run can (standalone);
@@ -491,7 +507,8 @@ items carry the run:
   step 1 alone; its filing is this bullet's (the revised features the impact list names).
 
 With no store, the Foundation block's Gates passed, Held and Factored out sections are the
-record, and the Report lists the features to file by hand.
+record, and the Report lists the features to file by hand, each with its row's filing
+columns.
 
 ## Landing
 
@@ -574,6 +591,12 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
   directly. A series whose plan holds an `F0` (land the view) feature finished its plan
   before landings: it reads every landing resolved, and its `F0`, filed or still to file,
   lands the docs as it was planned.
+- **Filing columns.** A plan serial whose Features table has no filing columns
+  (`references/artifacts.md` § Templates, The filing columns), not yet past G3, gains them
+  in its next revision: gate G3's checklist asks for them. One past G3 is left as it is: a
+  filing it cut short files each remaining row titled by its Feature cell, and the filing
+  check (§ The work item, After gate G3 is approved, step 5) finds each row's item under
+  the foundation item by that title.
 - **Runs begun before landings, with phase items.** A requirements item an earlier run
   closed at G1, with no Landed line for the charter, reads row 10 as due: the charter
   landing runs and writes its line, its done item neither claimed nor closed again (the

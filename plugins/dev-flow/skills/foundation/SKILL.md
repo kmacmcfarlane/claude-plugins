@@ -217,15 +217,18 @@ and ADRs (`references/state.md` § Landing).
 
 Features with acceptance traced to ids, a test plan and deps, a walking skeleton first. A roadmap when there is more than one horizon; the factored-out
 table. Write the plan serial (`NN_plan.md`) with an **Implementation Approach** holding the
-Features table, so `implement` and `dev-cycle` accept the series. Regenerate the index, then
+Features table, so `implement` and `dev-cycle` accept the series; its filing columns make
+it the item set gate G3 reviews and the filing files (`references/artifacts.md`
+§ Templates, The filing columns). Regenerate the index, then
 **gate G3**.
 
 ## Step 5 — File the work
 
 After the operator approves gate G3, record its `G3 passed` line in the Foundation block;
-a lite run then lands its docs (`references/state.md` § Landing); then, with a store, file the features, groom the ones a hold blocks, file the factored-out
-aspects still unfiled, and close the foundation item, exactly as `references/state.md`
-§ The work item says. Without a store, or with `no wi found`, the
+a lite run then lands its docs (`references/state.md` § Landing); then, with a store, file
+exactly the Features table's rows, groom the ones a hold blocks, file the factored-out
+aspects still unfiled, run the filing check, and close the foundation item, exactly as
+`references/state.md` § The work item says. Without a store, or with `no wi found`, the
 Report lists the features to file.
 
 ## Step 6 — Report
@@ -264,9 +267,9 @@ Every gate has three parts, in order (`references/gates.md`):
 3. **The operator's approval**: gates G0 and G1 always (G0's answer is build, extend
    <what> or adopt <what>); gate G2 only for a one-way ADR or a change
    to the repo's `CLAIM.md` (the terms of an interface it names included), the rest
-   reported; gate G3 always, with a short architecture summary when G2 was reported. One
-   decision per gate: approve, approve with holds, revise, reopen an earlier phase, or
-   decide later.
+   reported; gate G3 always, showing the item set it files, with a short architecture
+   summary when G2 was reported. One decision per gate: approve, approve with holds,
+   revise, reopen an earlier phase, or decide later.
 
 A gate after a reopen runs on the delta only. The lite size runs one gate: G3's checklist,
 plus G1's lines for requirements, quality scenarios and inferred lines (and G0's lines when

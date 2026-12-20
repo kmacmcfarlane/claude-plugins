@@ -397,13 +397,17 @@ the foundation bullet) is reviewed one gate at a time. Add to What to do:
    After a reopen, review the reopen serial and what its impact list names, not the
    whole phase.
 <the gate's checklist, verbatim>
+<at gate G3:> The store's open items, for the duplicate check (`$WI ls --json`: each
+item's id, title and status):
+<the listing | no store: the duplicate check is skipped>
 ```
 
 Before gate G3 a foundation series has no Implementation Approach by design (the format's
 § Foundation series): item 1's missing-approach finding does not apply, and item 2's
 acceptance is the gate's checklist, not the item's build acceptance. At gate G3 item 1
 applies in full. Fill the checklist from the `foundation` skill's `references/gates.md`
-§ 1, the sibling of this skill in the dev-flow plugin.
+§ 1, the sibling of this skill in the dev-flow plugin. The `<at gate G3:>` lines go in
+at gate G3 alone, for its checklist's duplicate check.
 
 A `NEEDS_CHANGES` goes back to the plan agent, which follows that format's two rules
 exactly: a written serial is never edited or deleted; the revision is a new serial at the
