@@ -9,6 +9,8 @@ contracts"), never a silent omission.
 
 | Artifact | Class | Phase | Minimal form |
 |---|---|---|---|
+| Prior art | core in a full run, unless the operator waived it | 0 | candidate, what it covers against the stated wants, gaps, licence, maintenance, fit verdict; then the build, extend or adopt recommendation with its reason |
+| Spike result | core, one per spike the Frame named | 0 | question, where it looked, candidates, findings with their sources, the intensity it ran at, answer |
 | Intent | core | 1 | 3–5 lines; the operator's words quoted, every inferred line marked `(inferred)` |
 | Goals and non-goals | core | 1 | `G<n>` one-liners with their source; `NG<n>`: something that could reasonably be a goal and was chosen not to be, with why |
 | Requirements | core | 1 | `R<n>` one-liners, each tracing to a goal; EARS phrasing ("When <trigger>, <system> shall <response>") optional |
@@ -28,9 +30,12 @@ contracts"), never a silent omission.
 | Factored out | core when non-empty | any | aspect, where it went (an item), the seam kept for it |
 | Held | core when non-empty | any | question, needed by (a phase or a feature), owner |
 
-The ids are per series and never reused. `G<n>` ids name goals only; the three gates are
-written "gate G1", "gate G2", "gate G3", or by name (the requirements gate), so the two
-never read alike in prose.
+Phase-0 results are evidence, not artifacts a later phase revises: the G0 answer enters
+phase 1 as a constraint `C<n>` with source `gate G0` (`references/moves.md`).
+
+The ids are per series and never reused. `G<n>` ids name goals only; the four gates are
+written "gate G0", "gate G1", "gate G2", "gate G3", or by name (the requirements gate), so
+the two never read alike in prose.
 
 A **one-way** decision is one that is costly to reverse once built on: a storage format, a
 public name, a protocol, a boundary with another repo. It gets an ADR. A two-way decision
@@ -44,7 +49,29 @@ launch plans) are out of scope.
 
 ## Templates
 
-Phase 1, in the first serial (`00_initial.md`):
+Phase 0, in the first serial (`00_initial.md`), after the frame; a late discovery in
+`NN_discovery.md`:
+
+```markdown
+## Discovery
+Spikes: <the list the Frame confirmed> | waived by the operator <YYYY-MM-DD>
+
+### Prior art
+Searched: <where: registries, code hosts, the operator's pointers>
+| Candidate | Covers (against the stated wants) | Gaps | Licence | Maintenance | Fit | Sources |
+|---|---|---|---|---|---|---|
+Recommendation: <build | extend <candidate> | adopt <candidate>> — <reason>
+Intensity: <quick | standard | deep | exhaustive> — <operator answer <ref> | default>
+
+### Spike: <question>
+Looked: <where>
+Candidates: <…>
+Findings: <each with its source: a research report under research/, or "unverified (research not run)">
+Intensity: <…> — <operator answer <ref> | default>
+Answer: <…>
+```
+
+Phase 1, in the charter serial (`NN_charter.md`; lite: `00_initial.md`):
 
 ```markdown
 ## Intent

@@ -296,9 +296,12 @@ Series home binding and the Base:
 
 ```
 Run /dev-flow:foundation <slug> <phase> in its orchestrated mode — <phase> is
-requirements, architecture, plan, or all for a lite run. One phase only: write its serial
-and regenerate INDEX.md with its Foundation block, at the Series home.
-<from the second phase on:> The previous gate, <G1|G2>: verdict CLEAR at review round
+discovery, requirements, architecture, plan, or all for a lite run. One phase only: write
+its serial and regenerate INDEX.md with its Foundation block, at the Series home.
+<discovery, or all with discovery:> The spikes run quick, unless this line cites the
+operator's recorded answer for their intensity: <decision <repo>#<N>: <the answer,
+verbatim> | none>.
+<from the second phase on:> The previous gate, <G0|G1|G2>: verdict CLEAR at review round
 <n>; <approved by the operator <YYYY-MM-DD>, decision <repo>#<N>: <the recorded answer,
 verbatim> | approved in session <YYYY-MM-DD>: <the answer, verbatim> | reported, not asked
 (no one-way ADR, no claim change)>. Record it in the serial's Confirmed Assumptions and in
@@ -313,8 +316,9 @@ list) per that skill's references/moves.md.
 Right after each gate's approval (or a reported gate's `CLEAR`), and before any next
 dispatch, or with none to follow, as for a reopen's last re-run gate, the orchestrator
 writes that gate's line under Gates passed in the series' `INDEX.md` itself:
-`<G1|G2> passed <YYYY-MM-DD> (<repo>#<N> | reported | in session)`, ending
-` after <reopen serial>` for a gate a reopen re-ran.
+`<G0|G1|G2> passed <YYYY-MM-DD> (<repo>#<N> | reported | in session)`, ending
+` after <reopen serial>` for a gate a reopen re-ran; G0's line ends with its answer,
+` — <build | extend <what> | adopt <what>>`.
 These lines, and G3's, are its only writes in the series (the `foundation` skill's
 `references/state.md` § The Foundation block).
 
