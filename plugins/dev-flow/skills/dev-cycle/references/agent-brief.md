@@ -298,6 +298,9 @@ Series home binding and the Base:
 Run /dev-flow:foundation <slug> <phase> in its orchestrated mode — <phase> is
 discovery, requirements, architecture, plan, or all for a lite run. One phase only: write
 its serial and regenerate INDEX.md with its Foundation block, at the Series home.
+This phase's item: <the phase item's id | U, in lite | none (no store)>; the umbrella:
+<U | none>. Write each phase item's id in its row's Item cell, and carry the block's
+`Driver:` field as it reads (`Driver: dev-cycle` when it has none).
 <discovery, or all with discovery:> The spikes run quick, unless this line cites the
 operator's recorded answer for their intensity: <decision <repo>#<N>: <the answer,
 verbatim> | none>.
@@ -319,15 +322,16 @@ writes that gate's line under Gates passed in the series' `INDEX.md` itself:
 `<G0|G1|G2> passed <YYYY-MM-DD> (<repo>#<N> | reported | in session)`, ending
 ` after <reopen serial>` for a gate a reopen re-ran; G0's line ends with its answer,
 ` — <build | extend <what> | adopt <what>>`.
-These lines, and G3's, are its only writes in the series (the `foundation` skill's
-`references/state.md` § The Foundation block).
+These lines, G3's, and a carried gate's Gate cell (`carried at review <n>`, written when
+the orchestrator raises that gate's decision after a carry) are its only writes in the
+series (the `foundation` skill's `references/state.md` § The Foundation block).
 
 The dispatch that opens a gate's phase — each phase's first dispatch, and the one an
 operator's revise or reopen answer opens — adds `foundation <phase>` to its signal,
 combined with any routing signal and never replacing one (`dispatch: planner opus xhigh —
 foundation architecture; effort pin`); a fix round inside the gate writes its usual line
-(`— resume`, or its routing signal on a fresh re-dispatch). The reviews of every phase
-count toward the run's one cap (`resume.md` § The reduction, ROUNDS). The report shape,
+(`— resume`, or its routing signal on a fresh re-dispatch). The reviews of each phase
+count toward its own pair's cap (`resume.md` § The reduction, ROUNDS). The report shape,
 the prohibitions and the fix-round rules are the Plan variant's, unchanged.
 
 ## Review-mode fix variant

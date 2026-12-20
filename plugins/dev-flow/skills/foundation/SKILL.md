@@ -30,8 +30,10 @@ their templates are in `references/artifacts.md`.
   Foundation block, and take up the place `references/state.md` § Finding the place
   names, its first matching row. Gate status is read from the
   series first, the block's Gates passed lines, so a series moved to another repo resumes
-  where it stopped; the foundation item, when visible, is a second source
-  (`references/state.md` § The Foundation block). A moved series with G3 passed and no
+  where it stopped; the foundation item (the umbrella U) and its phase items, when visible,
+  are a second source (`references/state.md` § The Foundation block). Dispatching U, any
+  of its phase items or the slug to the `dev-cycle` skill runs one record, U's, at the
+  same place. A moved series with G3 passed and no
   foundation item here files its features here under a new one, carrying the original
   approval, or lists them with no store; it never re-runs a gate or re-files in the old
   repo (`references/state.md` § The work item, A moved series past G3).
@@ -66,10 +68,18 @@ requirement change as a plan fix.
 1. **The target.** The repo (the working directory's git root, confirmed). When the owning
    repo does not exist yet, point to the create-repo skill and keep the series in the
    current repo until it does (the format's § A repo not yet created).
-2. **The item.** In a repo with a work-item store, resolve or `wi add` the foundation item
-   (with `--ref <series path>`; a resolved item without it gains it,
-   `references/state.md` § The work item) and `wi claim` it (standalone only), with `wi`
-   the command the `dev-cycle` skill's `references/bindings.md` § Store snippet prints. On
+2. **The item.** In a repo with a work-item store, resolve or add the foundation item,
+   the umbrella U, tag and ref only, with `$WI` the command the `dev-cycle` skill's
+   `references/bindings.md` § Store snippet prints:
+
+   ```bash
+   $WI add "Foundation: <project>" -t epic --tag foundation-phase --ref <series path> --json
+   ```
+
+   A resolved item is converted instead, `$WI set <id> tags <its tags>,foundation-phase`
+   and, when it lacks the ref, `$WI set <id> refs <its refs>,<series path>`
+   (`references/state.md` § The work item). Neither writes a `foundation <slug>:` line.
+   `$WI claim` it (standalone only). On
    `no wi found`, `work-items` is not installed: run no `wi` command and run as without a
    store (the series holds the run, its holds and the features), and the Report adds
    `item not filed: work-items is not installed`.
@@ -121,8 +131,8 @@ naming the candidate for extend or adopt.
 **In a full run**, write `00_initial.md` (the frame and the discovery, or the operator's
 recorded waiver; `references/state.md` § The series) and regenerate `INDEX.md` with its
 Foundation block. With it, standalone with a store, write the foundation line:
-`$WI note <id> -- "foundation <slug>: <umbrella | lite>"` (`references/state.md` § The
-work item). **A discovery run after the first serial** (an older series that took the offer, or
+`$WI note <id> -- "foundation <slug>: <umbrella | lite>"`, last, after filing the phase
+items and setting U's deps (`references/state.md` § The work item). **A discovery run after the first serial** (an older series that took the offer, or
 a retrofit whose gap decision asked for it) never writes a second `00_initial.md`: it
 writes `NN_discovery.md` at the next free number, and the phase table's Serial cell names
 it (`references/state.md` § Older series).
@@ -222,6 +232,7 @@ Report lists the features to file.
 **Gates:** G0 <approved date> — <build | extend <what> | adopt <what>> | skipped (<why>) · G1 <approved date> · G2 <approved date | reported> · G3 <approved date>
 **Held:** <n, each with what needs it | none>
 **Factored out:** <aspect → item, each | none>
+**Items:** <U> (umbrella) · <each phase item, its kind and status> | none (no store)
 **Filed:** <F0 … Fn as items | listed for filing>
 
 Next:
@@ -283,11 +294,16 @@ says, with these changes:
 - Discovery's spikes run as § Step 1 says under an orchestrator: quick unless the brief
   cites the operator's recorded answer for their intensity, and a Probe-ahead spike is an
   Open Question, never a filed item.
+- The run's record is the umbrella's, U's item body: the orchestrator files and closes the
+  phase items, raises each gate decision on its phase item, and writes the phase items' ids
+  into the brief; fill each phase row's Item cell from it, and carry the block's
+  `Driver:` field.
 - From the second phase on, the brief carries the previous gate's verdict, its `CLEAR`
   round, and whether it was approved (with the answer and its decision ref) or reported;
   record them in the serial's Confirmed Assumptions and in that gate's row of the
   Foundation block. The orchestrator writes each gate's Gates passed line itself (ending
-  ` after <reopen serial>` for a gate a reopen re-ran) — its only writes in the series;
+  ` after <reopen serial>` for a gate a reopen re-ran), and a carried gate's Gate cell —
+  its only writes in the series;
   carry the list forward whole (`references/state.md` § The
   Foundation block).
 - Fill the Foundation block's Operator cell for this gate (`references/gates.md` § 3), so

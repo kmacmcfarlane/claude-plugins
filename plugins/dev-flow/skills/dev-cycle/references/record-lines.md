@@ -3,12 +3,13 @@
 Fixed shapes for the lines the steps append to the record sink; every step that writes
 one uses this exact shape, and each shape below names the step, or steps, that write it —
 **one writer per role**, so that no two steps can write the same line about the same
-thing. Four shapes have more than one writer, each for a different role: `return:` (SKILL.md
+thing. Five shapes have more than one writer, each for a different role: `return:` (SKILL.md
 § Step 3.5 for an implementer, § Step 1 for a planner), `answer:` (`bindings.md`
 § Decisions for a raised decision, SKILL.md § Step 3.5 for a `NEEDS_CONTEXT`),
 `dispatch:` and `agent:` (SKILL.md § Step 2 rule 7 for the cycle's own roles; the
 dispatching caller for a `scribe`, a `scout` or a cross-check, below; a research skill's run
-for its own roles, below). The record is a log, read in the order it was written, and what
+for its own roles, below), and `target:` (SKILL.md § Step 0.3 for every record but a
+foundation record, the foundation loop for that one, below). The record is a log, read in the order it was written, and what
 `resume.md` reads to take an interrupted run up again; a line that is missing reads there as
 not recorded:
 
@@ -154,7 +155,12 @@ not recorded:
 - `decided:` — the shape in the `librarian-mode` skill's `references/decide-alone.md`
   § The record; the writer is the caller. A standalone run writes none.
 - `target: <mode> <ref> <workspace>` — SKILL.md § Step 0.3, **every mode**, written before
-  any dispatch.
+  any dispatch. **The second `target:` writer** is the foundation loop (SKILL.md § Step 1,
+  the foundation bullet, rules 2 and 7), on a foundation record only, where Step 0.3 writes
+  none: it writes each step's pair, `target: plan <U>:<step> <series path>` (store-less
+  `<slug>:<step>`, a reopen's record `<R>:<step>`), keeps the last pair on a resume of the
+  same step, and writes a fresh pair with the same ref after a gate answered revise or a
+  closed reopen.
   - `<mode>` is one bare word, `full` | `plan` | `review` — **one token wide in every
     mode**, since `review <branch>`'s branch is already `<ref>` and the line would
     otherwise carry it twice and shift the fields a reader counts. It is recorded, never
@@ -215,6 +221,11 @@ not recorded:
   Indented lines are
   not record lines: nothing matches them as `decision`, `answer` or `wake`, and `wi
   needs-input` reads only the headline.
+- `gate: G<n> decision N on <phase item>` — SKILL.md § Step 1, the foundation bullet, rule
+  6: written onto the umbrella's record when a gate decision is raised on (or reused from)
+  its phase item. A rider, never a headline: the decision and its `answer N:` or `wake N:`
+  lines sit on the phase item, so `wi needs-input` lists it once, and `resume.md` § The
+  reduction, fact 7's gate-scoped arm, reads them there.
 - `wake N: <time | event | next Report>` — a caller's deferral ("decide later") of
   `decision N:`, written when the operator defers it (also `hold` and `dig into`)
   (librarian-mode's `references/decisions.md`). It is not an answer: `decision N:` stays

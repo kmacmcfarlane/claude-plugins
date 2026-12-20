@@ -7,7 +7,7 @@ directory outside the series, the work item and the repo's own docs.
 | Layer | Holds | Read by |
 |---|---|---|
 | **The series** | one serial per phase pass, append-only; `INDEX.md` regenerated with a Foundation block, which records each gate's passing | a resumed session, which reads the whole series as the format requires; `dev-cycle` and `implement` for the plan serial |
-| **One work item** (when a store exists) | the foundation as one item: its handoff (`doing`, `next`), the gate approvals and holds as `decision N:` / `answer N:` lines (a second source for gate status: it stays behind when the series moves to another repo); factored-out aspects and the plan's features as items with `--parent` it and real deps | `wi prime`, `wi needs-input`, the `work-review` skill |
+| **The work items** (when a store exists) | the umbrella U, the foundation item: its handoff (`doing`, `next`), the run's record under `dev-cycle`, and the holds as `decision N:` / `answer N:` lines; a visible phase item per phase under it, chained by deps, each holding its gate's decision (a second source for gate status: they stay behind when the series moves to another repo); factored-out aspects and the plan's features as items with `--parent` U and real deps (§ The work item) | `wi prime`, `wi needs-input`, the `work-review` skill |
 | **The repo's living docs** | the current view, regenerated from the series by feature `F0` | every later session; humans |
 
 The serials keep how understanding changed; the regenerated docs show the current rationale
@@ -53,14 +53,14 @@ the guard. No phase-1 or phase-2 serial carries a placeholder section.
 ```markdown
 ## Foundation
 
-Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-repo>:<id>)]
+Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-repo>:<id>)] · Driver: dev-cycle | session
 
-| Phase | Serial | Gate | Operator | Approved |
-|---|---|---|---|---|
-| discovery | 00_initial.md | G0 CLEAR round 1 | needed | 2026-10-08 |
-| requirements | 01_charter.md | G1 CLEAR round 2 | needed | 2026-10-09 |
-| architecture | 02_architecture.md | G2 in review | reported (no one-way ADR, no claim change) | — |
-| plan | — | not started | needed | — |
+| Phase | Serial | Gate | Operator | Approved | Item |
+|---|---|---|---|---|---|
+| discovery | 00_initial.md | G0 CLEAR round 1 | needed | 2026-10-08 | ab12 |
+| requirements | 01_charter.md | G1 CLEAR round 2 | needed | 2026-10-09 | cd34 |
+| architecture | 02_architecture.md | G2 in review | reported (no one-way ADR, no claim change) | — | ef56 |
+| plan | — | not started | needed | — | 7890 |
 
 ### Gates passed
 - G0 passed 2026-10-08 (claude-plugins#194) — build
@@ -75,8 +75,9 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 |---|---|---|
 ```
 
-- **Gate**: `not started`, `in review`, `CLEAR round <n>`, `re-run after <reopen serial>`,
-  `skipped (<why>)` (the discovery row only: `skipped (waived <YYYY-MM-DD>)` on the
+- **Gate**: `not started`, `in review`, `CLEAR round <n>`, `carried at review <n>` (a gate
+  whose phase pair carried its open findings at its `<n>`th counted review, the `dev-cycle`
+  skill's foundation bullet, rule 4), `re-run after <reopen serial>`, `skipped (<why>)` (the discovery row only: `skipped (waived <YYYY-MM-DD>)` on the
   operator's word, `skipped (run began before discovery)` for an older series, or
   `skipped (retrofit)`), or `retrofit` (a retrofit's gap decisions are still open,
   `references/retrofit.md`).
@@ -84,6 +85,15 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
   reason when it is `needed` (the one-way ADR's id, `claim: interface terms`, the claim
   change).
 - **Approved**: the date the operator approved, or `—`.
+- **A carried gate** passes only by an approval, (a) or (b), never `reported`; its Operator
+  cell keeps its value, and the approval is its line's ref. Under an orchestrator the
+  orchestrator writes its Gate cell when it raises that gate's decision.
+- **Item**: the phase item's id (§ The work item), or `—` with no store. A series written
+  before the column existed has none (§ Older series).
+- **Driver**: `dev-cycle` while the `dev-cycle` skill's foundation loop runs the phases,
+  `session` while a standalone foundation session drafts them with the operator; the
+  writer of the next serial rewrites it. A wrong value only runs or skips the phase steps
+  under the loop.
 - **Gates passed** is the series' own record of each gate's passing, one line per pass,
   appended and never removed: `G<n> passed <YYYY-MM-DD> (<repo>#<N> | reported | in
   session)`. The ref is the decision that approved it as `<repo>#<N>` (the repo whose
@@ -100,8 +110,8 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
   (or, for a reported G2, the `CLEAR`), regenerating `INDEX.md` then rather than with the
   next serial. Under an orchestrator the orchestrator writes each gate's line itself, right
   after the approval (or a reported gate's `CLEAR`) and before any next dispatch, or with
-  none to follow, as for a reopen's last re-run gate — its only writes in the series; the
-  planner fills the gate's row. A gate a reopen re-ran gets its line ending
+  none to follow, as for a reopen's last re-run gate — its only writes in the series, with a
+  carried gate's Gate cell; the planner fills the gate's row. A gate a reopen re-ran gets its line ending
   ` after <reopen serial>`. For G3 that is step 1 of § The work item, After gate G3 is
   approved.
 - **What marks a gate passed.** A resumed session reads the series first: a gate is passed
@@ -111,8 +121,9 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
   `after <that serial>`, or by that re-run's own `answer N:` line: no earlier line of it,
   no later gate's line, no Approved date, no earlier answer and no done foundation item
   passes it. The foundation
-  item, when the session can see it, is a second source: a done foundation item, or a gate
-  approval's `answer N:` line, marks that gate passed too, and the session adds the missing
+  item, when the session can see it, is a second source: a done foundation item, a gate's
+  done phase item, or a gate approval's `answer N:` line (on the phase item that holds
+  it), marks that gate passed too, and the session adds the missing
   line when it next regenerates `INDEX.md`. For a gate with neither, the table decides (it
   covers a series written before this list existed, and a pass whose line is not yet
   written): a gate is passed when it is `CLEAR` and its Operator cell is `reported`, or its
@@ -126,7 +137,8 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 - **Moved from**: the note a moved series' `INDEX.md` carries under its provenance line
   (the `investigate` skill's `references/investigation-format.md`) is carried forward on
   every regeneration.
-- Under an orchestrator the planner writes all of the block but the Gates passed lines.
+- Under an orchestrator the planner writes all of the block but the Gates passed lines
+  (and a carried gate's Gate cell), the Item cells from the ids its brief names.
   From the second phase on, the brief carries the previous gate's verdict, its `CLEAR`
   round, and whether it was approved (with the answer, its date and its decision ref) or
   reported; the planner fills that gate's Gate, Operator and Approved cells from it, and
@@ -135,9 +147,9 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 **A lite run** has one row:
 
 ```markdown
-| Phase | Serial | Gate | Operator | Approved |
-|---|---|---|---|---|
-| all (lite) | 00_initial.md | G3 CLEAR round 1 | needed | — |
+| Phase | Serial | Gate | Operator | Approved | Item |
+|---|---|---|---|---|---|
+| all (lite) | 00_initial.md | G3 CLEAR round 1 | needed | — | — |
 ```
 
 Its single gate is recorded in that row, and its pass as one `G3 passed` line (with the G0
@@ -149,13 +161,14 @@ it to know which gate a `CLEAR` was for.
 ## Finding the place
 
 A resumed standalone run reads its place from the series (the block's Gates passed lines
-and its phase table) and, with a store, the foundation item; `dev-cycle`'s foundation
-bullet does not read this table yet, and resumes by its own record. The rows are read in
-order and the first match wins:
+and its phase table) and, with a store, the foundation item and its phase items; the
+`dev-cycle` skill's foundation loop reads the same table at every step (its rule 2), and
+the step it names is the ref of that step's pair, `<U>:<step>`. The rows are read in order
+and the first match wins:
 
 | # | Found | Place |
 |---|---|---|
-| 0 | the Frame not done: with a store, the foundation item carries no `foundation <slug>:` line and the series has no Foundation block (a series with a block and no line is § Older series' case, never sent back to the Frame); store-less, the series has no Foundation block and the run holds no Frame answer | the Frame |
+| 0 | the Frame not done: with a store, the foundation item carries no `foundation <slug>:` line; store-less, the series has no Foundation block and the run holds no Frame answer | the Frame; with a store it takes its **adopt path** when the series already has a Foundation block (an older series) or the store already holds this run's phase-shaped items (§ Older series, Adoption) |
 | 1 | a phase-table row whose Gate reads `re-run after <reopen serial>`, with no Gates passed line ending `after <that serial>` | that re-run |
 | 2 | a `G0 passed` line, or a lite `G3 passed` line, ending `— adopt <what>` | finished (adopted): nothing runs; the Report names the adopted tool |
 | 3 | lite, no `G3 passed` line | the `all` phase (discovery first when the Frame took it) |
@@ -175,24 +188,137 @@ item, or its approval's `answer N:` line, is a second source). With no store the
 foundation item: rows 5 and 15 never match, and after a `G3 passed` line the run is
 finished, its Report listing the features to file (rows 6 and 16).
 
+**The adopt path** is the Frame's "file or adopt" taken on the adopt side, in this order:
+
+1. **Raise only what is unrecorded.** With a Foundation block, no Frame decision is raised
+   for what the block already records: the size (from its phase table), the docs home (its
+   Confirmed Assumptions) and discovery (row 7's offer stands). With no block, the Frame
+   decision is raised as usual and lists the items it will adopt.
+2. **Adopt or file the phase items** for the phases still to run (§ Older series,
+   Adoption). Adopted items keep their edges, statuses and claims, and get the foundation
+   line before the tag. Items are filed idempotently, keyed on the foundation line.
+3. **Set U's deps**: `$WI set U deps <its deps>,<plan item>`.
+4. **Write U's line last**, so a run that dies partway meets row 0 again and repeats the
+   path without asking again.
+
+**Only at a phase boundary.** The adopt path waits while U's record's current pair is an
+older run's pair (its ref is not `<U>:<step>`) and that pair is **mid-phase**. Mid-phase
+means any of:
+
+- PHASE `DISPATCH` or `RETURN` (the `dev-cycle` skill's `references/resume.md` § The
+  reduction);
+- a verdict that is not `CLEAR`;
+- a `CLEAR` whose gate decision is not yet raised;
+- a gate decision not yet answered;
+- an answer not yet acted on: a revise or reopen answer whose dispatch or filing has not
+  happened, or an approval whose `G<n> passed` line is not yet written.
+
+While the wait holds, the loop keeps the older pair as the current step's pair, whatever
+its ref, and writes no `<U>:<step>` pair. The pair runs as the foundation loop ran before
+phase items existed: its gate decision is raised on U (`$WI raise U`), with no `gate:`
+rider, and read by the state-scoped arm; a revise in it counts on in that pair, under the
+older rules. **The boundary** comes when the older pair's gate is answered and acted on,
+or the pair holds nothing to resume. The adopt path then runs, and the next step writes its
+`<U>:<step>` pair. No cleared review, recorded answer or live dispatch is thrown away.
+
 ## The work item
 
-When the repo has a work-item store (the `work-items` skill), one item carries the run:
+When the repo has a work-item store (the `work-items` skill), an umbrella and its phase
+items carry the run:
 
-- **File** it at Frame with `--ref <series path>` (a resolved item without that ref gains
-  it: `$WI set <id> refs <its refs>,<series path>`), so a moved series still finds it.
-- **Claim** it at Frame when standalone; an orchestrator claims it under its own rules.
+- **The umbrella U** is the foundation item, the one the block's `Item:` names. File it at
+  Frame, tag and ref only:
+
+  ```bash
+  $WI add "Foundation: <project>" -t epic --tag foundation-phase --ref <series path> --json
+  ```
+
+  or convert a resolved item (an existing request, an older series' item):
+
+  ```bash
+  $WI set <id> tags <its tags>,foundation-phase
+  $WI set <id> refs <its refs>,<series path>
+  ```
+
+  The second line only when the ref is missing, so a moved series still finds it. Neither
+  writes a `foundation <slug>:` line (a description, if any, is prose). U depends on the
+  plan item, so `wi next` never offers it; under the `dev-cycle` skill's foundation loop
+  its item body is the run's record.
+- **Claim** U at Frame when standalone; an orchestrator claims it under its own rules.
 - **The foundation line**: written with the first serial (`00_initial.md`), never before
   it, standalone: `$WI note <id> -- "foundation <slug>: <umbrella | lite>"`, `umbrella`
-  for a full run (the item stands over its phases) and `lite` for a lite one. It tells
-  § Finding the place's row 0 that the Frame is done.
+  for a full run (the item stands over its phases) and `lite` for a lite one. Under
+  `dev-cycle`'s foundation loop, U's line is the Frame's last write, before any serial.
+  Either way it comes after the phase items are filed and U's deps set, so a run that
+  dies partway meets row 0 again. It tells § Finding the place's row 0
+  that the Frame is done. Every other tagged item carries its own kind: a phase item
+  `discovery`, `requirements`, `architecture` or `plan` (the redirect sends it to U), or
+  `reopen <what>` (its own record).
+- **The phase items**, in a full run only (lite files none: U is the one item), filed in
+  this order, each under U and tagged, the discovery item only when discovery is not
+  waived (waived, requirements takes no `--dep`):
+
+  ```bash
+  $WI add "Foundation discovery: <project>" -t spike --parent <U> --tag foundation-phase \
+      --desc "foundation <slug>: discovery" --ref <series path> \
+      --short-display-name "<project> discovery" --json
+  $WI add "Foundation requirements: <project>" -t task --parent <U> --tag foundation-phase \
+      --desc "foundation <slug>: requirements" --ref <series path> --dep <discovery item> \
+      --short-display-name "<project> requirements" --json
+  $WI add "Foundation architecture: <project>" -t task --parent <U> --tag foundation-phase \
+      --desc "foundation <slug>: architecture" --ref <series path> --dep <requirements item> \
+      --short-display-name "<project> architecture" --json
+  $WI add "Foundation plan review: <project>" -t task --parent <U> --tag foundation-phase \
+      --desc "foundation <slug>: plan" --ref <series path> --dep <architecture item> \
+      --short-display-name "<project> plan review" --json
+  $WI set <U> deps <its deps>,<plan item>
+  ```
+
+  Every add is idempotent by its foundation line: an open item under U with the same line
+  is adopted, never added twice. Each id goes in its phase row's Item cell.
+- **Claims and closes.** Each step claims its item when it opens its pair, unless it is
+  already yours, and never a done item (`dev-cycle`'s foundation loop, rule 2); standalone,
+  the session claims each phase item as it starts that phase. A phase item closes when its
+  gate passes, right after the gate's line: `$WI done <phase item> --note <series path>`
+  (discovery at G0, requirements at G1, architecture at G2); the plan item after the
+  filing, U after the plan item. Under `Driver: session` the close then writes `$WI
+  handoff <next phase item> --next "phase <kind>: the session drives it"`, and the session
+  claims that item once its dep has closed: at that close when it ran it, at its next
+  resume when it ran elsewhere. A claim another session holds is never taken: the run asks
+  the operator first.
 - **Handoff** after every gate: `$WI handoff <id>` naming the series, the gate passed and
   the next phase (`--next "phase 2: architecture"`). The item stays open until gate G3, or
   an adopt at gate G0.
 - **Decisions**: each gate approval the operator owes, and each hold, is a decision raised
   with `$WI raise <id> -- '<question>'`, which gives out N and prints it, answered by an
-  `answer N:` line. An older `wi` (`invalid choice: 'raise'`, exit 2): N is one more than
+  `answer N:` line: `<id>` is the gate's phase item for a gate decision (lite: U), and U
+  for a hold. Decide later leaves a gate decision on its phase item, so `wi needs-input`
+  lists it there. Before raising a gate decision, an
+  unanswered one of that gate on the phase item (its headline names `gate G<n>`) is
+  reused. Under `dev-cycle`, U's record gets the rider `gate: G<n> decision N on <phase
+  item>`. With no store there are no phase items and no `gate:` riders: every decision is
+  in the record. An older `wi` (`invalid choice: 'raise'`, exit 2): N is one more than
   the last decision number in the store, written with `$WI note <id> --raw`.
+- **A reopen** is its own item, claimed at once by whoever files it:
+
+  ```bash
+  $WI add "Reopen <what>: <project>" -t task --parent <U> --tag foundation-phase \
+      --desc "foundation <slug>: reopen <what>" --ref <series path> --json
+  $WI claim <reopen id>
+  ```
+
+  It is the root of its own record: pair refs `<R>:<step>`, worktrees and branches
+  `<R>-<step>`. Store-less, R is `<slug>-reopen-<what>`, its record
+  `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`, targeted by the series slug.
+  While it is open, the current phase item depends on it (`$WI set <phase item> deps <its
+  deps>,<reopen id>`) and U's run ends at row 1 (`dev-cycle`'s loop, rule 2). In its record
+  every step claims, raises on and closes the reopen item, never the original phase item,
+  and its impact list never names the gate U holds open; it closes after its last re-run
+  gate passes: a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then `$WI
+  done <reopen id>`. On U's return, the step whose gate was answered with the reopen opens
+  a fresh pair.
+- **A series moved before G3** re-files its open phase items under its U in the new store,
+  as the Frame files them, and drops the old ones with a note naming the move.
 - **After gate G3 is approved** — this list is the one home for that filing, which a
   standalone run does at its Step 5 and `dev-cycle` does at its foundation bullet:
   1. Add the `G3 passed` line (ending ` after <reopen serial>` when a reopen re-ran G3) to
@@ -207,10 +333,12 @@ When the repo has a work-item store (the `work-items` skill), one item carries t
      so it waits for the answer.
   4. File each factored-out aspect that has no item yet: `$WI add … --parent <id>`, or
      `--ref <series path>` for an aspect that belongs to another repo.
-  5. `$WI done <id> --note <series path>`.
+  5. `$WI done <plan item> --note <series path>` (a full run), then `$WI done <id> --note
+     <series path>`.
 - **After an adopt** at gate G0: write the `G0 passed … — adopt <what>` line first
-  (§ The Foundation block), then `$WI done <id> --drop --note "adopted <what> at gate G0
-  (<repo>#<N>)"`. Nothing is filed; the Report names the adopted tool. Setup work for the
+  (§ The Foundation block), close the discovery item at it, drop each open phase item
+  (`$WI done <phase item> --drop --note "adopted <what> at gate G0 (<repo>#<N>)"`), then
+  `$WI done <id> --drop --note "adopted <what> at gate G0 (<repo>#<N>)"`. Nothing is filed; the Report names the adopted tool. Setup work for the
   adopted tool is filed separately, when the operator asks for it.
 - **A filing cut short.** A `G3 passed` line with the foundation item (the block's
   `Item:`, or in a moved series the item that refs the series path) not done means the
@@ -277,6 +405,33 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
   past G1 writes the row `skipped (run began before discovery)` at its next regeneration,
   with no offer. Its requirements serial stays `00_initial.md`; the table's Serial cell
   says so.
-- **The foundation line.** A series with a Foundation block whose foundation item carries
-  no `foundation <slug>:` line began before the line existed: it is never sent back to the
-  Frame (§ Finding the place, row 0), and the line is written at its next phase boundary.
+- **The foundation line.** A series with a Foundation block whose U carries no
+  `foundation <slug>:` line began before the line existed. Row 0 sends it to the Frame's
+  adopt path at its next phase boundary, and that path writes the line last.
+- **No `Item` column.** A series written before phase items existed: its old item becomes
+  U (the conversion in § The work item, tag and ref only), and the adopt path files phase
+  items for the phases still to run. A run past G3 is left as it is.
+
+**Adoption.** The adopt path (§ Finding the place) adopts what a store already holds:
+
+- **Edges, statuses and claims are kept.** Adoption adds U (filed, since no item is the
+  run's target there, or the item the operator names, converted), and to each adopted item
+  its foundation line as a Notes line, then the tag (`$WI note <id> -- "foundation <slug>:
+  <kind>"`, then `$WI set <id> tags <its tags>,foundation-phase`: the line before the tag,
+  so a tagged item never lacks its line), the ref and the parent. It never replaces an
+  item's tags, only appends one.
+- **A prior-art spike not yet done** becomes the discovery item. **One already done** is
+  evidence for a new discovery item filed with a dep on it, and the requirements item, when
+  still `todo`, gains that dep (`$WI set <requirements item> deps <its deps>,<discovery
+  item>`, the one re-chain). A requirements item already in progress under another session
+  keeps its claim and its deps; G1's checklist requires the `G0 passed` line, so
+  requirements cannot pass before G0.
+- **G0 from the record.** When the store records the operator's build answer on an item
+  there with a ref (an `answer N:` line), adoption writes `G0 passed <date> (<repo>#<N>) —
+  build` from it: the done prior-art spike is mapped as the discovery item, no new
+  discovery item is filed, and no gate decision is raised: the operator's recorded answer
+  is the approval, and the line names it. Otherwise
+  adoption files the new discovery item and raises G0 once, to confirm the answer, citing
+  where it was reported.
+- A decisions item stays what it is. Parked features already depending on the plan item
+  are recorded as provisional, never re-parked.

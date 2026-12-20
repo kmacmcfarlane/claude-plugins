@@ -247,11 +247,12 @@ ROW = re.compile(r"^\| (\d+) \| (.*?) \| (.*?) \|$")
 F1_ROWS = [0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 14, 15, 16]
 # Each row's keys: every one but the last is held to the Found cell; the last is the start
 # of the Place cell, so a row whose place changes fails even when its found text names it.
+# Row 0's Place also holds its adopt arm (F2): a series with a block and no line, or a store
+# already holding the run's items, takes the Frame's adopt path, never a second Frame.
+ROW0_ADOPT = ("takes its **adopt path** when the series already has a Foundation block")
 ROW_KEYS = {
     0: ("the Frame not done",
         "with a store, the foundation item carries no `foundation <slug>:` line",
-        "line and the series has no Foundation block (a series with a block and no line is "
-        "§ Older series' case, never sent back to the Frame)",
         "store-less, the series has no Foundation block", "the Frame"),
     1: ("`re-run after <reopen serial>`", "that re-run"),
     2: ("ending `— adopt <what>`", "finished (adopted)"),
@@ -301,6 +302,8 @@ def place_problems(s):
                 out.append(f"row {n}'s Found without: {k}")
         if not place_cell.startswith(keys[-1]):
             out.append(f"row {n}'s Place is not: {keys[-1]}")
+    if 0 in by and ROW0_ADOPT not in by[0][1]:
+        out.append("row 0's Place without its adopt arm")
     found = [r[1] for r in rows]
     lite = [i for i, f in enumerate(found) if f.startswith("lite")]
     full = [i for i, f in enumerate(found) if f.startswith("full")]
@@ -349,8 +352,7 @@ def state_problems(s):
         out.append("§ Older series without the default skip")
     if "`skipped (run began before discovery)`" not in older:
         out.append("§ Older series without the skipped value")
-    if "no `foundation <slug>:` line began before the line existed: it is never sent back " \
-            "to the Frame" not in older:
+    if "Row 0 sends it to the Frame's adopt path at its next phase boundary" not in older:
         out.append("§ Older series without the line-less block case")
     item = flat(section(s, "The work item"))
     if "written with the first serial (`00_initial.md`), never before it" not in item:
@@ -427,7 +429,7 @@ def dc_skill_problems(s):
         out.append("the foundation bullet without the adopt clause")
     if "Foundation plan variant: discovery, then requirements, then architecture" not in body:
         out.append("the foundation bullet's phase list without discovery")
-    if "**At a `CLEAR` on gate G0, G1 or G2**" not in body:
+    if "**At a `CLEAR`, or after a carry (rule 4), on gate G0, G1 or G2**" not in body:
         out.append("G0 not in the hand-off clause")
     if "(gates G0 and G1 always)" not in body:
         out.append("G0 not always the operator's")
@@ -656,7 +658,8 @@ class TestState(unittest.TestCase):
                                       "in its next gate decision"),
             "no adopt close": mutate(s, "`$WI done <id> --drop", "`$WI handoff <id>"),
             "no line-less block case": mutate(
-                s, "it is never sent back to the Frame (§ Finding the place, row 0), and", ""),
+                s, "Row 0 sends it to the Frame's adopt path at its next phase boundary, and",
+                ""),
             "the line before the serial": mutate(
                 s, "written with the first serial (`00_initial.md`), never before it,",
                 "the Frame's last write,"),
@@ -671,8 +674,8 @@ class TestState(unittest.TestCase):
             "row 0's store arm dropped": mutate(
                 s, "with a store, the foundation item carries no `foundation <slug>:` line", ""),
             "row 0's block condition dropped": mutate(
-                s, "line and the series has no Foundation block (a series with a block and no "
-                   "line is § Older series' case, never sent back to the Frame);", "line;"),
+                s, "takes its **adopt path** when the series already has a Foundation block "
+                   "(an older series) or", "takes its **adopt path** when"),
             "row 0's store-less arm dropped": mutate(
                 s, "; store-less, the series has no Foundation block and the run holds no "
                    "Frame answer", ""),
@@ -684,7 +687,7 @@ class TestState(unittest.TestCase):
                 s, "| 3 | lite, no `G3 passed` line |", "| 3 | full, no `G0 passed` line |"),
             "a row dropped": mutate(s, line_of(s, "| 11 |"), ""),
             "row 0's place changed to discovery": mutate(
-                s, "Frame answer | the Frame |", "Frame answer | discovery |"),
+                s, "Frame answer | the Frame;", "Frame answer | discovery;"),
             "row 8's place changed to requirements": mutate(
                 s, "discovery not skipped | discovery |",
                 "discovery not skipped | requirements |"),
@@ -710,7 +713,8 @@ class TestOtherFiles(unittest.TestCase):
                                        ("then discovery writes `NN_discovery.md`",
                                         "then discovery writes `00_initial.md`")]),
         (DC_SKILL, dc_skill_problems, [
-            ("**At a `CLEAR` on gate G0, G1 or G2**", "**At a `CLEAR` on gate G1 or G2**"),
+            ("**At a `CLEAR`, or after a carry (rule 4), on gate G0, G1 or G2**",
+             "**At a `CLEAR`, or after a carry (rule 4), on gate G1 or G2**"),
             ("Foundation plan variant: discovery, then requirements",
              "Foundation plan variant: requirements"),
             ("(gates G0 and G1 always)", "(gate G1 always)"),

@@ -106,7 +106,12 @@ For every request, in this order (detail: `references/intake.md`):
    ```
 
    Describe, do not dump: a path and a key, never a value. The item body is where the
-   rationale lives; there is no separate decision log. The short display name's rules and
+   rationale lives; there is no separate decision log. A request for a foundation (the
+   `foundation` skill) is filed as its umbrella U, tag and ref only, `$WI add
+   "Foundation: <project>" -t epic --tag foundation-phase --ref <series path> --json`; an
+   item already filed for it is converted, `$WI set <id> tags <its tags>,foundation-phase`
+   and `$WI set <id> refs <its refs>,<series path>`. Neither writes a `foundation <slug>:`
+   line: the run's Frame writes U's line last. The short display name's rules and
    what each exit from `add` means: `references/intake.md` § Step 1.
 
 2. **Peer requests.** A message from another session (SendMessage, `/peers`) is a request to
@@ -165,6 +170,8 @@ $WI add "<feature>" -t feature --parent <request-id> \
   feature**, never as a separate item.
 - A request that is already one landable feature stays one item. Do not manufacture
   structure.
+- A foundation umbrella (tagged `foundation-phase`) is not factored: its run's Frame files
+  its phase items, and its plan's features are filed at gate G3.
 - Say what you factored and why in the parent item's body, not in the transcript.
 - Factoring a series whose plan item carries findings (`findings: carried`, the
   `dev-cycle` skill's `references/bindings.md` § Decisions) copies them into each
@@ -189,6 +196,12 @@ would ask the operator. Its Step 6 is the Report below. Your bindings, each in f
 - **Terminal action**: `git merge --no-ff` into local `main`; the push is yours, after the
   Report; another base is never pushed.
 - **Series home**: `$MAIN/.claude-sandbox/investigations/<slug>/`, never a custody edit.
+
+**A foundation item** (tagged `foundation-phase`) runs its own record when its foundation
+line is absent, `umbrella`, `lite` or `reopen <what>`; only a phase-kind line redirects to
+its `parent`, the umbrella (the `dev-cycle` skill's Step 0.2). An item whose umbrella's
+record, or a reopen whose record, this session's cycle already holds is not dispatched a
+second time.
 
 Dispatch a dependency group in one message, one cycle per item; a later group starts only
 after everything it depends on has landed (a fable pin running out mid-group:

@@ -15,10 +15,10 @@ round finds its next consequence.
 | **Answer locally** | the answer touches no phase-1 or phase-2 artifact | in the current phase's serial (Confirmed Assumptions) | none |
 | **Reopen architecture** | the answer changes any phase-2 artifact (an ADR, a contract, the terms of an interface the claim names, the threat and privacy model, context and containers, the strategy or traceability, a risk) and no phase-1 artifact | a serial `NN_reopen-<what>.md`: `Supersedes` names the changed artifact; a superseding ADR when an ADR changes; an impact list (the features, contracts and other phase-2 artifacts it touches) | gate G2 re-runs on the delta; the operator approves any one-way ADR change and any change to an interface's terms; gate G3 re-runs only for the features the impact list names |
 | **Reopen requirements** | the answer adds or changes any phase-1 artifact (the intent, a goal or non-goal, a requirement, a quality scenario, a constraint, a glossary meaning, the claim or the neighbours table, except an interface's terms) | a serial `NN_reopen-<what>.md`: `Supersedes` names the changed requirement; an impact list read off the traceability table (the ADRs, contracts and features it touches); the touched artifacts revised in the same serial or the next | gate G1 re-runs on the delta only, and the operator approves the change; G2 and G3 re-run only for what the impact list names |
-| **Hold** | a question the current phase does not need | a Held row: question, needed by, owner; with a store, a `decision N:` line on the foundation item, so `wi needs-input` lists it | a gate passes with holds when nothing it approves depends on one (the reviewer checks this). The wake is the phase or feature named in "needed by"; a feature filed with a hold on it is put to `wi groom` until the hold is answered |
+| **Hold** | a question the current phase does not need | a Held row: question, needed by, owner; with a store, a `decision N:` line on the foundation item, the umbrella U (never on a phase item, which holds only its gate's decision), so `wi needs-input` lists it | a gate passes with holds when nothing it approves depends on one (the reviewer checks this). The wake is the phase or feature named in "needed by"; a feature filed with a hold on it is put to `wi groom` until the hold is answered |
 | **Factor out** | an aspect with its own aim, another repo's claim, or a later horizon | a non-goal or a Later row; a follow-up work item (`--parent` the foundation item, or `--ref` the series); the seam kept for it, as a constraint | none; the seam is checked at gate G2 |
-| **Probe ahead** | a risk or held question only building can answer, or data that must start accruing now because it cannot be rebuilt later | a timeboxed spike as its own work item; its result recorded as evidence in the phase that needed it. A probe that ships freezes its contract on purpose, with an ADR | none; never a substitute for a gate |
-| **Re-size** | the problem is bigger or smaller than the size chosen | one line in Confirmed Assumptions; lite → full splits the next serial into phases | the new size's gates apply from here |
+| **Probe ahead** | a risk or held question only building can answer, or data that must start accruing now because it cannot be rebuilt later | a timeboxed spike as its own work item (`-t spike --parent <U>`, untagged: it is no phase item); its result recorded as evidence in the phase that needed it. A probe that ships freezes its contract on purpose, with an ADR | none; never a substitute for a gate |
+| **Re-size** | the problem is bigger or smaller than the size chosen | one line in Confirmed Assumptions; lite → full splits the next serial into phases, files the remaining phase items (`references/state.md` § The work item) and writes U's foundation line `umbrella`; full → lite drops each phase item not started, after a note naming the re-size, and writes U's line `lite` | the new size's gates apply from here |
 
 The three answer tiers partition the artifacts of `references/artifacts.md`: an answer that
 touches a phase-1 artifact reopens requirements; one that touches a phase-2 artifact and no
@@ -52,7 +52,10 @@ change to the terms, and its reopen serial revises both.
 2. **Read the impact off the traceability table.** For a requirement or quality scenario,
    every mechanism, ADR, contract and feature its row reaches; for a phase-2 artifact,
    every feature and contract that cites it. That list is the impact list.
-3. **Write the reopen serial** at the next free number: `NN_reopen-<what>.md`, its
+3. **File the reopen** with a store, as its own item claimed at once by its filer
+   (`references/state.md` § The work item, A reopen): it runs in its own record, and its
+   impact list never names a gate U still holds open, which stays U's.
+4. **Write the reopen serial** at the next free number: `NN_reopen-<what>.md`, its
    `Supersedes` block naming each changed artifact by serial, section and id, then the
    change, then the impact list. Revise the touched artifacts in the same serial, or in the
    next when the revision is large. An ADR is never edited: a new ADR supersedes it, and the
@@ -60,12 +63,12 @@ change to the terms, and its reopen serial revises both.
    regenerated with it marks the gate it re-runs, and every later gate its impact list
    names, `re-run after <this serial>` in that gate's row (`references/state.md` § The
    Foundation block).
-4. **Re-run the gate on the delta.** The reviewer gets the reopen serial and the impact
+5. **Re-run the gate on the delta.** The reviewer gets the reopen serial and the impact
    list, not the whole phase (`references/gates.md` § 2). The operator approves per the
    gate's rule; a requirements reopen always comes to them.
-5. **Re-run later gates only for what the impact list names.** A later gate already passed
+6. **Re-run later gates only for what the impact list names.** A later gate already passed
    stays passed for everything the list leaves out.
-6. **Regenerate `INDEX.md`**, its Foundation block naming the reopen and the gates it
+7. **Regenerate `INDEX.md`**, its Foundation block naming the reopen and the gates it
    re-ran (`references/state.md`).
 
 A reopen after gate G3, once features are filed, is the same procedure; the features its

@@ -1,4 +1,5 @@
-"""No dollar budget in dev-cycle, investigate and librarian-mode (item 3afc, F1 and F3; answer 416).
+"""No dollar budget in dev-cycle, investigate, librarian-mode and foundation (item 3afc, F1
+and F3; answer 416; foundation's files added by item 2db6, F2).
 
 The operator ruled (answer 416) that the dev cycle keeps no dollar budget: agent work on a
 subscription is weighed in time and weekly quota. This test holds the text to that:
@@ -51,9 +52,15 @@ LIB_SKILL = "librarian-mode/SKILL.md"
 CYCLE_BINDINGS = "librarian-mode/references/cycle-bindings.md"
 DECIDE_ALONE = "librarian-mode/references/decide-alone.md"
 BUDGET = "librarian-mode/references/budget.md"
+FOUND_SKILL = "foundation/SKILL.md"
+FOUND_STATE = "foundation/references/state.md"
+FOUND_GATES = "foundation/references/gates.md"
+FOUND_MOVES = "foundation/references/moves.md"
+FOUND_ARTIFACTS = "foundation/references/artifacts.md"
 
 FILES = [SKILL, BINDINGS, RECORD, RESUME, ROUTING, AGENT_BRIEF, REVIEW_BRIEF, FIX_LOOP,
-         TROUBLE, INV_FORMAT, LIB_SKILL, CYCLE_BINDINGS, DECIDE_ALONE, BUDGET]
+         TROUBLE, INV_FORMAT, LIB_SKILL, CYCLE_BINDINGS, DECIDE_ALONE, BUDGET,
+         FOUND_SKILL, FOUND_STATE, FOUND_GATES, FOUND_MOVES, FOUND_ARTIFACTS]
 
 PATTERNS = {
     "P1": r"\$[0-9]",
@@ -82,6 +89,8 @@ ALLOW = [
                "same)"),
     (BINDINGS, "(and an older phase's `cost:` must-fix count)"),
     (BINDINGS, "the older record's `cost:` line recorded"),
+    # the foundation loop's rule 4 says its record carries none
+    (SKILL, "A foundation record holds no `budget:` line"),
 ]
 
 PINNED = [

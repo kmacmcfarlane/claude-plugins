@@ -385,8 +385,11 @@ the delta and the operator approves the change; or gate G2 re-runs on the delta 
 operator approves any one-way ADR change and any change to an interface's terms). Options:
 
 - (a) **reopen, and this item stops** — the reopen is filed as its own item under the
-  foundation item (`$WI add … --parent <foundation id>`; no store: Step 6's `open
-  questions:`) and run as a foundation reopen (SKILL.md § Step 1, the foundation bullet);
+  foundation item, the umbrella U the block's `Item:` names, and claimed at once by its
+  filer (`$WI add "<reopen>" --parent <U> --tag foundation-phase --desc "foundation
+  <slug>: reopen <what>" --ref <series path>`, then `$WI claim <reopen id>`; no store: Step
+  6's `open questions:`), and run as a foundation reopen, dispatched as its own target with
+  its own record (SKILL.md § Step 1, the foundation bullet, rules 1 and 2);
   this item is handed back `$WI handoff <id> --blocked "awaiting the reopen <reopen id>"`,
   nothing landed. Once the reopen passes its gates, the stopped item is re-dispatched from
   its record with the changed artifact named in its acceptance, through a full review;

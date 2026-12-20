@@ -112,6 +112,25 @@ only on a `CLEAR` recorded against the current HEAD sha.
    The record sink is `<scratchpad>/dev-cycle/<slug>/record.md`, `<slug>` being
    `<branch>` with every `/` written `-`, unless a work item or plan is also named.
 
+   **The redirect** (the foundation bullet's rule 1, Step 1). A target tagged
+   `foundation-phase` runs its own record when its foundation line — the latest
+   `foundation <slug>: <kind>` Notes line, else its description's first line — is absent,
+   `umbrella`, `lite` or `reopen <what>`; only a phase-kind line (`discovery`,
+   `requirements`, `architecture`, `plan`) redirects to its `parent`, the umbrella U, and
+   the run is U's. An untagged item whose words ask for the `foundation` skill is converted
+   first, tag and ref only, and runs itself:
+
+   ```bash
+   $WI set <id> tags <its tags>,foundation-phase
+   $WI set <id> refs <its refs>,<series path>
+   ```
+
+   A cycle brief that asks for one files U with `$WI add "Foundation: <project>" -t epic
+   --tag foundation-phase --ref <series path> --json`. A series slug whose `INDEX.md`
+   carries a `## Foundation` block runs that series' record: U, its block's `Item:`
+   (store-less, `<scratchpad>/dev-cycle/<slug>/record.md`). No conversion and no add
+   writes a `foundation <slug>:` line: U's line is the Frame's last write (rule 3).
+
 3. **Resolve the ten bindings** from the caller, or standalone by
    `references/bindings.md`, the Record sink first: before anything below writes a line
    or adds a worktree, Step 0.4 reduces the record and the repository as they stand, so
@@ -133,6 +152,9 @@ only on a `CLEAR` recorded against the current HEAD sha.
    target resolved (`review`), `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series
    path (`plan`). Every later
    step reads it from this line, never rebuilding it (`references/record-lines.md`).
+   When the target resolves to a foundation record (rule 1), Step 0.3 writes no `target:`
+   line: the foundation loop writes each step's `target:` line, and that pair is the run's
+   pair. Step 0.4 still reduces first, as above.
 
 4. **Resume.** Reduce the record sink, as Step 0.3 found it before writing, to one
    state, then take the one action that state names: `references/resume.md`, the same
@@ -176,23 +198,121 @@ the plan agent revises, by a new serial.
   then Step 6. With a work item: `$WI claim <id>` before the plan dispatch (unless
   already yours); after `CLEAR`, `$WI done <id> --note <series path>`, or
   `$WI handoff <id>` naming the series while blocking questions are open.
-- **A foundation run** — a `plan` target whose item or brief asks for the `foundation`
-  skill, or whose series' `INDEX.md` carries a `## Foundation` block — takes the bullet
-  above with three changes. **One phase per plan dispatch**, with
-  `references/agent-brief.md` § Foundation plan variant: discovery, then requirements, then
-  architecture, then the plan (`all` once for a lite run), each reviewed with the
-  plan-review variant's foundation checklist, all inside the run's one cap. **At a `CLEAR`
-  on gate G0, G1 or G2** the item is handed off, never closed, whether or not blocking
-  questions are open: put the gate decision to the operator when the Foundation block's
-  Operator cell says `needed` (gates G0 and G1 always), record its answer, run
-  `$WI handoff <id>` naming the series and the next phase, and dispatch that phase — the
-  next phase of the same run, not Step 6. An answer to revise or reopen dispatches the
-  planner with the operator's words instead, and the gate re-runs. An adopt answer at gate
-  G0 ends the run as the `foundation` skill's `references/state.md` § The work item, After
-  an adopt, says, then Step 6. **At gate G3** the plan decision always goes to the
-  operator, carrying a short architecture summary when gate G2 was reported rather than
-  approved; after they approve it, file the work and close the item exactly as the
-  `foundation` skill's `references/state.md` § The work item says, then Step 6.
+- **A foundation run** — a target the redirect (Step 0.2) resolves to a foundation
+  record: an item tagged `foundation-phase`, a `plan` target whose item or brief asks for
+  the `foundation` skill, or a series whose `INDEX.md` carries a `## Foundation` block.
+  Its record is the umbrella's, U's item body (store-less, the scratchpad record, the
+  series slug standing in for `<U>` in every ref, worktree and branch name below:
+  `<slug>:<step>`, `<slug>-<step>`); the phase items it files hold the gate decisions (the
+  `foundation` skill's `references/state.md` § The work item). It takes the bullet above
+  with seven rules:
+
+  1. **Redirect** — Step 0.2's, and Step 0.3 writes nothing on a foundation record. The
+     librarian says the same in one line, and never dispatches a second cycle on a record
+     its cycle holds.
+  2. **The loop.** The loop starts wherever the `foundation` skill's `references/state.md`
+     § Finding the place puts it, never at the Frame unconditionally, and goes on until
+     that table says finished. At each step it reads the table (first match wins), then:
+     - **The pair.** Keep the record's last pair when its ref is `<U>:<the step § Finding
+       the place names now>` (a reopen's record: `<R>:<step>`); otherwise write that
+       step's pair (rule 7). The keep yields to a gate answer that ends the pass. A pair is
+       never kept when its gate decision was answered (c) revise, or (d) reopen and that
+       reopen's item is done (store-less: its `reopen <what> closed` line exists): the step
+       writes a fresh pair with the same ref. **Where the fresh pass reads the answer**:
+       its planner dispatch reads the operator's revise words from the pair before — the
+       `answer N:` on the phase item that the earlier pair's `gate:` rider names
+       (store-less, the `answer:` line in that pair) — and its signal carries
+       `foundation <phase>` (`references/agent-brief.md` § Foundation plan variant). On
+       resume, a fresh pair with nothing after it is kept, so the answer is acted on once.
+       While row 0's adopt path waits (the `foundation` skill's `references/state.md`
+       § Finding the place, Only at a phase boundary), the loop keeps the older pair as the
+       current step's pair, whatever its ref, and writes no `<U>:<step>` pair.
+     - **The claim.** Claim the step's item, `$WI claim <item>`, unless it is already
+       yours, and never a done item: the phase item for a phase step, U for the Frame and
+       in lite, the reopen item in a reopen's record. Each step claims its item when it
+       opens its pair. An item another session holds is never taken: ask through the
+       decision channel before working that phase.
+     - **A phase step**: one plan dispatch with `references/agent-brief.md` § Foundation
+       plan variant: discovery, then requirements, then architecture, then the plan (`all`
+       once for a lite run), each reviewed with the plan-review variant's foundation
+       checklist, each phase in its own pair, under that pair's cap (rule 4).
+     - **A phase place under `Driver: session`** (the block's field: a standalone
+       foundation session drafts that phase with the operator): the loop opens no pair,
+       writes nothing, and reports "the session drives <phase>"; the run ends.
+     - **Row 1, an open reopen**, ends U's loop: `$WI handoff U --next "reopen <what>
+       (<reopen id>)"`, and the reopen is dispatched as its own target, its own record
+       (rule 1); standalone, the session runs the reopen next and returns to U's run when
+       it closes.
+  3. **The Frame** (row 0) is the orchestrator's own step, like Step 0.2's cycle brief: it
+     reads the claim, README, CLAUDE.md, any prior series and the store's open items, and
+     raises one decision, recorded as a `decision:` under the `target: plan <U>:frame
+     <series path>` pair, so a resume reads S1 and GATEs it: the size; the spike list and
+     any waiver; the prior-art spike's research intensity; where the docs live (first run
+     only); the pre-filed candidates to ask about. On its answer, in order: file the phase
+     items (or adopt them, row 0's adopt path), park the provisional features, set U's
+     deps (`$WI set U deps <its deps>,<plan item>`), and last write U's line, `$WI note U
+     -- "foundation <slug>: <umbrella | lite>"`. A run that dies before the last write
+     meets row 0 again: the Frame finds its answer already recorded, re-runs the filing
+     (idempotent by foundation line) and writes the line, never asking again.
+  4. **The cap, per pair.** A foundation record holds no `budget:` line and runs no spend
+     check (answer 416). Each step's `target:` line opens its pair, and every count reads
+     the current pair: ROUNDS, FRESH, RETRIES, VARIANT, the round tally's `must-fix:` lines
+     and CAP (`references/resume.md` § The reduction). `references/bindings.md`
+     § Decisions, What a cap ends in (§ Step 4.3) applies unchanged to each pair: a gate's
+     phase pair (`target: plan <U>:<step>`) as a plan. The Frame pair (`target: plan
+     <U>:frame`) dispatches nothing and counts no review. Foundation adds only these:
+     - **The `must-fix:` phase word** is `plan` in a phase pair and `build` in a landing
+       pair (`target: full <U>:<step>`).
+     - **A carry's home.** A phase pair's open findings are carried in two cases: a
+       caller's stop and carry at the cap, or the end of a round the operator granted at a
+       cap. Standalone, every plan cap is raised instead of stopped, so a standalone phase
+       pair carries only at a granted round's end. The `findings: carried` block goes into
+       the record: U's, a reopen's own, or store-less, the scratchpad record.
+     - **After any carry**, the step's gate decision is raised with the carried findings,
+       even at a `reported` gate (below).
+     - **A fresh pair per pass.** A pair whose gate was answered with revise (option (c)),
+       or with a reopen (option (d)) whose reopen is now closed, is never kept: the step
+       writes a fresh pair with the same ref, and its count starts at zero (rule 2). A
+       resume of the same step otherwise keeps its pair and its count.
+
+     A reopen's record counts the same way, in its own `<R>:<step>` pairs.
+  5. **The foundation close.** A phase item closes when its gate passes, right after the
+     gate's line: `$WI done <phase item> --note <series path>` (discovery at its `G0
+     passed` line, requirements at G1's, architecture at G2's); the plan item after the
+     filing, then U after the plan item. In lite nothing closes before the filing, and U
+     closes after it. Under `Driver: session` the close then writes `$WI handoff <next
+     phase item> --next "phase <kind>: the session drives it"`. In a reopen's record every
+     step claims, raises on and closes the reopen item, never the original phase item.
+  6. **Gate decisions on phase items.** Before raising a gate decision, read the phase item
+     for an unanswered decision of that gate (its headline names `gate G<n>`): one found is
+     reused, and only the rider is written. Otherwise `$WI raise <phase item>`. Either way
+     U's record gets the rider `gate: G<n> decision N on <phase item>`
+     (`references/record-lines.md`), read by `references/resume.md` § The reduction, fact
+     7's gate-scoped arm; U never carries a copy, so `wi needs-input` lists it once. Holds
+     are raised on U. Store-less there are no phase items and no `gate:` riders: every
+     decision is in the record and read by the state-scoped arm.
+  7. **The second `target:` writer** is the loop: it writes each step's pair as
+     `target: plan <U>:<step> <series path>` (`references/record-lines.md`, `target:`).
+
+  **At a `CLEAR`, or after a carry (rule 4), on gate G0, G1 or G2** U is handed off, never
+  closed, whether or not blocking questions are open: put the gate decision to the operator
+  (rule 6) when the Foundation block's Operator cell says `needed` (gates G0 and G1
+  always), record its answer; on an approval write the gate's line, close its phase item
+  (rule 5), run `$WI handoff U` naming the series and the next phase, and go on with the
+  loop — the next phase of the same run, not Step 6. An answer to revise, or a reopen's
+  return, opens a fresh pair (rule 2) and the gate re-runs. An adopt answer at gate G0 ends
+  the run as the `foundation` skill's `references/state.md` § The work item, After an
+  adopt, says, then Step 6. After a carry the gate decision is always raised, a `reported`
+  G2 included, with the carried findings verbatim. Its options are the `foundation`
+  skill's `references/gates.md` § 3's: (a) approve, the findings carried into the
+  Acceptance of every build dispatched from the series (`references/bindings.md`
+  § Decisions, What a cap ends in, step 2); (b) approve with holds; (c) revise (a fresh
+  pair, rule 2); (d) reopen an earlier phase; (z) decide later. A gate passed this way
+  gets a `G<n> passed <date> (<repo>#<N>)` line, never `reported`. **At gate G3**, at a
+  `CLEAR` or after a carry, the plan decision always goes to the operator, carrying a
+  short architecture summary when gate G2 was reported rather than approved; after they
+  approve it, file the work and close the plan item and U exactly as the `foundation`
+  skill's `references/state.md` § The work item says, then Step 6.
 - **A feature in full mode:** no separate dispatch; the implementer runs /investigate
   then /implement in its worktree, each in its orchestrated mode (each skill's § Running
   under an orchestrator), as the brief's dev-flow block directs

@@ -113,6 +113,16 @@ Work
   - your own `doing` items with no agent in flight and no unanswered decision — an item
     handed off after a rate limit, or one whose decision the operator has since
     answered. dev-cycle claims before its Agent call, so these never show as ready.
+  - **a foundation run**, as one row: its umbrella's. Every open phase item of an
+    umbrella is folded into the umbrella's row, never a row of its own, and its decisions
+    stay Groom rows. An umbrella (`foundation-phase`, its line `umbrella`) is
+    **waiting**, never dispatched and never a resume row, while (a) any of its phase
+    items holds an unanswered decision, (b) an open reopen of its series exists, or (c)
+    its place is a phase step and its block reads `Driver: session`; its `next` then says
+    `waiting (<decision N on <phase item> | reopen <plain name> | the session drives
+    <phase>>)`, and a phase item under it is never dispatched. Otherwise the row's `next`
+    is `dispatch now` or `resume`, and the dispatch runs the umbrella's record (the
+    `dev-cycle` skill's Step 0.2).
 
   `next` says what happens to each row: `dispatch now`, `resume`, `after <plain name>`
   (a dependency or the same files; its tag too when the message has not yet shown that
