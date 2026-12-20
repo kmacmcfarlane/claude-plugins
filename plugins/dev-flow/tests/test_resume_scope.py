@@ -28,6 +28,15 @@ reducing before it writes, `budget:` named in § The reduction only where the pa
 defined (an older record's line no fact reads), and CAP read from ROUNDS alone; each is
 proved by a mutant.
 
+Item a4ef adds the one state that writes before its action: S7 on a cleared `plan` pair,
+when this run's own path is `full` and the plan's after-`CLEAR` tail has run, writes the
+fresh `target: full` line and reduces again, to S1 (resume.md § The state table, A build on
+a planned item). The model reads the arm's clauses from that paragraph; fixtures
+xiii-xix drive it: the build starts (item done, item handed off with its questions
+answered, store-less), while a tail not run, a re-plan, a pending blocking question and one
+never raised stay S7 with nothing written. Each clause's mutant changes a fixture's outcome, and SKILL.md's
+Step 0.3 and 0.4, the S7 row and record-lines.md point at the arm.
+
 Standard library only. Run from plugins/dev-flow:
 
     python3 -m unittest discover -s tests -q
@@ -734,6 +743,188 @@ class TestText(Base):
         skill = SKILL.read_text(encoding="utf-8")
         self.assertFalse(step_03_missing(skill))
         self.assertTrue(step_03_missing(drop(skill, STEP_03)))
+
+
+# ---- a4ef: a build on a planned item ------------------------------------------------
+
+BUILD_HEAD = "**A build on a planned item.**"
+# the arm's clauses, each a model flag
+BUILD_CLAUSES = {
+    "ARM": "S7 on a `plan` pair, when this run's own path is `full`",
+    "TAIL": "and the plan run's after-`CLEAR` tail has run",
+    "GATE": "`PENDING`, or `NONE` with one open (never raised), → § The GATE, and nothing "
+            "is written;",
+    "WRITE": "Step 0.3 writes this run's `target: full <ref> <workspace>` line,",
+    "AGAIN": "and Step 0.4 reduces again:",
+    "TAIL_OPEN": ("An item whose tail has not run is the plan run interrupted: S7 takes the "
+                  "tail up as `plan` says, then Step 6,"),
+    "REPLAN": "An explicit `plan` on a cleared plan (a re-plan) never takes it:",
+}
+S7_POINTER = ("then Step 6 — unless this run builds on the plan (below, A build on a "
+              "planned item)")
+SKILL_POINTERS = (
+    "a build on a planned item writes its own `target:` line — after a cleared plan pair, "
+    "once Step 0.4 has read S7 (`references/resume.md` § The state table, A build on a "
+    "planned item)",
+    "so does S7 on a cleared plan pair when this run builds on it, which writes and reduces "
+    "again, to S1 (`references/resume.md` § The state table, A build on a planned item)",
+)
+RECORD_LINES = DEV_CYCLE / "references" / "record-lines.md"
+RECORD_POINTER = ("A build on that plan is mode `full`: its line is written after Step 0.4 "
+                  "reads the cleared plan pair as S7, and the record is reduced again "
+                  "(`resume.md` § The state table, A build on a planned item).")
+EVERY = ALL | set(F2_CLAUSES)
+
+
+def build_paragraph(text):
+    table = section(text, "## The state table")
+    start = table.index(BUILD_HEAD)
+    end = table.index("\n\n", start)
+    return table[start:end]
+
+
+def build_flags(text):
+    """The arm's clauses the paragraph carries (none when it is gone)."""
+    try:
+        para = collapse(build_paragraph(text))
+    except ValueError:
+        return set()
+    return {name for name, clause in BUILD_CLAUSES.items() if collapse(clause) in para}
+
+
+def run(record, flags, fresh_ats, path, tail, open_qs=False):
+    """Step 0.4 then its action, for a run whose own path is `path`, whose item's tail
+    reads `tail` ("done", "handoff", "open", or None store-less), and whose plan holds a
+    blocking open question when `open_qs`. Returns (state, the record as the run leaves
+    it)."""
+    state, facts = reduce(record, EVERY, fresh_ats)
+    if not (state == "S7" and mode_of(record) == "plan" and "ARM" in flags):
+        return state, record
+    if path != "full" and "REPLAN" in flags:
+        return state, record
+    if tail == "open" and "TAIL" in flags:
+        return state, record
+    if "GATE" in flags and (facts["GATE"] == "PENDING"
+                            or (facts["GATE"] == "NONE" and open_qs)):
+        return state, record
+    if "WRITE" not in flags:
+        return state, record
+    written = record + [f"target: full x-1a2b {WT}"]
+    if "AGAIN" in flags:
+        state = reduce(written, EVERY, fresh_ats)[0]
+    return state, written
+
+
+BLOCKING = "decision: blocking OQ2 — which base? — options: (a) main [recommended] | (b) dev"
+BUILD_FIXTURES = {
+    # (record, this run's path, the tail, a blocking question open, the state, whether
+    # the run wrote the line)
+    "xiii_plan_done_then_build": (PLAN_PAIR, "full", "done", False, "S1", True),
+    "xiv_handoff_answered_then_build": (
+        PLAN_PAIR + [BLOCKING, "answer: blocking OQ2 — (a) main"], "full", "handoff",
+        True, "S1", True),
+    "xv_store_less_then_build": (PLAN_PAIR, "full", None, False, "S1", True),
+    "xvi_tail_not_run": (PLAN_PAIR, "full", "open", False, "S7", False),
+    "xvii_replan": (PLAN_PAIR, "plan", "done", False, "S7", False),
+    "xviii_blocking_pending": (PLAN_PAIR + [BLOCKING], "full", "handoff", True, "S7",
+                               False),
+    "xix_store_less_never_raised": (PLAN_PAIR, "full", None, True, "S7", False),
+}
+# the fixture whose outcome each clause's removal changes (TAIL and TAIL_OPEN: below)
+BUILD_MUTANTS = {
+    "ARM": "xiii_plan_done_then_build",
+    "GATE": "xviii_blocking_pending",
+    "WRITE": "xiii_plan_done_then_build",
+    "AGAIN": "xiii_plan_done_then_build",
+    "REPLAN": "xvii_replan",
+}
+
+
+class TestBuildOnAPlannedItem(Base):
+    """a4ef: a build on a cleared plan pair writes its `full` line and reduces to S1."""
+
+    def setUp(self):
+        self.flags = build_flags(self.text)
+
+    def outcome(self, name, flags):
+        record, path, tail, open_qs, _, _ = BUILD_FIXTURES[name]
+        state, written = run(record, flags, {SERIES}, path, tail, open_qs)
+        return state, written != record
+
+    def test_the_paragraph_carries_every_clause(self):
+        self.assertEqual(self.flags, set(BUILD_CLAUSES))
+
+    def test_fixtures(self):
+        for name, (_, _, _, _, want, wrote) in BUILD_FIXTURES.items():
+            with self.subTest(name):
+                self.assertEqual(self.outcome(name, self.flags), (want, wrote))
+
+    def test_the_build_reads_the_fresh_pair(self):
+        record, path, tail, _, _, _ = BUILD_FIXTURES["xiii_plan_done_then_build"]
+        state, written = run(record, self.flags, {SERIES}, path, tail)
+        _, facts = reduce(written, EVERY, {SERIES})
+        self.assertEqual((state, facts["PHASE"], facts["GATE"]), ("S1", "RIDERS", "NONE"))
+        self.assertEqual(mode_of(written), "full")
+        self.assertEqual(written[:-1], record)
+
+    def test_mutants(self):
+        for name, fixture in BUILD_MUTANTS.items():
+            with self.subTest(name):
+                flags = build_flags(drop(self.text, BUILD_CLAUSES[name]))
+                self.assertEqual(flags, self.flags - {name})
+                self.assertNotEqual(self.outcome(fixture, flags),
+                                    self.outcome(fixture, self.flags))
+
+    def test_gate_mutant_never_raised(self):
+        # the GATE clause dropped: a question never raised no longer holds the build
+        flags = build_flags(drop(self.text, BUILD_CLAUSES["GATE"]))
+        self.assertEqual(self.outcome("xix_store_less_never_raised", flags), ("S1", True))
+
+    def test_tail_mutant(self):
+        # the condition dropped: a tail not run starts the build
+        flags = build_flags(drop(self.text, BUILD_CLAUSES["TAIL"]))
+        self.assertEqual(flags, self.flags - {"TAIL"})
+        self.assertEqual(self.outcome("xvi_tail_not_run", flags), ("S1", True))
+
+    def test_tail_not_run_sentence(self):
+        # the case the condition leaves out is said, not inferred
+        flags = build_flags(drop(self.text, BUILD_CLAUSES["TAIL_OPEN"]))
+        self.assertEqual(flags, self.flags - {"TAIL_OPEN"})
+
+    def test_paragraph_gone(self):
+        mutated = drop(self.text, build_paragraph(self.text))
+        self.assertEqual(build_flags(mutated), set())
+        self.assertEqual(self.outcome("xiii_plan_done_then_build", set()), ("S7", False))
+
+    def test_other_cases_unchanged(self):
+        # every other fixture, run through the arm, reduces and writes as before
+        for name, (record, fresh_ats, want) in FIXTURES.items():
+            with self.subTest(name):
+                self.assertEqual(run(record, self.flags, fresh_ats, "full", "done"),
+                                 (want, record))
+        for name, (record, fresh_ats) in ONE_PAIR.items():
+            before = reduce(record, EVERY, fresh_ats)[0]
+            if before == "S7" and mode_of(record) == "plan":
+                continue  # the arm's own case, driven above
+            with self.subTest(name):
+                self.assertEqual(run(record, self.flags, fresh_ats, "full", "done"),
+                                 (before, record))
+
+    def test_s7_row_points_at_it(self):
+        table = collapse(section(self.text, "## The state table"))
+        self.assertIn(S7_POINTER, table)
+        self.assertNotIn(S7_POINTER, collapse(section(drop(self.text, S7_POINTER),
+                                                       "## The state table")))
+
+    def test_skill_and_record_lines_point_at_it(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        for pointer in SKILL_POINTERS:
+            with self.subTest(pointer[:40]):
+                self.assertIn(pointer, collapse(skill))
+                self.assertNotIn(pointer, collapse(drop(skill, pointer)))
+        lines = RECORD_LINES.read_text(encoding="utf-8")
+        self.assertIn(RECORD_POINTER, collapse(lines))
+        self.assertNotIn(RECORD_POINTER, collapse(drop(lines, RECORD_POINTER)))
 
 
 OLD_SPEND_CLAUSE = (", or when the phase's spend, read now as `bindings.md` § Spend budget's "

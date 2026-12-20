@@ -186,7 +186,10 @@ not recorded:
   Every later step reads the workspace from this line instead of reconstructing it. The
   line also opens a phase, and `resume.md`'s ROUNDS counts from the last one. A new plan
   run on a plan that already cleared, with no build since, is the same mode and ref: it
-  writes no new `target:` line, and its reviews count on from the existing one.
+  writes no new `target:` line, and its reviews count on from the existing one. A build on
+  that plan is mode `full`: its line is written after Step 0.4 reads the cleared plan pair
+  as S7, and the record is reduced again (`resume.md` § The state table, A build on a
+  planned item).
 - `intent: <one line>` — `bindings.md` § Intent, `review <branch>` mode with no item or
   plan
 - `decision: <question> — options: <a> | <b> | <c>` — `bindings.md` § Decisions, written
