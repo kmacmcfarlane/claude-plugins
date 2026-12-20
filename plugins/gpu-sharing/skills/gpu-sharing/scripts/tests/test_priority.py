@@ -119,8 +119,8 @@ class Gate(Case):
         self.assertEqual(set(self.holds()), {"b"})
 
     def test_gated_head_stops_the_walk(self):
-        """A gated priority-1 head stops the walk: a later priority-1 ticket behind it stays
-        queued though it fits, on its own request and on a later grant pass."""
+        """A gated priority-1 head: a later priority-1 ticket that fits is gated by the same
+        hold and stays queued; the walk's stop itself is the shared break that Strict pins."""
         self.assertEqual(self.req("a", "shared", 1000, 30, "--priority", 5)[0], 0)
         self.assertEqual(self.req("b", "shared", 1000, 30, "--priority", 1)[0], 3)
         self.assertEqual(self.req("c", "shared", 1000, 30, "--priority", 1)[0], 3)

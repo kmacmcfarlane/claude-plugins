@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helpers import Case, driver, gs, real_dir  # noqa: E402
 
 STATE_KEYS = {"format", "boot_id", "instance", "seq", "holds", "tickets", "freed_bt",
-              "ended"}
+              "ended", "outcomes", "written_ino", "written_mtime_ns", "gen", "foreign_bt"}
 
 
 class Clean(Case):
@@ -136,12 +136,13 @@ class StateDir(Case):
 class Format(Case):
     def test_state_is_written_as_this_format(self):
         """An older script refuses a state holding clean tickets rather than granting them
-        as plain ones: any command rewrites the state at this FORMAT."""
+        as plain ones: any command rewrites the state at format 2 at least (3 while a
+        ticket waits on a dependency; test_deps.Format)."""
         st = self.state()
         st["format"] = 1
         Path(self.dir, "state.json").write_text(json.dumps(st))
         self.req("m", "exclusive", 1000, 30, "--clean")
-        self.assertEqual(self.state()["format"], gs.FORMAT)
+        self.assertEqual(self.state()["format"], 2)
         self.assertGreaterEqual(gs.FORMAT, 2)
 
 

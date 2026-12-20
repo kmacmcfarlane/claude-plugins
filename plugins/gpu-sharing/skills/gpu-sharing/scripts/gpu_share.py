@@ -18,6 +18,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import secrets
 import select
 import shutil
@@ -28,7 +29,9 @@ import sys
 import tarfile
 import time
 
-FORMAT = 2  # 2: clean tickets and ended records; an older script refuses it
+FORMAT = 3  # the highest format this script reads; an older script refuses a higher one
+# save_state stamps 3 while any ticket carries a dependency (an older script would grant
+# past it), else 2 (clean tickets and ended records), so older scripts keep working until then
 STATE, LOCK, CONFIG = "state.json", "lock", "config.json"
 TMP = STATE + ".tmp"
 INIT_PIDNS = "pid:[4026531836]"  # the kernel's initial PID namespace
@@ -79,6 +82,13 @@ FETCH_MIB_MAX = 16384  # the largest --max-mib
 FETCH_ENTRIES_MAX = 10000  # files and folders one fetch packs
 FETCH_DEPTH_MAX = 32  # folders below the tag's own
 FETCH_CHUNK = 1 << 20
+DEPS_MAX = 16  # --after and --after-ok ids on one ticket, in all
+OUTCOMES_MAX = 512  # unreferenced outcomes kept, the newest first
+OUTCOME_KEEP_S = 24 * 60 * 60  # an outcome no ticket names is kept this long
+FOREIGN_KEEP_S = 24 * 60 * 60  # how long an older writer's last write is remembered
+ID_RE = re.compile(r"g-(?:[0-9a-f]{8}|[0-9a-f]{16})")  # an entry id, the only form a dependency takes
+FOREIGN_WARN = ("an older gpu-sharing script has written this state; it will be locked out "
+                "while this ticket waits: update every session and the host copy first")
 NOT_IDLE = ("the card is not idle with no holds: free the resident app (see inspect); a "
             "clean slot is never granted beside it")
 SIGNALS_BY_NAME = {"TERM": signal.SIGTERM, "KILL": signal.SIGKILL}
@@ -101,6 +111,8 @@ EXIT = {
         "recorded)", "free it at the app level; the operator if it stays"),
     9: ("the state was written by a newer format", "update the plugin"),
     12: ("renew: your hold is gone", "stop starting GPU work under it; it was reclaimed or released"),
+    13: ("a dependency ended without success; ticket ended",
+         "check the dependency's outcome; file again if wanted"),
 }
 
 DEFAULTS = {
@@ -144,6 +156,10 @@ class Host:
 
     def sleep(self, s):
         time.sleep(s)
+
+    def fstat(self, fd):
+        """The state file's identity (st_ino, st_mtime_ns) as the filesystem stores it."""
+        return os.fstat(fd)
 
     def boot_id(self):
         with open(os.path.join(self.proc, "sys", "kernel", "random", "boot_id")) as f:
@@ -674,11 +690,15 @@ def load_config(d):
     return cfg, origin, ignored
 
 
-def load_state(d):
+def load_state(d, seen=None):
+    """The state, parsed and checked. seen, a list, gains the opened file's fstat (its
+    identity, for note_foreign under the lock)."""
     path = os.path.join(d, STATE)
     try:
         fd = os.open(STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd(d))
         with os.fdopen(fd, encoding="utf-8") as f:
+            if seen is not None:
+                seen.append(HOST.fstat(fd))
             st = json.load(f)
     except (OSError, ValueError, RecursionError) as e:
         raise Fail(8, f"the state file {path} is unreadable ({type(e).__name__}); "
@@ -693,7 +713,6 @@ def load_state(d):
     for k in ("holds", "tickets"):
         st.setdefault(k, [])
     st.setdefault("seq", 0)
-    st["format"] = FORMAT  # written back as this format: older scripts then refuse it
     bad = shape_problem(st)
     if bad:
         raise Fail(8, f"the state file {path} is malformed at {bad}; left untouched: fix "
@@ -721,14 +740,26 @@ def shape_problem(st):
                  ("tickets", list)):
         if not _is(st.get(k), t):
             return k
-    if "freed_bt" in st and not _is(st["freed_bt"], NUM):
-        return "freed_bt"
+    for k, t in (("freed_bt", NUM), ("foreign_bt", NUM), ("written_ino", int),
+                 ("written_mtime_ns", int), ("gen", int)):
+        if k in st and not _is(st[k], t):
+            return k
+    outcomes = st.get("outcomes", {})
+    # unreferenced outcomes are capped at OUTCOMES_MAX; the ones a waiting ticket names are
+    # kept beside them
+    if not isinstance(outcomes, dict) or len(outcomes) > OUTCOMES_MAX + DEPS_MAX * len(
+            st["tickets"]):
+        return "outcomes"
+    for oid, o in outcomes.items():
+        if not (isinstance(o, dict) and _is(o.get("end"), str) and _is(o.get("bt"), NUM)
+                and ("why" not in o or (_is(o["why"], str) and _is(o.get("code"), int)))):
+            return f"outcomes.{clean(oid)}"
     ended = st.get("ended", [])
     if not isinstance(ended, list) or len(ended) > ENDED_MAX:
         return "ended"
     for i, e in enumerate(ended):
         if not (isinstance(e, dict) and _is(e.get("id"), str) and _is(e.get("why"), str)
-                and _is(e.get("bt"), NUM)):
+                and _is(e.get("bt"), NUM) and ("code" not in e or _is(e["code"], int))):
             return f"ended[{i}]"
     for name, fields in (("holds", HOLD), ("tickets", TICKET)):
         for i, x in enumerate(st[name]):
@@ -741,6 +772,14 @@ def shape_problem(st):
                 return f"{name}[{i}].mode"
             if "clean" in x and not isinstance(x["clean"], bool):
                 return f"{name}[{i}].clean"
+            deps = 0
+            for k in ("after", "after_ok"):
+                v = x.get(k, [])
+                if not (isinstance(v, list) and all(isinstance(a, str) for a in v)):
+                    return f"{name}[{i}].{k}"
+                deps += len(v)
+            if deps > DEPS_MAX:
+                return f"{name}[{i}].after"
             for j, rec in enumerate(x.get("pids") or []):
                 if not (isinstance(rec, dict) and _is(rec.get("pid"), int)
                         and _is(rec.get("start_ticks"), int)):
@@ -763,7 +802,17 @@ def serialize(st):
 
 
 def save_state(d, st):
-    """Temp file, fsync, rename: a reader sees the old state or the new, never a torn one."""
+    """Temp file, fsync, rename: a reader sees the old state or the new, never a torn one.
+
+    The format is computed: 3 while a ticket carries a dependency, else 2. The written
+    file's identity is recorded in it (references/protocol.md § Versions): its times are
+    set to a chosen value with random nanoseconds before the write, and the inode and the
+    mtime as the filesystem stores them are written into the state, so the next load can
+    tell whether another writer (an older script, a hand edit) wrote last."""
+    st["format"] = 3 if any(t.get("after") or t.get("after_ok") for t in st["tickets"]) else 2  # check: computed-format
+    # every write (a refusal's swept state included) keeps outcomes within their own bound:
+    # a sweep adds outcomes and drops tickets, which lowers the bound shape_problem checks
+    prune_outcomes(st, clock())  # check: prune-on-save
     dfd = dir_fd(d)
     tmp = TMP
     try:
@@ -774,8 +823,14 @@ def save_state(d, st):
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
                      0o600, dir_fd=dfd)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
+            chosen = int(time.time()) * 1_000_000_000 + secrets.randbelow(999_999_999) + 1
+            os.utime(fd, ns=(chosen, chosen))  # check: foreign-mtime
+            info = HOST.fstat(fd)  # the value as stored: a coarse filesystem rounds it
+            st["written_ino"], st["written_mtime_ns"] = info.st_ino, info.st_mtime_ns
+            st["gen"] = st.get("gen", 0) + 1
             f.write(serialize(st))
             f.flush()
+            os.utime(fd, ns=(info.st_mtime_ns, info.st_mtime_ns))  # the write moved them
             os.fsync(f.fileno())
         os.replace(tmp, STATE, src_dir_fd=dfd, dst_dir_fd=dfd)
     except BaseException as e:
@@ -1202,12 +1257,143 @@ def expired_job_gone(reading, others, cfg):
     return not before and reading["used"] <= floor + slack
 
 
+# ---------------------------------------------------------------- outcomes and dependencies
+
+def record_outcome(st, xid, end, now, why=None, code=None):
+    """How an entry ended (ok, failed, released, cancelled, reclaimed, broken), for the
+    tickets that name it with --after or --after-ok; for a ticket ended under its waiter,
+    also why and the exit code its wait gets (ended keeps only the newest ENDED_MAX)."""
+    o = {"end": end, "bt": now["bt"]}
+    if why is not None:
+        o.update(why=why, code=code)
+    st.setdefault("outcomes", {})[xid] = o
+
+
+def prune_outcomes(st, now):
+    """Keep an outcome while a waiting ticket names it, else for OUTCOME_KEEP_S; at most
+    OUTCOMES_MAX unreferenced ones, the oldest dropped first."""
+    outs = st.get("outcomes")
+    if not outs:
+        return
+    referenced = {i for t in st["tickets"] for i in t.get("after", []) + t.get("after_ok", [])}
+    kept = {}
+    for oid, o in outs.items():
+        if oid in referenced or now["bt"] - o["bt"] < OUTCOME_KEEP_S:  # check: outcome-keep
+            kept[oid] = o
+    loose = sorted((o["bt"], oid) for oid, o in kept.items() if oid not in referenced)
+    for _, oid in loose[:max(0, len(loose) - OUTCOMES_MAX)]:
+        del kept[oid]
+    st["outcomes"] = kept
+
+
+def after_ok_met(outcome):
+    """--after-ok is met only by a success: a run that exited 0, or release --outcome ok."""
+    return outcome == "ok"  # check: after-ok-needs-ok
+
+
+def dep_state(st, did, kind):
+    """One dependency of kind "after" or "after_ok": "waiting" while the id is a live
+    ticket or hold, else "met" or "failed" by its outcome."""
+    if any(x["id"] == did for x in st["holds"]) or any(x["id"] == did for x in st["tickets"]):
+        return "waiting"
+    o = st.get("outcomes", {}).get(did)
+    if o is None:  # vanished: neither live nor recorded
+        return "met" if kind == "after" else "failed"  # check: dep-vanished
+    if kind == "after":
+        return "met"
+    return "met" if after_ok_met(o["end"]) else "failed"
+
+
+def deps(t):
+    return [(i, "after") for i in t.get("after", [])] + [(i, "after_ok") for i in t.get("after_ok", [])]
+
+
+def deps_met(st, t):
+    """Every dependency of t is met: until then t holds no place in the queue."""
+    return all(dep_state(st, i, kind) == "met" for i, kind in deps(t))
+
+
+def dep_failure(st, t):
+    """The sentence ending t when an --after-ok dependency ended without success, else None."""
+    for i, kind in deps(t):
+        if dep_state(st, i, kind) == "failed":
+            end = (st.get("outcomes", {}).get(i) or {}).get("end", "vanished")
+            return f"dependency {i} ended {end}"
+    return None
+
+
+def end_dependent(st, t, failed, now):
+    """End a ticket whose --after-ok dependency failed: its waiter exits 13."""
+    end_ticket(st, t, failed, now, code=13)
+    return [("dropped", t["id"], t["holder"], failed)]
+
+
+def end_failed_deps(st, now):
+    """End every ticket whose --after-ok dependency failed, repeated until nothing changes:
+    an ended ticket is itself a failed dependency of the tickets after it."""
+    ended, changed = [], True
+    while changed:  # check: dep-fixpoint
+        before = len(ended)
+        for t, failed in [(t, dep_failure(st, t)) for t in list(st["tickets"])]:
+            if failed: ended += end_dependent(st, t, failed, now)  # check: dep-failed-ends
+        changed = len(ended) > before
+    return ended
+
+
+def dep_text(st, t):
+    """t's dependencies and where each stands, for status and a wait's lines:
+    "after-ok g-… (waiting)", "after g-… (met, ended failed)", "after-ok g-… (failed, vanished)"."""
+    parts = []
+    for i, kind in deps(t):
+        o = st.get("outcomes", {}).get(i)
+        state = dep_state(st, i, kind)
+        how = "" if state == "waiting" else (f", ended {o['end']}" if o else ", vanished")
+        parts.append(f"{kind.replace('_', '-')} {i} ({state}{how})")
+    return ", ".join(parts)
+
+
+def placed(st, t):
+    """The tickets that hold a place in the queue as t sees it: t, and every other ticket
+    whose dependencies are met."""
+    return [o for o in st["tickets"] if o is t or deps_met(st, o)]
+
+
+def head_ticket(st):
+    """The first ticket in queue order that holds a place, or None."""
+    for t in queue_order(st["tickets"]):
+        if deps_met(st, t):
+            return t
+    return None
+
+
+def note_foreign(st, info, now):
+    """Under the lock, on every load: when the opened file is not the one this script's last
+    write recorded (another inode, or another mtime to the nanosecond), an older script or a
+    hand edit wrote last; remember when, for FOREIGN_KEEP_S."""
+    if (info.st_ino, info.st_mtime_ns) != (st.get("written_ino"), st.get("written_mtime_ns")):  # check: foreign-compare
+        st["foreign_bt"] = now["bt"]  # check: foreign-sticky
+    elif _is(st.get("foreign_bt"), NUM) and now["bt"] - st["foreign_bt"] >= FOREIGN_KEEP_S:
+        st.pop("foreign_bt")
+
+
+def foreign_recent(st, now):
+    return _is(st.get("foreign_bt"), NUM) and now["bt"] - st["foreign_bt"] < FOREIGN_KEEP_S
+
+
 def sweep(st, reading, cfg, now, boot):
-    """Drop what is provably dead; mark expired no-PID holds that are not, stale."""
+    """Drop what is provably dead; mark expired no-PID holds that are not, stale; end the
+    tickets whose --after-ok dependency failed. Each drop records its outcome."""
     ev = []
     if st.get("boot_id") != boot:
         ev += [("reclaimed", h["id"], h["holder"], "boot-changed") for h in st["holds"]]
         ev += [("dropped", t["id"], t["holder"], "boot-changed") for t in st["tickets"]]
+        # kept outcomes and the last foreign write count from this boot's clock
+        for o in st.get("outcomes", {}).values():
+            o["bt"] = now["bt"]
+        if "foreign_bt" in st:
+            st["foreign_bt"] = now["bt"]
+        for x in st["holds"] + st["tickets"]:
+            record_outcome(st, x["id"], "reclaimed", now)
         st["holds"], st["tickets"], st["boot_id"] = [], [], boot
         st.pop("freed_bt", None)  # boot-time values of another boot mean nothing now
         return ev
@@ -1215,6 +1401,7 @@ def sweep(st, reading, cfg, now, boot):
     for h in st["holds"]:
         if not h["claimed"] and now["bt"] - h["granted_bt"] > h["ttl_s"]:
             ev.append(("reclaimed", h["id"], h["holder"], "unclaimed"))
+            record_outcome(st, h["id"], "reclaimed", now)
         else:
             keep.append(h)
     st["holds"] = keep
@@ -1223,6 +1410,7 @@ def sweep(st, reading, cfg, now, boot):
         states = [procs.state(r)[0] for r in h["pids"]]
         if h["pids"] and all(s == "dead" for s in states):
             ev.append(("reclaimed", h["id"], h["holder"], "pids-dead"))
+            record_outcome(st, h["id"], "reclaimed", now)
         else:
             # records proved dead go (crashed `run --id` wrappers never pile up to the cap)
             h["pids"] = [r for r, s in zip(h["pids"], states) if s != "dead"]
@@ -1237,6 +1425,7 @@ def sweep(st, reading, cfg, now, boot):
         if expired_job_gone(reading, others, cfg):
             st["holds"].remove(h)
             ev.append(("reclaimed", h["id"], h["holder"], "lease-expired"))
+            record_outcome(st, h["id"], "reclaimed", now)
         elif not h.get("stale"):
             h["stale"] = True
             ev.append(("stale", h["id"], h["holder"],
@@ -1245,9 +1434,11 @@ def sweep(st, reading, cfg, now, boot):
     for t in st["tickets"]:
         if now["bt"] - t["polled_bt"] > t["ttl_s"]:
             ev.append(("dropped", t["id"], t["holder"], "ticket-expired"))
+            record_outcome(st, t["id"], "cancelled", now)
         else:
             keep.append(t)
     st["tickets"] = keep
+    ev += end_failed_deps(st, now)
     return ev
 
 
@@ -1275,8 +1466,7 @@ def gating_holds(holds):
 
 
 def gate_count(holds, t):
-    """How many holds the gate reads run at a strictly higher priority than t (a hold with
-    no stored priority, from a state written before priority was stored, counts as 0)."""
+    """How many holds the gate reads run at a strictly higher priority than t."""
     return sum(1 for h in gating_holds(holds) if h.get("priority", 0) > t["priority"])
 
 
@@ -1322,18 +1512,33 @@ def clean_stuck(t, st, reading, cfg):
             and not idle_card(reading, cfg)[0])
 
 
-def end_ticket(st, t, why, now):
-    """Drop a ticket and keep why for its waiter (the newest ENDED_MAX, an hour at most)."""
+def end_ticket(st, t, why, now, code=7):
+    """Drop a ticket and keep why, and the exit code its waiter gets, for its waiter (the
+    newest ENDED_MAX, an hour at most); its outcome is cancelled."""
     st["tickets"].remove(t)
+    record_outcome(st, t["id"], "cancelled", now, why, code)  # check: ended-in-outcome
     kept = [e for e in st.get("ended", []) if now["bt"] - e["bt"] < TTL_MAX_S * 2]
-    st["ended"] = (kept + [{"id": t["id"], "why": why, "bt": now["bt"]}])[-ENDED_MAX:]
+    st["ended"] = (kept + [{"id": t["id"], "why": why, "bt": now["bt"], "code": code}])[-ENDED_MAX:]
+
+
+def ended_rec(st, tid):
+    """Why ticket tid ended under its waiter, and its code: from ended, else from its
+    outcome (one sweep may end more tickets than ended keeps)."""
+    for e in st.get("ended", []):
+        if e["id"] == tid:
+            return e
+    o = st.get("outcomes", {}).get(tid)
+    return o if o and "why" in o else None
 
 
 def ended_why(st, tid):
-    for e in st.get("ended", []):
-        if e["id"] == tid:
-            return e["why"]
-    return None
+    e = ended_rec(st, tid)
+    return e["why"] if e else None
+
+
+def ended_code(st, tid):
+    e = ended_rec(st, tid)
+    return e.get("code", 7) if e else 7
 
 
 def why_not(t, holds, U, passed, reading, cfg, use):
@@ -1367,7 +1572,8 @@ def why_not(t, holds, U, passed, reading, cfg, use):
 def grant_pass(st, reading, cfg, now):
     """Strict order: walk the queue from its head, stop at the first ticket that cannot run.
     Across priorities that wait is by design, not a bound: a lower-priority ticket never runs
-    while a higher-priority one waits."""
+    while a higher-priority one waits. A ticket whose dependencies are not met is passed
+    over: it holds no place and blocks nobody."""
     ev = []
     if reading["measured"] and not reading["ok"]:
         return ev
@@ -1379,9 +1585,12 @@ def grant_pass(st, reading, cfg, now):
     for t in queue_order(st["tickets"]):
         if t["vram_mib"] > cap_of(reading, cfg):
             st["tickets"].remove(t)
+            record_outcome(st, t["id"], "cancelled", now)
             ev.append(("dropped", t["id"], t["holder"],
                        f"over-cap: {t['vram_mib']} MiB can never be granted on this card"))
             continue
+        if not deps_met(st, t):
+            continue  # check: dep-ineligible
         if t["holder"] in {h["holder"] for h in st["holds"]}:
             ev.append(("skipped", t["id"], t["holder"], "its holder already has a hold"))
             continue
@@ -1393,7 +1602,7 @@ def grant_pass(st, reading, cfg, now):
             break  # strict head-of-line: nothing passes the head
         st["tickets"].remove(t)
         h = dict(t)
-        for k in ("polled_bt", "max_wait_s"):
+        for k in ("polled_bt", "max_wait_s", "after", "after_ok"):
             h.pop(k, None)
         h.update(granted_bt=now["bt"], granted_wall=now["wall"], renewed_bt=now["bt"],
                  renewed_wall=now["wall"], claimed=False, pids=[], stale=False,
@@ -1418,6 +1627,7 @@ class Ctx:
 
     def grant(self):
         self.mark_freed()
+        self.events += end_failed_deps(self.st, self.now)  # an entry that just ended may fail one
         self.events += grant_pass(self.st, self.reading, self.cfg, self.now)
 
 
@@ -1429,9 +1639,12 @@ def transact(d, cfg, reading, body):
     The refusal itself goes out unchanged; a failed save of the swept state leaves the old
     state standing, as before, and never replaces the refusal."""
     with locked(d):
-        st = load_state(d)
+        seen = []
+        st = load_state(d, seen)
+        now = clock()
+        note_foreign(st, seen[0], now)
         loaded = json.dumps(st, sort_keys=True)  # snapshots for a refusal, below
-        ctx = Ctx(st, clock(), reading, cfg)
+        ctx = Ctx(st, now, reading, cfg)
         ctx.events += sweep(st, reading, cfg, ctx.now, boot_id())
         ctx.mark_freed()
         swept = json.dumps(st, sort_keys=True)
@@ -1454,11 +1667,15 @@ def find(items, key, value):
     return None
 
 
-def check_one_entry(st, holder):
-    h = find(st["holds"], "holder", holder)
-    if h is not None:
-        raise Fail(7, f"{holder} already holds {h['id']}: release first; waiting while "
-                      "holding can deadlock")
+def check_one_entry(st, holder, t):
+    """One entry per holder, relaxed once: a holder with holds may file one ticket that
+    names every hold it has with --after or --after-ok (it is not placed until they end)."""
+    own_hold_ids = [h["id"] for h in st["holds"] if h["holder"] == holder]
+    if own_hold_ids:
+        if not set(own_hold_ids) <= set(t["after"]) | set(t["after_ok"]):  # check: own-hold-after
+            raise Fail(7, f"{holder} already holds {own_hold_ids[0]}: release first, or file "
+                          f"the next ticket --after {own_hold_ids[0]}; waiting while holding "
+                          "can deadlock")
     t = find(st["tickets"], "holder", holder)
     if t is not None:
         raise Fail(7, f"{holder} already has ticket {t['id']}: one entry per holder; wait "
@@ -1466,7 +1683,7 @@ def check_one_entry(st, holder):
 
 
 def entry_by_holder(st, holder):
-    """The holder's one entry: ('hold', h), ('ticket', t) or (None, None)."""
+    """The holder's hold, else its ticket: ('hold', h), ('ticket', t) or (None, None)."""
     for kind, items in (("hold", st["holds"]), ("ticket", st["tickets"])):
         for x in items:
             if x["holder"] == holder:
@@ -1484,7 +1701,7 @@ def clear_estimate(st, now, t):
         left = h["granted_bt"] + est(h) - now["bt"]
         rem.append(left if left > 0 else 0.25 * est(h))
     ahead = 0
-    for o in queue_order(st["tickets"]):
+    for o in queue_order(placed(st, t)):  # a ticket waiting on dependencies holds no place
         if o["id"] == t["id"]:
             break
         ahead += est(o)
@@ -1558,20 +1775,31 @@ def reading_line(reading, U):
             f"unaccounted {U} MiB")
 
 
-def queue_lines(st, now, mine=None, under=None, behind=None, charges=None, gate=()):
+def queue_lines(st, now, mine=None, under=None, behind=None, charges=None, gate=(),
+                deps=None):
     """Each hold (with the lines under(h) gives, indented), then the queue in order; with
-    behind (the whole queue's tickets), each ticket's "behind N" line under it, counting
-    the higher-priority holds in gate (the whole state's holds) too, and under a ticket the
+    behind (the whole state), each placed ticket's "behind N" line under it, counting the
+    higher-priority holds in gate (the whole state's holds) too, and under a ticket the
     gate holds back the gate's sentence; with charges ({hold id: MiB}), each hold's charge
-    when it is above its budget."""
+    when it is above its budget; with deps (the whole state), under each ticket that names
+    dependencies, where they stand. A ticket whose dependencies are not met holds no
+    place: it gets no behind or gated line."""
     lines = []
     for h in st["holds"]:
         lines.append(hold_line(h, now, (charges or {}).get(h["id"])))
         lines += ["  " + ln for ln in (under(h) if under else [])]
     lines = lines or ["no holds"]
+    full = deps if deps is not None else behind
     for pos, t in enumerate(queue_order(st["tickets"]), 1):
         lines.append(ticket_line(t, pos, now) + (" (yours)" if t["id"] == mine else ""))
-        ln = behind_line(behind, t, gate) if behind is not None else None
+        if full is not None and (t.get("after") or t.get("after_ok")):
+            met = deps_met(full, t)
+            lines.append(f"  {dep_text(full, t)}: "
+                         + ("dependencies met" if met else "waits on its dependencies, "
+                            "holding no place in the queue"))
+            if not met:
+                continue
+        ln = behind_line(placed(behind, t), t, gate) if behind is not None else None
         if ln:
             lines.append("  " + ln)
         if gate_count(gate, t):
@@ -1587,6 +1815,29 @@ def bounded(name, v, lo, hi, lo_open=False):
         raise Fail(2, f"{name} must be a finite number {'above' if lo_open else 'of at least'} "
                       f"{lo} and at most {hi}")
     return v
+
+
+def dep_args(args):
+    """(after, after_ok) from --after and --after-ok: entry ids only, at most DEPS_MAX."""
+    after = list(dict.fromkeys(getattr(args, "after", None) or []))
+    after_ok = list(dict.fromkeys(getattr(args, "after_ok", None) or []))
+    for i in after + after_ok:
+        if not ID_RE.fullmatch(i):
+            raise Fail(2, f"--after and --after-ok take entry ids (g- and 8 or 16 hex digits), "
+                          f"never a name: {clean(i)!r}")
+    if len(after) + len(after_ok) > DEPS_MAX:
+        raise Fail(7, f"a ticket names at most {DEPS_MAX} dependencies in all")
+    return after, after_ok
+
+
+def check_deps(st, t):
+    """Each dependency is a live ticket or hold, or an entry whose outcome is recorded: ids
+    that exist at filing (and ids are random, never reused), so no cycle can form."""
+    live = {x["id"] for x in st["holds"] + st["tickets"]}
+    for i in t.get("after", []) + t.get("after_ok", []):
+        if i not in live and i not in st.get("outcomes", {}):
+            raise Fail(7, f"no ticket, hold or recorded outcome {i}: a dependency names an "
+                          "entry that exists, by the id request, acquire or run printed")
 
 
 def ticket_from(args, cfg, st, now):
@@ -1608,6 +1859,7 @@ def ticket_from(args, cfg, st, now):
         if not cfg["measure"]:
             raise Fail(7, "--clean needs a VRAM reading to see the card at its idle floor, and "
                           "measure is false on this host")
+    after, after_ok = dep_args(args)
     st["seq"] += 1
     return {"id": new_id("g-"), "holder": holder, "purpose": clean(args.purpose),
             "job": clean(args.job or ""), "mode": args.mode, "vram_mib": args.vram,
@@ -1615,14 +1867,15 @@ def ticket_from(args, cfg, st, now):
             "lease_s": cfg["lease_s"] if args.lease is None else args.lease,
             "ttl_s": ttl, "max_wait_s": max_wait * 60, "seq": st["seq"],
             "requested_bt": now["bt"], "requested_wall": now["wall"], "polled_bt": now["bt"],
-            "clean": bool(getattr(args, "clean", False))}
+            "clean": bool(getattr(args, "clean", False)), "after": after, "after_ok": after_ok}
 
 
 def do_request(d, cfg, args, reading):
     def body(ctx):
         st, now = ctx.st, ctx.now
-        check_one_entry(st, clean(args.holder))
         t = ticket_from(args, cfg, st, now)
+        check_deps(st, t)
+        check_one_entry(st, t["holder"], t)
         if reading["ok"] and reading["total"] is not None and args.vram > cap_of(reading, cfg):
             raise Fail(7, f"--vram {args.vram} MiB is above what the card can ever grant "
                           f"({cap_of(reading, cfg)} MiB: total less the reserve)")
@@ -1633,7 +1886,8 @@ def do_request(d, cfg, args, reading):
             granted["claimed"] = True
             return 0, granted, None
         if ended_why(st, t["id"]):
-            return 7, t, {"ended": ended_why(st, t["id"])}
+            return ended_code(st, t["id"]), t, {"ended": ended_why(st, t["id"])}
+        foreign = bool(t.get("after") or t.get("after_ok")) and foreign_recent(st, now)
         warn = None
         est = clear_estimate(st, now, t)
         if t["max_wait_s"] < est:
@@ -1641,9 +1895,11 @@ def do_request(d, cfg, args, reading):
                     f"{round(est / 60)} min); for a long gap use a --max-wait above that "
                     "plus your margin (SKILL.md, Waiting long)")
         U = memory_view(reading, st["holds"], cfg)[0] if reading["ok"] else 0
-        why = why_not(queue_order(st["tickets"])[0], st["holds"], U, 0, reading, cfg,
-                      hold_use(reading, st["holds"], cfg))
-        return 3, t, {"warning": warn, "why": why, "lines": queue_lines(st, now, t["id"]),
+        head = head_ticket(st)
+        why = why_not(head, st["holds"], U, 0, reading, cfg,
+                      hold_use(reading, st["holds"], cfg)) if head else None
+        return 3, t, {"warning": warn, "why": why, "foreign": foreign,
+                      "lines": queue_lines(st, now, t["id"], deps=st),
                       "head": head_lines(d, st)}
     return transact(d, cfg, reading, body)[0]
 
@@ -1669,6 +1925,8 @@ def queued_out(t, extra, cancelled=False, timeout=False):
     lines += extra["lines"]
     if extra.get("warning"):
         lines.append("warning: " + extra["warning"])
+    if extra.get("foreign"):
+        lines.append("warning: " + FOREIGN_WARN)
     return lines
 
 
@@ -1708,33 +1966,48 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
                 return "granted", h, fresh
             t = find(st["tickets"], "id", tid)
             if t is None and ended_why(st, tid):
-                return "ended", None, ended_why(st, tid)
+                return "ended", ended_code(st, tid), ended_why(st, tid)
             if t is None:
                 raise Fail(5, f"no ticket or hold {tid}: it expired, was reclaimed, released "
                               "or cancelled; do not start GPU work under it")
+            held = {h["id"] for h in st["holds"] if h["holder"] == t["holder"]}
+            named = set(t.get("after", [])) | set(t.get("after_ok", []))  # check: stored-deps
+            if held & named:  # check: wait-while-holding
+                if cancel:
+                    st["tickets"].remove(t)
+                    record_outcome(st, tid, "cancelled", now)
+                return "holding", t, sorted(held & named)[0]
             t["polled_bt"] = now["bt"]
             if ttl_s is not None:
                 t["ttl_s"] = ttl_s
-            extra = {"head": head_lines(d, st), "lines": queue_lines(st, now, tid),
-                     "why": why_not(queue_order(st["tickets"])[0], st["holds"],
+            head = head_ticket(st)
+            extra = {"head": head_lines(d, st), "lines": queue_lines(st, now, tid, deps=st),
+                     "why": why_not(head, st["holds"],
                                     memory_view(reading, st["holds"], cfg)[0]
                                     if reading["ok"] else 0, 0, reading, cfg,
-                                    hold_use(reading, st["holds"], cfg)),
-                     "behind": behind_line(st["tickets"], t, st["holds"]),
-                     "behind_n": behind_count(st["tickets"], t),
+                                    hold_use(reading, st["holds"], cfg)) if head else None,
+                     "behind": behind_line(placed(st, t), t, st["holds"]),
+                     "behind_n": behind_count(placed(st, t), t),
                      "behind_holds": gate_count(st["holds"], t)}
             if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:
                 st["tickets"].remove(t)
+                record_outcome(st, tid, "cancelled", now)
                 return "max-wait", t, extra
             if now["bt"] >= deadline:
                 if cancel:
                     st["tickets"].remove(t)
+                    record_outcome(st, tid, "cancelled", now)
                 return "timeout", t, extra
             return "waiting", t, {"ttl_s": t["ttl_s"]}
 
         (kind, x, extra), _ = transact(d, cfg, reading, body)
         if kind == "ended":
-            return 7, [f"ticket {tid} ended: {extra}"], {"ticket": tid, "ended": extra}
+            return x, [f"ticket {tid} ended: {extra}"], {"ticket": tid, "ended": extra}
+        if kind == "holding":
+            return 7, [f"release {extra} first: ticket {tid} names your own hold {extra}, and "
+                       "is placed only once it ends; waiting while holding can deadlock"
+                       + ("; ticket cancelled" if cancel else "")], {
+                "ticket": x, "holding": extra, "cancelled": cancel}
         if kind == "granted":
             if _SIGNALS:
                 return on_signal(d, cfg, tid, ours=extra)
@@ -1765,11 +2038,13 @@ def on_signal(d, cfg, tid, ours=False):
         st = ctx.st
         t = find(st["tickets"], "id", tid)
         if t is not None:
+            record_outcome(st, tid, "cancelled", ctx.now)
             st["tickets"].remove(t)
             return f"ticket {tid} cancelled"
         h = find(st["holds"], "id", tid)
         if h is not None and (ours or not h["claimed"]):
             st["holds"].remove(h)
+            record_outcome(st, tid, "cancelled", ctx.now)
             ctx.grant()
             return f"hold {tid} released before it was used"
         if h is not None:
@@ -1847,14 +2122,18 @@ def cmd_request(d, cfg, args):
             return on_signal(d, cfg, x["id"], ours=(code == 0))
     if code == 0:
         return granted_out(d, x, reading)
-    if code == 7:
-        return ended_out(x, extra)
-    return 3, queued_out(x, extra), {"ticket": x, "warning": extra["warning"]}
+    if code != 3:
+        return ended_out(code, x, extra)
+    data = {"ticket": x, "warning": extra["warning"]}
+    if extra["foreign"]:
+        data["foreign_warning"] = FOREIGN_WARN
+    return 3, queued_out(x, extra), data
 
 
-def ended_out(t, extra):
-    return 7, [f"ticket {t['id']} ended: {extra['ended']}"], {"ticket": t,
-                                                              "ended": extra["ended"]}
+def ended_out(code, t, extra):
+    """A ticket ended in the section that filed it: 7 (not idle) or 13 (a dependency)."""
+    return code, [f"ticket {t['id']} ended: {extra['ended']}"], {"ticket": t,
+                                                                 "ended": extra["ended"]}
 
 
 def cmd_acquire(d, cfg, args):
@@ -1870,13 +2149,16 @@ def _acquire(d, cfg, args):
         if _SIGNALS:
             return on_signal(d, cfg, x["id"], ours=True)
         return granted_out(d, x, reading)
-    if code == 7:
-        return ended_out(x, extra)
+    if code != 3:
+        return ended_out(code, x, extra)
     code, lines, data = wait_loop(d, cfg, x["id"], args.timeout, poll_of(args, cfg),
                                   None, cancel=not getattr(args, "keep_ticket", False))
     if code == 3 and extra.get("warning"):
         lines.append("warning: " + extra["warning"])
         data = dict(data, warning=extra["warning"])
+    if extra.get("foreign"):  # it was queued while an older script could write
+        lines.append("warning: " + FOREIGN_WARN)
+        data = dict(data, foreign_warning=FOREIGN_WARN)
     return code, lines, data
 
 
@@ -1905,12 +2187,20 @@ def cmd_release(d, cfg, args):
             if x is None:
                 raise Fail(5, f"no {'hold' if args.id else 'ticket or hold'} {key}: it "
                               "expired, was reclaimed, released or cancelled")
+        if kind == "ticket" and args.outcome:
+            raise Fail(2, "--outcome applies to a hold; a ticket that never ran records "
+                          "cancelled")
         # the hold set as it was, for verification after the lock is closed
         before = copy.deepcopy(st["holds"]) if kind == "hold" else None
         (st["holds"] if kind == "hold" else st["tickets"]).remove(x)
+        # a hold ends as the caller says (ok, failed) or plainly released; a ticket never ran
+        end = (args.outcome or "released") if kind == "hold" else "cancelled"
+        record_outcome(st, x["id"], end, ctx.now)
         ctx.grant()
         verb = "released" if kind == "hold" else "cancelled"
-        return (0, [f"{verb} {x['id']} ({x['holder']})"], {kind: x}), before
+        line = f"{verb} {x['id']} ({x['holder']})" + (
+            f", outcome {end}" if kind == "hold" and args.outcome else "")
+        return (0, [line], {kind: x, "outcome": end}), before
     (out, before), _ = transact(d, cfg, reading, body)
     if before is None:
         return out
@@ -2063,8 +2353,13 @@ def cmd_status(d, cfg, args):
     def under(h):
         pid_view[h["id"]] = views = pid_views(d, h, procs)
         return [v["line"] for v in views]
-    lines = head_lines(d, st) + [reading_line(reading, U)] + queue_lines(
-        shown, now, under=under, behind=st["tickets"], charges=charges, gate=st["holds"])
+    raising = [t for t in queue_order(st["tickets"]) if t.get("after") or t.get("after_ok")]
+    fmt = [f"format 3: raised by ticket {raising[0]['id']} ({raising[0]['holder']}), which "
+           "carries dependencies" + (f" (and {len(raising) - 1} more)" if raising[1:] else "")
+           + "; older gpu-sharing scripts are refused (exit 9) until no such ticket waits"
+           ] if raising else []
+    lines = head_lines(d, st) + fmt + [reading_line(reading, U)] + queue_lines(
+        shown, now, under=under, behind=st, charges=charges, gate=st["holds"])
     for kind, i, holder, why in ev:
         if kind != "granted":
             lines.append(f"next command would mark {i} ({holder}) {kind}: {why}")
@@ -2074,7 +2369,8 @@ def cmd_status(d, cfg, args):
     data = {"dir": d, "instance": st.get("instance"), "reading": reading, "unaccounted_mib": U,
             "holds": [dict(h, charge_mib=charges[h["id"]]) for h in holds],
             "queue": queue_order(tickets), "pids": pid_view,
-            "behind": {t["id"]: behind_count(st["tickets"], t) for t in tickets},
+            "format": 3 if raising else 2, "format_raised_by": [t["id"] for t in raising],
+            "behind": {t["id"]: behind_count(placed(st, t), t) for t in tickets},
             "behind_holds": {t["id"]: gate_count(st["holds"], t) for t in tickets},
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
     return 0, lines, data
@@ -2556,6 +2852,7 @@ def cmd_break(d, cfg, args):
                    "(its unit, its app-level stop); `kill` only on the operator's word "
                    "(references/recovery.md)"]), {"pids": live})
         ctx.st["holds"].remove(h)
+        record_outcome(ctx.st, h["id"], "broken", ctx.now)
         ctx.grant()
         return 0, [f"broken {h['id']} ({h['holder']}): {reason}"], {"hold": h, "reason": reason}
     return transact(d, cfg, reading, body)[0]
@@ -2634,7 +2931,7 @@ def signal_checked(rec, pid, sig, wait_s):
 # ---------------------------------------------------------------- run
 
 RUN_REQUIRED = ("holder", "purpose", "mode", "vram", "est_min", "timeout")
-RUN_ACQUIRE = RUN_REQUIRED + ("job", "lease", "max_wait", "ttl", "poll")
+RUN_ACQUIRE = RUN_REQUIRED + ("job", "lease", "max_wait", "ttl", "poll", "after", "after_ok")
 
 
 def cmd_run(d, cfg, args):
@@ -2684,8 +2981,9 @@ def run_log(d, hid):
     return name, os.path.join(d, RUNS, name)
 
 
-def end_hold(d, cfg, hid, acquired, pids):
-    """run's end: release the hold it acquired, or detach its PIDs from one it was given."""
+def end_hold(d, cfg, hid, acquired, pids, rc):
+    """run's end: release the hold it acquired, its outcome ok when the command exited 0 and
+    failed otherwise (a signal included), or detach its PIDs from one it was given."""
     reading = take_reading(cfg)
 
     def body(ctx):
@@ -2694,8 +2992,10 @@ def end_hold(d, cfg, hid, acquired, pids):
             return f"hold {hid} was already gone"
         if acquired:
             ctx.st["holds"].remove(h)
+            end = "ok" if rc == 0 else "failed"
+            record_outcome(ctx.st, hid, end, ctx.now)
             ctx.grant()
-            return f"released {hid}"
+            return f"released {hid}, outcome {end}"
         detach_records(h, set(pids), ctx.now)
         return f"detached {', '.join(map(str, pids))} from {hid}; the hold stays yours"
     try:
@@ -2770,7 +3070,7 @@ def supervise(d, cfg, hid, acquired, cmd, report=None, env=None):
                                  "attached": False, "notes": notes or ["did not start"]})
         if rc is None:
             rc = 70  # the wrapper itself failed
-        notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()]))
+        notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()], rc))
         with contextlib.suppress(OSError, TypeError, Fail):
             with open_log(d, name) as log:
                 log.write(f"EXIT {rc}\n".encode())
@@ -3134,6 +3434,11 @@ def parser():
         sp.add_argument("--ttl", type=int, help="ticket TTL in seconds, at most 1800")
         sp.add_argument("--clean", action="store_true",
                         help="exclusive, granted only with the card at its idle floor")
+        sp.add_argument("--after", action="extend", nargs="+", metavar="ID",
+                        help="placed only once each of these entries has ended, however")
+        sp.add_argument("--after-ok", action="extend", nargs="+", metavar="ID",
+                        help="placed only once each has ended ok; ended otherwise (exit 13) "
+                        "when one does not")
 
     req(sub.add_parser("request", parents=[common], help="queue a ticket"))
     a = sub.add_parser("acquire", parents=[common], help="request, then wait")
@@ -3155,6 +3460,9 @@ def parser():
             g.add_argument("--ticket")
             sp.add_argument("--verify-timeout", type=float,
                             help="seconds to watch the memory leave the card (report only)")
+            sp.add_argument("--outcome", choices=("ok", "failed"),
+                            help="how the hold's work ended, for --after-ok tickets; "
+                            "without it, released")
     def target(sp):
         g = sp.add_mutually_exclusive_group(required=True)
         g.add_argument("--id")

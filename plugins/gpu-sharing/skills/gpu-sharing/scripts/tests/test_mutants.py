@@ -142,13 +142,67 @@ mutant("shrink grants nothing", AC + "Shrink.test_shrink_lowers_and_grants", PY,
 mutant("charge sentence cut", T + "Rules.test_charge_stated", MD,
        ("A hold counts at the larger of its budget and the\nmemory its processes are seen using; "
         "lower your budget with `shrink` when you know you need\nless. ", ""))
+# --- dependencies, outcomes, the computed format, foreign writers (08ad D2)
+DP = "test_deps."
+mutant("an ineligible dependent stops the walk",
+       DP + "Order.test_dependent_ahead_does_not_block_its_dependency", PY,
+       ("continue  # check: dep-ineligible", "break  # check: dep-ineligible"))
+mutant("a failed dependency ends nothing", DP + "Fail.test_after_ok_failure_ends_dependent_13", PY,
+       ("if failed: ended += end_dependent(st, t, failed, now)  # check: dep-failed-ends",
+        "if False: pass  # check: dep-failed-ends"))
+mutant("one round of dependency ends", DP + "Fail.test_chain_ends_in_one_sweep", PY,
+       ("while changed:  # check: dep-fixpoint", "for changed in (changed,):  # check: dep-fixpoint"))
+mutant("a plain release meets --after-ok",
+       DP + "Outcomes.test_plain_release_does_not_meet_after_ok", PY,
+       ('return outcome == "ok"  # check: after-ok-needs-ok',
+        'return outcome in ("ok", "released")  # check: after-ok-needs-ok'))
+mutant("a vanished id read backwards", DP + "Vanished.test_vanished_id_rules", PY,
+       ('return "met" if kind == "after" else "failed"  # check: dep-vanished',
+        'return "failed" if kind == "after" else "met"  # check: dep-vanished'))
+mutant("a holder's ticket need not name its holds",
+       DP + "OneEntry.test_holder_ticket_must_name_its_holds", PY,
+       ('if not set(own_hold_ids) <= set(t["after"]) | set(t["after_ok"]):  # check: own-hold-after',
+        "if False:  # check: own-hold-after"))
+mutant("wait while holding a named hold", DP + "OneEntry.test_wait_refused_while_holding_named_hold",
+       PY, ("if held & named:  # check: wait-while-holding", "if False:  # check: wait-while-holding"))
+mutant("a referenced outcome expires", DP + "Outcomes.test_referenced_outcome_kept_past_24h", PY,
+       ('if oid in referenced or now["bt"] - o["bt"] < OUTCOME_KEEP_S:  # check: outcome-keep',
+        'if now["bt"] - o["bt"] < OUTCOME_KEEP_S:  # check: outcome-keep'))
+mutant("format 3 always", DP + "Format.test_format2_copy_works_without_dependents", PY,
+       ('st["format"] = 3 if any(t.get("after") or t.get("after_ok") for t in st["tickets"]) else 2  # check: computed-format',
+        'st["format"] = 3  # check: computed-format'))
+mutant("a foreign write not compared", DP + "Foreign.test_format2_write_detected", PY,
+       ('if (info.st_ino, info.st_mtime_ns) != (st.get("written_ino"), st.get("written_mtime_ns")):  # check: foreign-compare',
+        "if False:  # check: foreign-compare"))
+mutant("a foreign write forgotten", DP + "Foreign.test_older_write_then_new_write_still_warns", PY,
+       ('st["foreign_bt"] = now["bt"]  # check: foreign-sticky',
+        'st.pop("foreign_bt", None)  # check: foreign-sticky'))
+# --- D2 fix round 1
+mutant("a refusal's swept state saved unpruned",
+       DP + "Prune.test_refused_request_after_a_sweep_stays_loadable", PY,
+       ("prune_outcomes(st, clock())  # check: prune-on-save", "pass  # check: prune-on-save"))
+mutant("a stored ticket's dependency fields read as present",
+       DP + "Compat.test_ticket_without_dependency_fields", PY,
+       ('named = set(t.get("after", [])) | set(t.get("after_ok", []))  # check: stored-deps',
+        'named = set(t["after"]) | set(t["after_ok"])  # check: stored-deps'))
+mutant("an ended ticket's reason kept only in ended",
+       DP + "Fail.test_every_dependent_of_one_end_gets_13", PY,
+       ('record_outcome(st, t["id"], "cancelled", now, why, code)  # check: ended-in-outcome',
+        'record_outcome(st, t["id"], "cancelled", now)  # check: ended-in-outcome'))
+mutant("--outcome on a ticket ignored", DP + "Outcomes.test_release_outcome_flag", PY,
+       ('        if kind == "ticket" and args.outcome:\n            raise Fail(2,',
+        '        if False:\n            raise Fail(2,'))
+mutant("the write's mtime not chosen", DP + "Foreign.test_inode_reuse_with_same_coarse_mtime_detected",
+       PY, ("os.utime(fd, ns=(chosen, chosen))  # check: foreign-mtime",
+            "pass  # check: foreign-mtime"))
 mutant("no reserve", E + "FitsBeside.test_fits_beside", PY,
        ('return reading["total"] - cfg["reserve_mib"]', 'return reading["total"]'))
 mutant("vram above the cap queued", E + "FitsBeside.test_vram_above_cap_refused", PY,
        ('if reading["ok"] and reading["total"] is not None and args.vram > cap_of(reading, cfg):',
         "if False:"))
 mutant("holding holder may request", E + "OneEntry.test_holder_with_hold_refused", PY,
-       ('h = find(st["holds"], "holder", holder)', "h = None"))
+       ('own_hold_ids = [h["id"] for h in st["holds"] if h["holder"] == holder]',
+        "own_hold_ids = []"))
 mutant("ticketed holder may request", E + "OneEntry.test_holder_with_ticket_refused", PY,
        ('t = find(st["tickets"], "holder", holder)', "t = None"))
 mutant("grant pass skips no holder", E + "OneEntry.test_grant_pass_skips_holder_with_hold", PY,
@@ -402,7 +456,7 @@ mutant("run --id releases", R + "RunId.test_two_runs_under_the_drivers_hold", PY
 mutant("run --id leaves its PIDs", R + "RunId.test_two_runs_under_the_drivers_hold", PY,
        ("        detach_records(h, set(pids), ctx.now)\n", ""))
 mutant("no release on exit", R + "Run.test_term_to_the_wrapper_releases_and_writes_exit_143", PY,
-       ("        notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()]))",
+       ("        notes.append(end_hold(d, cfg, hid, acquired, attached or [os.getpid()], rc))",
         "        pass"))
 mutant("no EXIT line", R + "Run.test_child_exit_code_and_release", PY,
        ('                log.write(f"EXIT {rc}\\n".encode())', "                pass"))
@@ -436,7 +490,8 @@ mutant("an ended clean waiter told unknown",
        MS + "Clean.test_clean_head_that_cannot_clear_ends_and_frees_the_queue", PY,
        ("            if t is None and ended_why(st, tid):", "            if False:"))
 mutant("state kept at its old format", MS + "Format.test_state_is_written_as_this_format", PY,
-       ('    st["format"] = FORMAT  # written back', '    pass  # written back'))
+       ('st["format"] = 3 if any(t.get("after") or t.get("after_ok") for t in st["tickets"]) else 2  # check: computed-format',
+        "pass  # check: computed-format"))
 mutant("unaccounted test ignores grants since",
        MS + "Verify.test_unaccounted_test_allows_for_grants_since", PY,
        ("        return U <= arg + slack + new,", "        return U <= arg + slack,"))
@@ -664,11 +719,13 @@ mutant("attach without the holder lookup", RC + "OneJobUnit.test_start_attach_st
 mutant("driver not attached", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit", INT,
        (' && gpu_share attach --id "$H" --pid $$ >/dev/null\n}', "\n}"))
 mutant("driver without its EXIT trap", RC + "SeriesDriver.test_one_hold_across_runs_released_at_exit",
-       INT, ('holder="<series name>"; H=; pid=; res=\ntrap ', 'holder="<series name>"; H=; pid=; res=\n: '))
+       INT, ('holder="<series name>"; H=; pid=; res=; failed=\ntrap ',
+             'holder="<series name>"; H=; pid=; res=; failed=\n: '))
 mutant("no id read from the file at exit",
        RC + "SeriesDriver.test_a_grant_printed_before_the_signal_is_released_from_the_id_file", INT,
-       ('holder="<series name>"; H=; pid=; res=\ntrap \'' + STOP + '[ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); ',
-        'holder="<series name>"; H=; pid=; res=\ntrap \'' + STOP))
+       ('holder="<series name>"; H=; pid=; res=; failed=\ntrap \'rc=$?; ' + STOP
+        + '[ -n "$H" ] || H=$(hold_id < "${res:-/dev/null}"); ',
+        'holder="<series name>"; H=; pid=; res=; failed=\ntrap \'rc=$?; ' + STOP))
 mutant("a tunnel never ends by itself", RM + "Tunnels.test_a_tunnel_never_stopped_ends_with_its_home",
        "skills/gpu-sharing/scripts/tests/fake_ssh.sh",
        ('  while [ -d "${FAKE_SSH_HOME:?}" ]; do sleep 0.2; done', "  while :; do sleep 0.2; done"))
