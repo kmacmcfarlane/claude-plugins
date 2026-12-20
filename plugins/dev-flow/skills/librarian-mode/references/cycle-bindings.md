@@ -31,8 +31,8 @@ the model pin for every role, the effort pin for planner and implementer dispatc
 
 An active hold's limit caps tier and concurrency for every dispatch; below a pin's tier
 (opus for an `effort:` pin's `-deep` files) or the reviewer's opus (dev-cycle's Step 2
-rule 4), the item waits on a decision (SKILL.md § Idle turn). A hold in force stops every
-round that would open unasked past a phase's fourth review, a finish round included: it
+rule 4), the item waits on a decision (SKILL.md § Idle turn). A hold in force stops the
+finish round past a phase's fourth review (the only round that opens unasked there): it
 is raised (the one home of this rule; the `dev-cycle` skill's `references/bindings.md`
 § Decisions names it the caller's stop).
 

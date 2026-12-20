@@ -325,11 +325,12 @@ grant; a finish round past the fourth review running unasked, standalone too, is
 loosening the answer named. A round an operator's answer opens is the operator's and
 passes no guard. Rounds 1-3 pass no guard.
 
-**A `model: fable` pin**: its rounds run under the same cap and rules. A finish round on it is not raised as a cap; its producer and reviewer run at fable; the
-pin's own asks still apply before each dispatch (`model-routing.md` §§ Below the quota
-reserve, Fable unavailable), unless an earlier answer still covers the item. When the
-pin's below-the-reserve ask and the guard fall on one round, one decision carries both,
-and its answer is the pin's too.
+**A `model: fable` pin**: its rounds run under the same cap and rules. A finish round on
+it is not raised as a cap; its producer and reviewer run at fable; the pin's own asks
+still apply before each dispatch (`model-routing.md` §§ Below the quota reserve, Fable
+unavailable), unless an earlier answer still covers the item. When the pin's
+below-the-reserve ask and the guard fall on one round, one decision carries both, and its
+answer is the pin's too.
 
 **A round the operator granted** on a plan at a cap ends on the path the grant named: the
 cap does not re-apply after it, and whatever is still open at its end, a high included, is
@@ -343,12 +344,12 @@ carry, with **if left** and **what the round costs** as below. A finish round's 
 is "say stop: the round ends and its commits do not land". Its `dispatch:` signal reads
 `— finish round (exact-fix leftovers at the cap)`, or `— resume (finish round, exact-fix
 leftovers at the cap)`: informational, never read by resume. Standalone has no
-decided-alone record for a cap: a finish round is recorded by its `dispatch:` signal and shows on
-`verified:`, and a stop and carry, where one is taken, by its `findings: carried` block.
-Resume needs neither signal: an interrupted finish round re-enters at its dispatch or
-return (`resume.md` Groups B, C), and a `decided:` line or a `findings: carried` block
-after the last verdict means Step 4.3 ran. A round past the fourth review that the guard
-lets open is an ordinary round: no `decided:` line.
+decided-alone record for a cap: a finish round is recorded by its `dispatch:` signal and
+shows on `verified:`, and a stop and carry, where one is taken, by its `findings:
+carried` block. Resume needs neither signal: an interrupted finish round re-enters at its
+dispatch or return (`resume.md` Groups B, C), and a `decided:` line or a `findings:
+carried` block after the last verdict means Step 4.3 ran. A finish round the guard lets
+open carries the `decided:` line above.
 
 **An ask for another round** — a cap that is raised (above), a round the guard stops, or
 any ask to open one more round — carries its justification, with the skill or without it,
@@ -447,7 +448,9 @@ At every counted verdict (SKILL.md § Step 4.5), append one `must-fix:` line
 (`record-lines.md`): `<m>` is the verdict's `MUST-FIX:` count (`review-brief.md`
 § Report back; a self-review's own count), `?` when the report has none. Before a round
 opens, a phase whose last counted verdict has no `must-fix:` line after it (a dead run)
-gets one with `?`. It runs only between rounds and reads nothing outside the record.
+gets one: its `<m>` is the must-fix count on the older record's `cost:` line recorded
+after that verdict, when there is one, and `?` otherwise. It runs only between rounds and
+reads nothing outside the record.
 
 ## Resume
 

@@ -247,7 +247,7 @@ its action — for the older waiver, the round it opened — and write nothing n
 | `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land). `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6. A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. The block's `G3 passed` line, or, when visible, a done foundation item or its G3 approval's `answer N:` line, means gate G3 has passed, except while G3's row reads `re-run after <reopen serial>`, which only a line ending `after <that serial>`, or that re-run's own `answer N:` line, passes (the foundation skill's `references/state.md` § The Foundation block): a resume never re-runs G3 or re-files a feature already filed; a `G3 passed` line with the item not done resumes that list at its first step not done (the `foundation` skill's `references/state.md` § The work item); a moved series with no item here takes that section's A moved series past G3; a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
 | `CLEAR` | `STALE` | `UNDER` | **S8** | `spent:` first (§ The GATE); then Step 4 with VARIANT. |
 | `CLEAR` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
-| `NEEDS_CHANGES` | `CURRENT` | `UNDER` | **S9** | Open a fix round (the round tally first, `bindings.md` § The round tally, which writes the `must-fix:` line a dead run left unwritten, `?`): resume the producer its `agent:` line names, or dispatch one, with the verdict's own `findings:` block verbatim — never a `findings: cross-check` rider, which goes to the next review brief (`fix-loop.md` § A NEEDS_CHANGES round). In `review` mode, GATE on the dispatch permission first (below). |
+| `NEEDS_CHANGES` | `CURRENT` | `UNDER` | **S9** | Open a fix round (the round tally first, `bindings.md` § The round tally, which writes the `must-fix:` line a dead run left unwritten): resume the producer its `agent:` line names, or dispatch one, with the verdict's own `findings:` block verbatim — never a `findings: cross-check` rider, which goes to the next review brief (`fix-loop.md` § A NEEDS_CHANGES round). In `review` mode, GATE on the dispatch permission first (below). |
 | `NEEDS_CHANGES` | `CURRENT` | `AT_CAP` | **S11** | GATE, the cap. |
 | `NEEDS_CHANGES` | `STALE` | `UNDER` | **S10** | `spent:` first. The findings are spent with the verdict — the tree they judged is gone. Step 4 with VARIANT, the findings pasted for verification only. |
 | `NEEDS_CHANGES` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
@@ -258,10 +258,9 @@ its action — for the older waiver, the round it opened — and write nothing n
 S11, `ANSWERED`: act exactly as SKILL.md § Step 4.4 would have — a waiver opens the round
 it grants; a park or a block stops.
 S11 at the cap on a `CURRENT` verdict, `NONE`: apply SKILL.md § Step 4.3 first — a stop
-and carry (a granted plan path's end included), a finish round, or a round it opens
-unasked past the fourth review is taken, not raised, unless the verdict is a
-`SHOW_STOPPER` or a finding changes the scope or reverses a recorded decision; only its
-raise goes to § The GATE.
+and carry (a granted plan path's end included) or a finish round is taken, not raised,
+unless the verdict is a `SHOW_STOPPER` or a finding changes the scope or reverses a
+recorded decision; only its raise goes to § The GATE.
 
 **The dispatch permission in `review` mode.** There, S9's question is the dispatch
 permission (SKILL.md § Usage), and so is the question of S11's current `SHOW_STOPPER` row

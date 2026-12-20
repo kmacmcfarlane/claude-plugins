@@ -3,18 +3,22 @@
 The operator ruled (answer 416) that the dev cycle keeps no dollar budget: agent work on a
 subscription is weighed in time and weekly quota. This test holds the text to that:
 
-- PATTERNS P1-P7 are scanned over every file in FILES, fenced code included. A few exact
+- PATTERNS P1-P7 are scanned over the whole text of every file in FILES, fenced code
+  included, with any whitespace between the words of P4-P7, so a phrase wrapped across a
+  line break is found; a hit's line is its match's first. A few exact
   substrings may still name an older record's lines; ALLOW lists each, and each must occur
   exactly once in its file. It is cut out (its newlines kept, so line numbers hold) before
   the scan. Any other hit fails, reported as (file, pattern id, line).
 - The cap is pinned from the fourth counted review on, in bindings.md, SKILL.md and
-  decide-alone.md.
+  decide-alone.md; bindings.md's finish round past the fourth review carries its
+  `decided:` line, and the reverted "ordinary round" sentence stays out.
 - bindings.md has § Never in a brief and § The round tally; the three briefs and SKILL.md's
   Red flags point at § Never in a brief; record-lines.md carries the `must-fix:` shape and
   the continue-the-plan-phase rule.
 
 Every check is proved by a mutant, applied to an in-memory copy of the text: a literal
-splice per pattern (each asserting its own id on its own file), ` $7` spliced into each
+splice per pattern (each asserting its own id on its own file), P4-P7 wrapped across a
+line break, the old "ordinary round" sentence restored, ` $7` spliced into each
 file, an ALLOW substring duplicated, a file emptied, and each pinned or structural part
 deleted.
 
@@ -51,10 +55,10 @@ PATTERNS = {
     "P1": r"\$[0-9]",
     "P2": r"\$<[a-z]+>",
     "P3": r"`(budget|cost):",
-    "P4": r"(?i)spend budget",
-    "P5": r"Estimated cost:",
-    "P6": r"(?i)convergence stop",
-    "P7": r"answer 176",
+    "P4": r"(?i)spend\s+budget",
+    "P5": r"Estimated\s+cost:",
+    "P6": r"(?i)convergence\s+stop",
+    "P7": r"answer\s+176",
 }
 
 ALLOW = [
@@ -71,6 +75,7 @@ ALLOW = [
     (BINDINGS, "(an older record's `budget:` line whose source names an answer counts the "
                "same)"),
     (BINDINGS, "(and an older phase's `cost:` must-fix count)"),
+    (BINDINGS, "the older record's `cost:` line recorded"),
 ]
 
 PINNED = [
@@ -79,7 +84,13 @@ PINNED = [
     (SKILL, "**The cap.** Rounds 1-3 open unasked; from the fourth counted review on, the "
             "cap holds."),
     (DECIDE_ALONE, "the cap, reached from the fourth counted review on"),
+    (BINDINGS, "A finish round the guard lets open carries the `decided:` line above."),
 ]
+# The loosening answer 416 reverted: no round but the finish round opens unasked past the
+# fourth review, so none is "an ordinary round" there.
+FORBIDDEN = [(BINDINGS, "lets open is an ordinary round")]
+OLD_ORDINARY = ("A round past the fourth review that the guard lets open is an ordinary "
+                "round: no `decided:` line.")
 
 HEADINGS = [(BINDINGS, "## Never in a brief"), (BINDINGS, "## The round tally")]
 POINTER = "§ Never in a brief"
@@ -101,6 +112,13 @@ MUTANTS = [
      "P4"),
     (8, SKILL, "an `Estimated cost:` over its build's default", "P5"),
     (9, CYCLE_BINDINGS, "(authority `answer 176`)", "P7"),
+]
+# The same phrases wrapped across a line break: the scan reads the whole text.
+WRAPPED = [
+    (AGENT_BRIEF, "(`bindings.md` § Spend\nbudget)", "P4"),
+    (SKILL, "an Estimated\n   cost: over its build's default", "P5"),
+    (BINDINGS, "- **the convergence\n  stop**: from the fourth counted review on", "P6"),
+    (CYCLE_BINDINGS, "(authority `answer\n176`)", "P7"),
 ]
 
 
@@ -131,23 +149,26 @@ def allow_problems(texts):
 
 
 def scan(texts):
-    """Every (file, pattern id, line) hit outside the allowed substrings."""
+    """Every (file, pattern id, line) hit outside the allowed substrings, over the whole
+    text, so a phrase wrapped across lines is found; the line is the match's first."""
     hits = []
     for f in FILES:
         text = texts.get(f, "")
         for af, sub in ALLOW:
             if af == f:
-                text = text.replace(sub, "\n" * sub.count("\n"))
-        for n, line in enumerate(text.splitlines(), 1):
-            for pid, pat in PATTERNS.items():
-                if re.search(pat, line):
-                    hits.append((f, pid, n))
-    return hits
+                # a NUL that no pattern matches, and the newlines, so lines hold
+                text = text.replace(sub, "\0" + "\n" * sub.count("\n"))
+        for pid, pat in PATTERNS.items():
+            for m in re.finditer(pat, text):
+                hits.append((f, pid, text.count("\n", 0, m.start()) + 1))
+    return sorted(hits)
 
 
 def pin_problems(texts):
     out = [f"{f}: pinned sentence missing: {s[:50]!r}" for f, s in PINNED
            if collapse(s) not in collapse(texts[f])]
+    out += [f"{f}: reverted text back: {s!r}" for f, s in FORBIDDEN
+            if collapse(s) in collapse(texts[f])]
     lines = {f: texts[f].splitlines() for f in texts}
     out += [f"{f}: no {h!r}" for f, h in HEADINGS if h not in lines[f]]
     out += [f"{f}: no pointer to {POINTER}" for f in POINTER_FILES
@@ -208,6 +229,25 @@ class TestMutants(unittest.TestCase):
                 self.assertIn(pid, {p for hf, p, _ in hits if hf == f})
                 if number == 4:
                     self.assertIn("P3", {p for hf, p, _ in hits if hf == f})
+
+    def test_wrapped_mutants(self):
+        for f, extra, pid in WRAPPED:
+            with self.subTest(extra):
+                hits = scan(splice(self.texts, f, extra))
+                self.assertIn(pid, {p for hf, p, _ in hits if hf == f})
+
+    def test_hit_line_from_offset(self):
+        texts = splice(self.texts, AGENT_BRIEF, "x\n(`bindings.md` § Spend\nbudget)")
+        want = texts[AGENT_BRIEF].rstrip("\n").count("\n")  # the line holding "§ Spend"
+        self.assertIn((AGENT_BRIEF, "P4", want), scan(texts))
+
+    def test_ordinary_round_restored(self):
+        new = "A finish round the guard lets open carries the `decided:` line above."
+        texts = drop(self.texts, BINDINGS, new)
+        texts[BINDINGS] += "\n" + OLD_ORDINARY + "\n"
+        problems = pin_problems(texts)
+        self.assertTrue(any("reverted text back" in x for x in problems), problems)
+        self.assertTrue(any("pinned sentence missing" in x for x in problems), problems)
 
     def test_every_pattern_has_a_literal_mutant(self):
         self.assertEqual({m[3] for m in MUTANTS}, set(PATTERNS))

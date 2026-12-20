@@ -126,11 +126,12 @@ only on a `CLEAR` recorded against the current HEAD sha.
    Then record the run itself, before any dispatch, as one `target: <mode> <ref>
    <workspace>` line — unless the record's last `target:` line is this run's, the same
    mode and ref, which a resumed run or a re-plan keeps (`references/record-lines.md`,
-   `target:`); a build on a planned item writes its own `target:` line. The mode is one bare word for the path this run takes: `review`
-   for `review <branch>`; otherwise `plan` when the run takes Step 1's plan-agent bullet;
-   otherwise `full`. The ref is the target as given; the workspace is **absolute** — the
-   path `references/bindings.md` § Review target resolved (`review`),
-   `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series path (`plan`). Every later
+   `target:`); a build on a planned item writes its own `target:` line. The mode is one
+   bare word for the path this run takes: `review` for `review <branch>`; otherwise `plan`
+   when the run takes Step 1's plan-agent bullet; otherwise `full`. The ref is the target
+   as given; the workspace is **absolute** — the path `references/bindings.md` § Review
+   target resolved (`review`), `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series
+   path (`plan`). Every later
    step reads it from this line, never rebuilding it (`references/record-lines.md`).
 
 4. **Resume.** Reduce the record sink, as Step 0.3 found it before writing, to one
