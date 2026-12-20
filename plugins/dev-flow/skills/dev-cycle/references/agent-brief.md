@@ -311,6 +311,11 @@ verbatim> | approved in session <YYYY-MM-DD>: <the answer, verbatim> | reported,
 the Foundation block's row for that gate: its Gate cell (CLEAR round <n>), Operator cell
 and Approved cell. Carry the Gates passed list forward whole; the orchestrator writes its
 lines.
+<after a carried gate:> The previous gate carried these open findings into this phase and
+the plan's Acceptance: <the `findings: carried` block, verbatim>. Take each into account
+in this phase's serial.
+<back from a reopen:> Reopen <what> re-ran <its gates> (<its serial>, absolute); revise
+this phase against it as the next serial, with its Supersedes block.
 <a revise or reopen answer:> The operator asked to <revise | reopen <phase>>: <their words,
 verbatim>. Write it as the next serial (a reopen as NN_reopen-<what>.md, with its impact
 list) per that skill's references/moves.md.

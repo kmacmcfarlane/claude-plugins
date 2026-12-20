@@ -128,7 +128,8 @@ only on a `CLEAR` recorded against the current HEAD sha.
    A cycle brief that asks for one files U with `$WI add "Foundation: <project>" -t epic
    --tag foundation-phase --ref <series path> --json`. A series slug whose `INDEX.md`
    carries a `## Foundation` block runs that series' record: U, its block's `Item:`
-   (store-less, `<scratchpad>/dev-cycle/<slug>/record.md`). No conversion and no add
+   (store-less, `<scratchpad>/dev-cycle/<slug>/record.md`, or while a reopen of the series
+   is open, its record, `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`). No conversion and no add
    writes a `foundation <slug>:` line: U's line is the Frame's last write (rule 3).
 
 3. **Resolve the ten bindings** from the caller, or standalone by
@@ -212,7 +213,9 @@ the plan agent revises, by a new serial.
      its cycle holds.
   2. **The loop.** The loop starts wherever the `foundation` skill's `references/state.md`
      § Finding the place puts it, never at the Frame unconditionally, and goes on until
-     that table says finished. At each step it reads the table (first match wins), then:
+     that table says finished. At each step it reads the table (first match wins); a
+     reopen's record reads that file's § Reopens instead, rows R1, R3 and R4, and ends at
+     R4. Then:
      - **The pair.** Keep the record's last pair when its ref is `<U>:<the step § Finding
        the place names now>` (a reopen's record: `<R>:<step>`); otherwise write that
        step's pair (rule 7). The keep yields to a gate answer that ends the pass. A pair is
@@ -221,7 +224,8 @@ the plan agent revises, by a new serial.
        writes a fresh pair with the same ref. **Where the fresh pass reads the answer**:
        its planner dispatch reads the operator's revise words from the pair before — the
        `answer N:` on the phase item that the earlier pair's `gate:` rider names
-       (store-less, the `answer:` line in that pair) — and its signal carries
+       (store-less, the `answer:` line in that pair), or after a closed reopen the reopen
+       serial, which it revises against — and its signal carries
        `foundation <phase>` (`references/agent-brief.md` § Foundation plan variant). On
        resume, a fresh pair with nothing after it is kept, so the answer is acted on once.
        While row 0's adopt path waits (the `foundation` skill's `references/state.md`
@@ -282,7 +286,8 @@ the plan agent revises, by a new serial.
      filing, then U after the plan item. In lite nothing closes before the filing, and U
      closes after it. Under `Driver: session` the close then writes `$WI handoff <next
      phase item> --next "phase <kind>: the session drives it"`. In a reopen's record every
-     step claims, raises on and closes the reopen item, never the original phase item.
+     step claims, raises on and closes the reopen item, never the original phase item, and
+     only its R4 closes it.
   6. **Gate decisions on phase items.** Before raising a gate decision, read the phase item
      for an unanswered decision of that gate (its headline names `gate G<n>`): one found is
      reused, and only the rider is written. Otherwise `$WI raise <phase item>`. Either way
@@ -300,13 +305,19 @@ the plan agent revises, by a new serial.
   always), record its answer; on an approval write the gate's line, close its phase item
   (rule 5), run `$WI handoff U` naming the series and the next phase, and go on with the
   loop — the next phase of the same run, not Step 6. An answer to revise, or a reopen's
-  return, opens a fresh pair (rule 2) and the gate re-runs. An adopt answer at gate G0 ends
+  return, opens a fresh pair (rule 2) and the gate re-runs. A reopen answer (d) files the
+  reopen and claims it (the `foundation` skill's `references/state.md` § The work item, A
+  reopen; store-less, it opens the reopen's record), makes the phase item depend on it, and
+  the loop meets row 1; the reopen's record then runs by that file's § Reopens, rows R1, R3
+  and R4, and its R4 hands U back. An adopt answer at gate G0 ends
   the run as the `foundation` skill's `references/state.md` § The work item, After an
   adopt, says, then Step 6. After a carry the gate decision is always raised, a `reported`
   G2 included, with the carried findings verbatim. Its options are the `foundation`
   skill's `references/gates.md` § 3's: (a) approve, the findings carried into the
-  Acceptance of every build dispatched from the series (`references/bindings.md`
-  § Decisions, What a cap ends in, step 2); (b) approve with holds; (c) revise (a fresh
+  next landing's and the plan's Acceptance (`references/bindings.md` § Decisions, What a
+  cap ends in, step 2: every build dispatched from that series copies them), and the next
+  phase's brief carries the `findings: carried` block (`references/agent-brief.md`
+  § Foundation plan variant); (b) approve with holds; (c) revise (a fresh
   pair, rule 2); (d) reopen an earlier phase; (z) decide later. A gate passed this way
   gets a `G<n> passed <date> (<repo>#<N>)` line, never `reported`. **At gate G3**, at a
   `CLEAR` or after a carry, the plan decision always goes to the operator, carrying a

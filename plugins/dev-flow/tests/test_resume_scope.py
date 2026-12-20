@@ -72,6 +72,7 @@ F2_CLAUSES = {
     "GATE": (7, "recorded after the last phase line in the current pair"),
     "GATE_NOPHASE": (7, "in a record with more than one `target:` line, read after its last "
                         "`target:` line"),
+    "GATE_WHOLE": (7, "otherwise, read the whole record"),
     "LIVE": (8, "recorded in the current pair since its last phase line that is not a "
                 "`dispatch:`"),
     "LIVE_TARGET": (8, "with no such line there, the count starts from the pair's "
@@ -199,6 +200,8 @@ def gate_of(record, scoped):
         if any(is_phase(ln) for ln in cur):
             region = after_last(cur, is_phase)
         elif "GATE_NOPHASE" in scoped and n_targets > 1:
+            region = cur
+        elif "GATE_WHOLE" not in scoped:
             region = cur
     last = None
     for ln in region:
@@ -593,7 +596,9 @@ class TestF2Fixtures(Base):
     def test_ix_decision_before_lone_target_is_pending(self):
         state, facts = self.run_fixture("ix_decision_then_lone_target", self.scoped)
         self.assertEqual((state, facts["GATE"]), ("S1", "PENDING"))
-        for name in F2_CLAUSES:
+        facts = self.run_fixture("ix_decision_then_lone_target", self.f2_mutant("GATE_WHOLE"))[1]
+        self.assertEqual(facts["GATE"], "NONE")
+        for name in set(F2_CLAUSES) - {"GATE_WHOLE"}:
             with self.subTest(name):
                 facts = self.run_fixture("ix_decision_then_lone_target",
                                          self.f2_mutant(name))[1]
@@ -623,11 +628,20 @@ class TestF2Fixtures(Base):
                 self.assertEqual(facts["GENERATION"], {"A", "B"})
 
     def test_s1_names_the_current_pair(self):
-        table = collapse(section(self.text, "## The state table"))
-        self.assertIn(collapse(S1_CLAUSE), table)
-        self.assertNotIn(S1_OLD, table)
-        mutated = collapse(self.text).replace(collapse(S1_CLAUSE), S1_OLD)
-        self.assertNotIn(collapse(S1_CLAUSE), mutated)
+        self.assertEqual(s1_problems(self.text), [])
+        mutated = drop(self.text, S1_CLAUSE)
+        mutated = mutated.replace("(GATE, the question being any decision the riders carry",
+                                  "(GATE, the question being any decision the riders carry "
+                                  + S1_OLD, 1)
+        self.assertNotEqual(s1_problems(mutated), [])
+        self.assertNotEqual(s1_problems(drop(self.text, S1_CLAUSE)), [])
+
+
+def name_has_early_decision(record):
+    """A decision recorded before the record's one `target:` line, no phase line after it."""
+    targets = [i for i, ln in enumerate(record) if kind(ln) == "target"]
+    return (len(targets) == 1 and any(kind(ln) == "decision" for ln in record[:targets[0]])
+            and not any(is_phase(ln) for ln in record[targets[0]:]))
 
 
 class TestOnePair(Base):
@@ -646,7 +660,12 @@ class TestOnePair(Base):
                 for name in F2_CLAUSES:
                     mutated = remove_f2_clause(self.text, name)
                     scoped = scoped_facts(mutated) | f2_scoped(mutated)
-                    self.assertEqual(reduce(record, scoped, fresh_ats), before, name)
+                    got = reduce(record, scoped, fresh_ats)
+                    if name == "GATE_WHOLE" and name_has_early_decision(record):
+                        # the clause is what keeps this case: without it, GATE reads NONE
+                        self.assertEqual(got[1]["GATE"], "NONE", name)
+                        continue
+                    self.assertEqual(got, before, name)
 
     def test_one_pair_states(self):
         want = {"plan_clear": "S7", "plan_clear_stale": "S8", "landed": "S2",
@@ -657,6 +676,13 @@ class TestOnePair(Base):
         for name, (record, fresh_ats) in ONE_PAIR.items():
             with self.subTest(name):
                 self.assertEqual(reduce(record, self.scoped, fresh_ats)[0], want[name])
+
+
+def s1_problems(text):
+    """S1's row names the current pair, and the old parenthetical is gone."""
+    table = collapse(section(text, "## The state table"))
+    out = [] if collapse(S1_CLAUSE) in table else ["S1 without the current pair"]
+    return out + (["S1's old parenthetical"] if S1_OLD in table else [])
 
 
 def why_missing(text):

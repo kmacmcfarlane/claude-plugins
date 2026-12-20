@@ -84,6 +84,11 @@ SCOPES = {
     "block": ("## The Foundation block", "## Finding the place"),
     "place": ("## Finding the place", "## The work item"),
     "older": ("## Older series", "\n## ZZZ"),
+    "reopens": ("## Reopens", "## The work item"),
+    "row0": ("| 0 | the Frame not done", "\n"),
+    "row1": ("| 1 | an open reopen", "\n"),
+    "step5": ("- **After gate G3 is approved**", "- **After an adopt**"),
+    "the_frame_text": ("## Step 0 — Frame", "## Step 1 — Discovery"),
     "intake": ("## Intake", "## Factor"),
     "factor": ("## Factor", "## The cycle"),
     "cycle": ("## The cycle", "## Idle turn"),
@@ -210,7 +215,7 @@ PRESENT = [
      "`$WI handoff <next phase item> --next \"phase <kind>: the session drives it\"`", None),
     ("close: the reopen item", DC, "bullet",
      "In a reopen's record every step claims, raises on and closes the reopen item, never "
-     "the original phase item.", None),
+     "the original phase item", None),
     # rule 6, gate decisions on phase items
     ("raise on the phase item", DC, "bullet", "Otherwise `$WI raise <phase item>`.",
      ("Otherwise `$WI raise <phase item>`.", "Otherwise `$WI raise U`.")),
@@ -334,8 +339,6 @@ PRESENT = [
     ("reopen claimed at filing (state)", STATE, "work_item",
      "**A reopen** is its own item, claimed at once by whoever files it", None),
     ("reopen claim command", STATE, "work_item", "$WI claim <reopen id>", None),
-    ("reopen never names U's gate", STATE, "work_item",
-     "its impact list never names the gate U holds open", None),
     ("another owner's claim", STATE, "work_item",
      "A claim another session holds is never taken", None),
     # state.md: older series and adoption
@@ -400,6 +403,93 @@ PRESENT = [
      "Every open phase item of an umbrella is folded into the umbrella's row", None),
 ]
 
+# Fix round 1 (review 1): the reopen path inside F2 (M1), a finished older series kept
+# out of row 0 (M2), the adopt path's recorded Frame answer (L4), the carried findings'
+# route (L5), and a standalone run's filing at the Frame's answer (L6).
+PRESENT += [
+    # M1: row 1's open-reopen arms
+    ("row 1: item arm", STATE, "row1",
+     "with a store, an item tagged `foundation-phase` whose foundation line is `reopen "
+     "<what>`, not done", None),
+    ("row 1: store-less arm", STATE, "row1",
+     "store-less, an `NN_reopen-<what>.md` serial with no `reopen <what> closed` line",
+     ("with no `reopen <what> closed` line", "with no `reopen <what> landed` line")),
+    ("row 1: the reopen's own record", STATE, "row1",
+     "that re-run, in the reopen's own record (§ Reopens)", None),
+    # M1: § Reopens and its rows
+    ("reopens: its own record", STATE, "reopens",
+     "A reopen (`references/moves.md`) runs in its own record, never in U's", None),
+    ("reopens: rows 0-16 never read", STATE, "reopens",
+     "Inside it these rows are read in order, first match wins, and rows 0–16 never are",
+     None),
+    ("reopens: R closes, never the phase item", STATE, "reopens",
+     "every step in it claims, raises its gate decision on and closes R, never the original "
+     "phase item", None),
+    ("R1: the gate's re-run", STATE, "reopens",
+     "| R1 | the reopened phase's gate (G1 for Reopen requirements, G2 for Reopen "
+     "architecture), or a later gate its impact list names", None),
+    ("R1: writes the reopen serial", STATE, "reopens",
+     "with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's "
+     "reopen words (the `answer N:` on the item U's `gate:` rider names)", None),
+    ("R1: never names U's gate", STATE, "reopens",
+     "which never names the gate U holds open", None),
+    ("R1: the after line", STATE, "reopens",
+     "`G<n> passed <date> (<ref>) after <its serial>`", None),
+    ("R3: the G3 re-run's filing", STATE, "reopens",
+     "| R3 | its impact list names G3, and the revised features are not all filed", None),
+    ("R4: closed line then done", STATE, "reopens",
+     "| R4 | otherwise | close: a `reopen <what> closed <YYYY-MM-DD>` line under Gates "
+     "passed, then `$WI done <R>`", None),
+    ("R4: hands U back", STATE, "reopens",
+     "`$WI handoff <U> --next \"<the step it held>: back from reopen <what>\"`; the reopen's "
+     "record ends there", None),
+    ("back in U: a fresh pair", STATE, "reopens",
+     "a planner revision against the reopen serial (a new serial with its `Supersedes`), its "
+     "gate review, and a new gate decision on its phase item", None),
+    ("slug runs the open reopen", DC, "step0",
+     "or while a reopen of the series is open, its record, "
+     "`<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`", None),
+    ("(d) files and claims the reopen", DC, "bullet",
+     "A reopen answer (d) files the reopen and claims it", None),
+    ("(d) makes the phase item wait", DC, "bullet",
+     "makes the phase item depend on it, and the loop meets row 1", None),
+    ("loop reads § Reopens in a reopen", DC, "bullet",
+     "a reopen's record reads that file's § Reopens instead, rows R1, R3 and R4, and ends at "
+     "R4", None),
+    ("R closed only at R4", DC, "bullet", "and only its R4 closes it", None),
+    ("fresh pass reads the reopen serial", DC, "bullet",
+     "or after a closed reopen the reopen serial, which it revises against", None),
+    ("brief: back from a reopen", BRIEF, "fpv",
+     "<back from a reopen:> Reopen <what> re-ran <its gates> (<its serial>, absolute); revise "
+     "this phase against it", None),
+    # M2
+    ("row 0 keeps finished series out", STATE, "row0",
+     "and the series' block holds no `G3 passed` line and no G0 line ending `— adopt`",
+     (" and no G0 line ending `— adopt`", "")),
+    ("row 0 keeps G3-passed series out", STATE, "row0",
+     "and the series' block holds no `G3 passed` line",
+     ("holds no `G3 passed` line and no", "holds no")),
+    ("step 5: the plan item when one exists", STATE, "step5",
+     "the plan item, when one exists, then", None),
+    # L4
+    ("adopt path: a recorded Frame answer", STATE, "place",
+     "the Frame decision is raised as usual, unless the record already holds the Frame's "
+     "answer", None),
+    # L5
+    ("carry: next landing's and the plan's", DC, "bullet",
+     "the findings carried into the next landing's and the plan's Acceptance", None),
+    ("carry: the next phase's brief", DC, "bullet",
+     "the next phase's brief carries the `findings: carried` block", None),
+    ("brief: the carried block", BRIEF, "fpv",
+     "<after a carried gate:> The previous gate carried these open findings into this phase",
+     None),
+    # L6
+    ("standalone files at the Frame's answer (SKILL)", F_SKILL, "the_frame_text",
+     "With a store, a full run files its phase items at the Frame's answer", None),
+    ("standalone files at the Frame's answer (state)", STATE, "work_item",
+     "filed at the Frame's answer, standalone too", None),
+]
+
 # (key, file, scope, phrase that must stay out, the mutant that restores it)
 ABSENT = [
     ("retired: the run's one cap (SKILL)", DC, None, "all inside the run's one cap"),
@@ -439,6 +529,7 @@ FRAME_ORDER = ["file the phase items", "park the provisional features", "set U's
                "last write U's line"]
 ADOPT_ORDER = ["**Raise only what is unrecorded.**", "**Adopt or file the phase items**",
                "**Set U's deps**", "**Write U's line last**"]
+REOPEN_ORDER = ["| R1 |", "| R3 |", "| R4 |"]
 
 
 def order_problems(texts):
@@ -451,6 +542,8 @@ def order_problems(texts):
     adopt = between(texts[STATE], "**The adopt path**", "**Only at a phase boundary.**")
     if not in_order(adopt, ADOPT_ORDER):
         out.append("the adopt path's order")
+    if not in_order(scoped(texts, STATE, "reopens"), REOPEN_ORDER):
+        out.append("the reopen rows' order")
     return out
 
 
@@ -591,6 +684,11 @@ class TestMutants(unittest.TestCase):
         s = mutate(s, "1. **Raise only what is unrecorded.**",
                    "1. **Write U's line last**. **Raise only what is unrecorded.**")
         self.assertIn("the adopt path's order", order_problems(with_file(self.texts, STATE, s)))
+
+    def test_reopen_rows_swapped(self):
+        s = mutate(self.texts[STATE], "| R3 |", "| RX |")
+        s = mutate(s, "| R4 |", "| R3 |").replace("| RX |", "| R4 |")
+        self.assertIn("the reopen rows' order", order_problems(with_file(self.texts, STATE, s)))
 
     def test_filing_mutants(self):
         s = self.texts[STATE]

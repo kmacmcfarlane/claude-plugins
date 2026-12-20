@@ -168,8 +168,8 @@ and the first match wins:
 
 | # | Found | Place |
 |---|---|---|
-| 0 | the Frame not done: with a store, the foundation item carries no `foundation <slug>:` line; store-less, the series has no Foundation block and the run holds no Frame answer | the Frame; with a store it takes its **adopt path** when the series already has a Foundation block (an older series) or the store already holds this run's phase-shaped items (§ Older series, Adoption) |
-| 1 | a phase-table row whose Gate reads `re-run after <reopen serial>`, with no Gates passed line ending `after <that serial>` | that re-run |
+| 0 | the Frame not done: with a store, the foundation item carries no `foundation <slug>:` line, and the series' block holds no `G3 passed` line and no G0 line ending `— adopt` (a finished older series is left as it is); store-less, the series has no Foundation block and the run holds no Frame answer | the Frame; with a store it takes its **adopt path** when the series already has a Foundation block (an older series) or the store already holds this run's phase-shaped items (§ Older series, Adoption) |
+| 1 | an open reopen of this series: with a store, an item tagged `foundation-phase` whose foundation line is `reopen <what>`, not done; store-less, an `NN_reopen-<what>.md` serial with no `reopen <what> closed` line; or a phase-table row whose Gate reads `re-run after <reopen serial>`, with no Gates passed line ending `after <that serial>` | that re-run, in the reopen's own record (§ Reopens): under `dev-cycle` U's loop ends here (its foundation bullet, rule 2), and standalone the session runs the reopen next |
 | 2 | a `G0 passed` line, or a lite `G3 passed` line, ending `— adopt <what>` | finished (adopted): nothing runs; the Report names the adopted tool |
 | 3 | lite, no `G3 passed` line | the `all` phase (discovery first when the Frame took it) |
 | 5 | lite, `G3 passed`, the foundation item not done | the filing, at its first step not done (§ The work item, A filing cut short) |
@@ -193,7 +193,8 @@ finished, its Report listing the features to file (rows 6 and 16).
 1. **Raise only what is unrecorded.** With a Foundation block, no Frame decision is raised
    for what the block already records: the size (from its phase table), the docs home (its
    Confirmed Assumptions) and discovery (row 7's offer stands). With no block, the Frame
-   decision is raised as usual and lists the items it will adopt.
+   decision is raised as usual, unless the record already holds the Frame's answer, and
+   lists the items it will adopt.
 2. **Adopt or file the phase items** for the phases still to run (§ Older series,
    Adoption). Adopted items keep their edges, statuses and claims, and get the foundation
    line before the tag. Items are filed idempotently, keyed on the foundation line.
@@ -220,6 +221,30 @@ rider, and read by the state-scoped arm; a revise in it counts on in that pair, 
 older rules. **The boundary** comes when the older pair's gate is answered and acted on,
 or the pair holds nothing to resume. The adopt path then runs, and the next step writes its
 `<U>:<step>` pair. No cleared review, recorded answer or live dispatch is thrown away.
+
+## Reopens
+
+A reopen (`references/moves.md`) runs in its own record, never in U's: with a store, the
+reopen item R's body (`foundation <slug>: reopen <what>`, § The work item, A reopen), which
+the `dev-cycle` skill's redirect runs as its own record; store-less,
+`<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`, which a dispatch by the series slug
+runs while the reopen is open (row 1's store-less arm). Its pairs are `target: plan
+<R>:<phase> <series path>`, counted as rule 4 of that skill's foundation bullet says, and
+every step in it claims, raises its gate decision on and closes R, never the original phase
+item. Inside it these rows are read in order, first match wins, and rows 0–16 never are:
+
+| # | Found | Place |
+|---|---|---|
+| R1 | the reopened phase's gate (G1 for Reopen requirements, G2 for Reopen architecture), or a later gate its impact list names, with no Gates passed line ending `after <its serial>`, taken in gate order | that gate's re-run: pair `<R>:<phase>`; with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's reopen words (the `answer N:` on the item U's `gate:` rider names) and its impact list, which never names the gate U holds open; then the review on the delta, the gate decision on R, and on its approval the line `G<n> passed <date> (<ref>) after <its serial>` |
+| R3 | its impact list names G3, and the revised features are not all filed | the G3 re-run's filing (§ The work item, After a later reopen) |
+| R4 | otherwise | close: a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then `$WI done <R>`, and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
+
+R2, the reopen's landing of the docs it touched, comes with the landings; rows keep their
+numbers. Once R is done (store-less: its closed line written), row 1 no longer matches in
+U's record; the phase item's dep on R is resolved, so U's run is ready again, and the step
+whose gate was answered with the reopen writes a fresh pair: a planner revision against the
+reopen serial (a new serial with its `Supersedes`), its gate review, and a new gate decision
+on its phase item (the `dev-cycle` skill's foundation bullet, rule 2).
 
 ## The work item
 
@@ -254,7 +279,8 @@ items carry the run:
   that the Frame is done. Every other tagged item carries its own kind: a phase item
   `discovery`, `requirements`, `architecture` or `plan` (the redirect sends it to U), or
   `reopen <what>` (its own record).
-- **The phase items**, in a full run only (lite files none: U is the one item), filed in
+- **The phase items**, in a full run only (lite files none: U is the one item), filed at
+  the Frame's answer, standalone too, so each is there to be claimed as its phase starts, in
   this order, each under U and tagged, the discovery item only when discovery is not
   waived (waived, requirements takes no `--dep`):
 
@@ -311,12 +337,9 @@ items carry the run:
   `<R>-<step>`. Store-less, R is `<slug>-reopen-<what>`, its record
   `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`, targeted by the series slug.
   While it is open, the current phase item depends on it (`$WI set <phase item> deps <its
-  deps>,<reopen id>`) and U's run ends at row 1 (`dev-cycle`'s loop, rule 2). In its record
-  every step claims, raises on and closes the reopen item, never the original phase item,
-  and its impact list never names the gate U holds open; it closes after its last re-run
-  gate passes: a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then `$WI
-  done <reopen id>`. On U's return, the step whose gate was answered with the reopen opens
-  a fresh pair.
+  deps>,<reopen id>`) and U's run ends at row 1 (`dev-cycle`'s loop, rule 2). Its record
+  runs by § Reopens, rows R1, R3 and R4; on U's return, the step whose gate was answered
+  with the reopen opens a fresh pair.
 - **A series moved before G3** re-files its open phase items under its U in the new store,
   as the Frame files them, and drops the old ones with a note naming the move.
 - **After gate G3 is approved** — this list is the one home for that filing, which a
@@ -333,7 +356,7 @@ items carry the run:
      so it waits for the answer.
   4. File each factored-out aspect that has no item yet: `$WI add … --parent <id>`, or
      `--ref <series path>` for an aspect that belongs to another repo.
-  5. `$WI done <plan item> --note <series path>` (a full run), then `$WI done <id> --note
+  5. `$WI done <plan item> --note <series path>`, the plan item, when one exists, then `$WI done <id> --note
      <series path>`.
 - **After an adopt** at gate G0: write the `G0 passed … — adopt <what>` line first
   (§ The Foundation block), close the discovery item at it, drop each open phase item

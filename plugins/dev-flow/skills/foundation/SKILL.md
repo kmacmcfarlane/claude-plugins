@@ -99,6 +99,10 @@ requirement change as a plan fix.
    research intensity is proposed with it. A lite run offers discovery, and runs it only on
    a yes.
 
+With a store, a full run files its phase items at the Frame's answer
+(`references/state.md` § The work item, The phase items), as the `dev-cycle` skill's
+foundation loop does, so the session claims each one as it starts that phase.
+
 The Frame's answers are written down with the first serial, `00_initial.md`, never before
 it, so a run that stops earlier takes the Frame again (`references/state.md` § Finding the
 place, row 0).
