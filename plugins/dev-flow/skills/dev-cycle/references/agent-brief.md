@@ -319,6 +319,8 @@ this phase against it as the next serial, with its Supersedes block.
 <a revise or reopen answer:> The operator asked to <revise | reopen <phase>>: <their words,
 verbatim>. Write it as the next serial (a reopen as NN_reopen-<what>.md, with its impact
 list) per that skill's references/moves.md.
+<a reopen with a held gate:> U holds gate <G2|G3> open: name and mark only gates before
+it; the artifacts of that phase and later ones are revised in U's fresh pass, not here.
 ```
 
 Right after each gate's approval (or a reported gate's `CLEAR`), and before any next

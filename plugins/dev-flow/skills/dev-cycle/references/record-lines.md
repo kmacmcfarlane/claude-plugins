@@ -222,8 +222,8 @@ not recorded:
   not record lines: nothing matches them as `decision`, `answer` or `wake`, and `wi
   needs-input` reads only the headline.
 - `gate: G<n> decision N on <phase item>` — SKILL.md § Step 1, the foundation bullet, rule
-  6: written onto the umbrella's record when a gate decision is raised on (or reused from)
-  its phase item. A rider, never a headline: the decision and its `answer N:` or `wake N:`
+  6: written onto the run's own record (a reopen's: R's) when a gate decision is raised
+  on (or reused from) its phase item, which in a reopen's record is R. A rider, never a headline: the decision and its `answer N:` or `wake N:`
   lines sit on the phase item, so `wi needs-input` lists it once, and `resume.md` § The
   reduction, fact 7's gate-scoped arm, reads them there.
 - `wake N: <time | event | next Report>` — a caller's deferral ("decide later") of

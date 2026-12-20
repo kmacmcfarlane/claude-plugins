@@ -51,18 +51,21 @@ change to the terms, and its reopen serial revises both.
    result, a review finding), and the artifact it touches, which sets the tier.
 2. **Read the impact off the traceability table.** For a requirement or quality scenario,
    every mechanism, ADR, contract and feature its row reaches; for a phase-2 artifact,
-   every feature and contract that cites it. That list is the impact list.
+   every feature and contract that cites it. That list is the impact list. A reopen with
+   a held gate (`references/gates.md` § 3, (d)) names only gates before it: the held
+   phase's artifacts and later ones are revised in U's fresh pass, not here.
 3. **File the reopen** with a store, as its own item claimed at once by its filer
    (`references/state.md` § The work item, A reopen): it runs in its own record, and its
-   impact list never names a gate U still holds open, or any later gate: those stay U's,
-   re-run by U's own run when the reopen closes (`references/gates.md` § 3, (d)).
+   impact list never names the held gate or any later gate: those stay U's, re-run by
+   U's own run when the reopen closes (`references/gates.md` § 3, (d)).
 4. **Write the reopen serial** at the next free number: `NN_reopen-<what>.md`, its
    `Supersedes` block naming each changed artifact by serial, section and id, then the
    change, then the impact list. Revise the touched artifacts in the same serial, or in the
    next when the revision is large. An ADR is never edited: a new ADR supersedes it, and the
    old one's Status line is restated as superseded in the new serial. The `INDEX.md`
    regenerated with it marks the gate it re-runs, and every later gate its impact list
-   names, `re-run after <this serial>` in that gate's row (`references/state.md` § The
+   names, `re-run after <this serial>` in that gate's row — never the held gate or a
+   later one (`references/state.md` § The
    Foundation block).
 5. **Re-run the gate on the delta.** The reviewer gets the reopen serial and the impact
    list, not the whole phase (`references/gates.md` § 2). The operator approves per the
