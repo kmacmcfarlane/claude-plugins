@@ -81,7 +81,8 @@ draft, or recorded as a hold the checklist allows, before the review.
 - Deps are acyclic, each naming an earlier row's `F<n>` or an existing item.
 - No row duplicates an open item in the store, checked against the store's open items the
   review brief pastes at this gate (with no store, the check is skipped and says so); at a
-  G3 re-run, a revised row's own item (the one its `F<n>` already has) is not a duplicate.
+  G3 re-run, a revised row's own item (found as `references/state.md` § The work item,
+  How a row's item is found, says) is not a duplicate.
 
 **The lite size** runs one gate: G3's checklist, plus G1's lines for requirements, quality
 scenarios and inferred lines, and G0's lines when discovery ran.

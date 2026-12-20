@@ -243,6 +243,7 @@ Report lists the features to file.
 **Items:** <U> (umbrella) · <each phase item, its kind and status> | none (no store)
 **Landed:** <each Landed line: charter, architecture, docs or reopen <what>, with its merge sha; or deferred or carried> | none yet
 **Filed:** <F1 … Fn as items | listed for filing>
+**Pending:** <each `revised, reshape pending` and `removed, drop pending (item <id>)` row a reopen left | none>
 
 Next:
 - /dev-flow:dev-cycle <the walking skeleton's item>

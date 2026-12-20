@@ -626,8 +626,8 @@ PRESENT += [
      "`$WI claim <reopen id>`", None),
     ("R3 is a store's", STATE, "reopens", "| R3 | with a store,", ("| R3 | with a store,", "| R3 |")),
     ("store-less R3 never matches", STATE, "reopens",
-     "Store-less, R3 never matches: the Report lists the new rows the impact list names to "
-     "file, names its revised rows `revised, reshape pending`, and R4 closes.", None),
+     "Store-less, R3 never matches: the Report lists the approved table's new rows to file, "
+     "names its revised rows `revised, reshape pending`, and R4 closes.", None),
     ("idle: a reopen item is its own row", IDLE, "work_rows",
      "A reopen item (`reopen <what>`) is not a phase item: it is its own row and runs its "
      "own record.", None),

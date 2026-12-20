@@ -11,13 +11,15 @@ in its next revision. The operator's workflow of 2026-12-17 asked for the review
 whole set before anything is filed.
 
 This test holds the text that says so: artifacts' Features template and its filing
-columns, gates' G3 lines and § 3, state's filing list (step 2's command, step 5's check,
-the close renumbered to step 6), a filing cut short, a moved series past G3 and § Older
-series (its match standing in for step 5's, rows filed late by step 2's command with
-stated defaults), a reopen's G3 re-run filing (R3, R4 and After a later reopen: new rows,
-named on the impact list, by step 2; revised rows never re-filed but named for a reshape
-at the close; their own items no duplicates) and moves' matching sentences, the review brief's G3 listing of every open status, and the
-foundation and dev-cycle SKILL.md pointers.
+columns, gates' G3 lines and § 3, state's one rule for how a row's item is found (by its
+suffix, else a pre-suffix item's title, else reading) and every reader pointing at it,
+state's filing list (step 2's command, step 5's check, the close renumbered to step 6), a
+filing cut short, a moved series past G3 and § Older series (rows filed late by step 2's
+command with stated defaults), a reopen's G3 re-run filing (R3, R4 and After a later
+reopen: new rows of the approved table by step 2 and groomed; revised rows never re-filed
+but named for a reshape, and removed rows named for a drop, at the close; their own items
+no duplicates) and moves' matching sentences, the review brief's G3 listing of every open
+status, the Report's pending line, and the foundation and dev-cycle SKILL.md pointers.
 Every check is proved by a mutant applied to an in-memory copy of the text. Standard
 library only. Run from plugins/dev-flow:
 
@@ -77,6 +79,8 @@ SCOPES = {
     "cutshort": ("- **A filing cut short.**", "- **A moved series past G3.**"),
     "moved": ("- **A moved series past G3.**", "- **Factored-out aspects**"),
     "nostore": ("record, and the Report lists the features", "## Landing\n"),
+    "found": ("- **How a row's item is found**", "- **After gate G3 is approved**"),
+    "freport": ("## Step 6 — Report", "## The gates"),
     "later": ("- **After a later reopen**", "With no store, the Foundation block"),
     "reopens": ("## Reopens", "## The work item"),
     "moves_step2": ("2. **Read the impact off the traceability table.**", "3. **File the reopen**"),
@@ -140,6 +144,27 @@ PRESENT = [
      "`F<n>`, Title, Name, Type, Priority and Deps", None),
     ("§ 3: the exact items", GATES, "sec3",
      "so the operator approves the exact items the filing files", None),
+    # state: how a row's item is found, the one rule
+    ("found: the one rule", STATE, "found",
+     "- **How a row's item is found** — the one rule for every reader that looks up the item "
+     "of a Features row", None),
+    ("found: its readers named", STATE, "found",
+     "step 5's check, a filing cut short, a reopen's R3 and R4, gate G3's duplicate "
+     "exemption, and each Deps entry step 2 resolves", None),
+    ("found: by suffix first", STATE, "found",
+     "the row's item is the one whose `summary` ends with `§ Features, F<n>`", None),
+    ("found: a pre-suffix item by title", STATE, "found",
+     "else, for an item filed before that suffix existed, the one titled with the row's "
+     "Title (an older table's Feature cell)", None),
+    ("found: else by reading", STATE, "found",
+     "else the one that reading those items (`$WI show <id>`) shows was filed for it", None),
+    ("found: the store listing", STATE, "found",
+     "Among the items whose `parent` is the foundation item (`$WI ls --status all --json`)",
+     None),
+    ("found: none means no item", STATE, "found", "None found: the row has no item.", None),
+    ("found: unsettled reported, not filed", STATE, "found",
+     "Two found, or a reading that cannot settle it: the row is named in the Report and not "
+     "filed.", None),
     # state: the filing
     ("step 2: exactly the rows", STATE, "filing",
      "2. File exactly the rows of the plan serial's Features table, in the table's order, "
@@ -147,8 +172,11 @@ PRESENT = [
     ("step 2: title and name single-quoted", STATE, "filing",
      "$WI add '<Title>' -t <Type> -p <Priority> --parent <id> --short-display-name "
      "'<Name>'", ("'<Title>'", "\"<Title>\"")),
-    ("step 2: deps from the filed rows", STATE, "filing",
-     "--dep <each entry in Deps: an earlier row's filed id, or the existing id>", None),
+    ("step 2: deps by the row's item", STATE, "filing",
+     "--dep <each entry in Deps: the item of the row it names, or the existing id>", None),
+    ("step 2: deps found by the rule", STATE, "filing",
+     "One `--dep` per entry, a row's item found as § The work item, How a row's item is "
+     "found, says.", None),
     ("step 2: the description on stdin", STATE, "filing",
      "--desc - --json <<'DESC'", ("<<'DESC'", "<<DESC")),
     ("step 2: the description line", STATE, "filing",
@@ -160,11 +188,9 @@ PRESENT = [
     ("step 2: a change is a new serial and a G3 re-run", STATE, "filing",
      "a change to the set after the approval is a new serial and a G3 re-run on its delta",
      None),
-    ("step 5: the filing check's command", STATE, "filing",
-     "5. **The filing check**: `$WI ls --status all --json`.", None),
-    ("step 5: one item per row, by parent and pointer", STATE, "filing",
-     "Each row has exactly one item whose `parent` is `<id>` and whose `summary` ends with "
-     "`§ Features, F<n>`", None),
+    ("step 5: one item per row, by the rule", STATE, "filing",
+     "5. **The filing check**: each row has exactly one item (§ The work item, How a row's item is found)",
+     None),
     ("step 5: its deps", STATE, "filing",
      "depending on the item each entry in its Deps names", None),
     ("step 5: a gap filed", STATE, "filing",
@@ -173,13 +199,13 @@ PRESENT = [
      "and groomed by step 3 when a hold blocks it", None),
     ("step 5: a missing dep added", STATE, "filing",
      "a missing dep is added with `$WI set <item> deps <its deps>,<dep>`", None),
-    ("step 5: two items reported", STATE, "filing",
-     "a row with two items is named in the Report, neither dropped unasked", None),
+    ("step 5: unsettled reported", STATE, "filing",
+     "a row that rule cannot settle is named in the Report, no item dropped unasked", None),
     ("step 5: never re-filed", STATE, "filing", "Nothing is filed twice.", None),
     ("step 6: the close", STATE, "filing",
      "6. `$WI done <plan item> --note <series path>`", None),
-    ("cut short: by row", STATE, "cutshort",
-     "filing only the rows step 5's check finds with no item", None),
+    ("cut short: by row, by the rule", STATE, "cutshort",
+     "filing only the rows with no item (§ The work item, How a row's item is found)", None),
     ("cut short: groom, check and close", STATE, "cutshort", "then steps 3–6.", None),
     ("moved: steps 2–6", STATE, "moved", "run steps 2–6 above under the new item", None),
     ("no store: the rows' filing columns", STATE, "nostore",
@@ -190,66 +216,64 @@ PRESENT = [
     ("older: gains them before G3", STATE, "older",
      "not yet past G3, gains them in its next revision: gate G3's checklist asks for them",
      None),
-    ("older: past G3 left as it is", STATE, "older",
-     "One past G3 is left as it is", None),
-    ("older: matched by title, else by reading", STATE, "older",
-     "by its Feature cell as the title, else by reading those items (`$WI show <id>`)",
-     (", else by reading those items (`$WI show <id>`)", "")),
-    ("older: an unsettled row reported, not filed", STATE, "older",
-     "a row it cannot settle either way is named in the Report and not filed", None),
+    ("older: past G3 left as it is", STATE, "older", "One past G3 is left as it is", None),
+    ("older: its items found by the rule", STATE, "older",
+     "its items are found as § The work item, How a row's item is found, says", None),
+    ("older: a late row after a cut short or a reopen", STATE, "older",
+     "a row it files late, after a cut short filing or a reopen, goes through step 2's "
+     "command with Title its Feature cell", (", after a cut short filing or a reopen", "")),
     ("older: a long Feature cell gets a short title", STATE, "older",
      "a short title of at most 120 characters when the cell is longer", None),
-    # a reopen after G3: its filing agrees with steps 2 and 5
-    ("R3: step 5's check on the named rows", STATE, "reopens",
-     "step 5's check (§ The work item, After gate G3 is approved), limited to the rows the "
-     "impact list names, finds a row with a new `F<n>` and no item", None),
-    ("later reopen: the named rows", STATE, "later",
-     "on the rows of the reopen serial's Features table that the impact list names", None),
-    ("later reopen: a new row by step 2", STATE, "later",
-     "A row with a new `F<n>` and no item is filed by step 2's command", None),
-    ("later reopen: a revised row never re-filed", STATE, "later",
-     "A revised row whose `F<n>` already has an item is never filed again", None),
-    ("later reopen: reshape pending at the close, filed or not", STATE, "later",
-     "at the reopen's close (R4), whether or not R3 filed a row, the Report names every such "
-     "row the impact list names `revised, reshape pending`",
-     (", whether or not R3 filed a row", "")),
-    ("later reopen: new rows on the impact list", STATE, "later",
-     "The impact list names every new row, one added only at the G3 re-run included", None),
-    ("moves: the impact list names every new row", MOVES, "moves_step2",
-     "it also names every feature row the reopen adds, one added only at the G3 re-run "
-     "included", (", one added only at the G3 re-run included", "")),
-    ("R4: names the revised rows first", STATE, "reopens",
-     "| R4 | otherwise | close: with a store and an impact list naming G3, the Report first "
-     "names each revised row `revised, reshape pending`", None),
-    ("store-less: new rows to file, revised named", STATE, "reopens",
-     "Store-less, R3 never matches: the Report lists the new rows the impact list names to "
-     "file, names its revised rows `revised, reshape pending`", None),
-    ("step 5: the older match stands in", STATE, "filing",
-     "In an older series past G3 whose table has no filing columns, § Older series, Filing "
-     "columns, stands in for this check's match, here and on a resume.", None),
-    ("cut short: the older match", STATE, "cutshort",
-     "(in an older series without filing columns, the match of § Older series, Filing "
-     "columns)", None),
-    ("older: in place of step 5's match", STATE, "older",
-     "in place of step 5's match: by a `summary` ending `§ Features, F<n>` (a row this "
-     "clause filed before), else by its Feature cell as the title",
-     ("by a `summary` ending `§ Features, F<n>` (a row this clause filed before), else ", "")),
-    ("older: filed late by step 2 with defaults", STATE, "older",
-     "is filed by step 2's command, with Title its Feature cell", None),
     ("older: the defaults", STATE, "older",
      "Name that title's first 40 characters, Type `feature` and Priority 2, so its summary "
      "carries the `§ Features, F<n>` suffix", None),
-    ("G3 re-run: a revised row's own item exempt", GATES, "g3",
-     "at a G3 re-run, a revised row's own item (the one its `F<n>` already has) is not a "
-     "duplicate", None),
-    ("moves: new filed, revised for a reshape", MOVES, "moves_after",
-     "its own record files the new ones after its landing and names the revised ones for a "
-     "reshape", None),
+    # a reopen after G3: filed from the approved table, found by the rule
+    ("R3: the approved table and the rule", STATE, "reopens",
+     "the approved table (§ The work item, After a later reopen) holds a row with a new "
+     "`F<n>` and no item (§ The work item, How a row's item is found)", None),
+    ("R3: until its new rows are groomed", STATE, "reopens",
+     "or a new row it filed that a hold blocks and that is not yet groomed", None),
+    ("later reopen: the approved table", STATE, "later",
+     "from **the approved table**: the Features table of the latest serial the G3 re-run "
+     "approved, read as the series as its `Supersedes` blocks compose it, the item set its "
+     "G3 decision showed", None),
+    ("later reopen: its items by the rule", STATE, "later",
+     "Each row's item is found as § The work item, How a row's item is found, says.", None),
+    ("later reopen: a new row by step 2, groomed", STATE, "later",
+     "A row with a new `F<n>` and no item is filed by step 2's command and groomed by step 3 "
+     "when a hold blocks it", None),
+    ("later reopen: a revised row never re-filed", STATE, "later",
+     "A revised row, one the reopen's serials changed whose `F<n>` already has an item, is "
+     "never filed again", None),
+    ("later reopen: reshape pending at the close, filed or not", STATE, "later",
+     "At the reopen's close (R4), whether or not R3 filed a row, the Report names every "
+     "revised row `revised, reshape pending`", (", whether or not R3 filed a row", "")),
+    ("later reopen: removed rows, drop pending", STATE, "later",
+     "every row of the table before the reopen whose item is open and that the approved "
+     "table no longer holds `removed, drop pending (item <id>)`, never dropped unasked",
+     (", never dropped unasked", "")),
+    ("R4: names revised and removed rows first", STATE, "reopens",
+     "| R4 | otherwise | close: with a store and an impact list naming G3, the Report first "
+     "names each revised row `revised, reshape pending` and each removed row `removed, drop "
+     "pending (item <id>)`", None),
+    ("store-less: the approved table's new rows", STATE, "reopens",
+     "Store-less, R3 never matches: the Report lists the approved table's new rows to file, "
+     "names its revised rows `revised, reshape pending`", None),
+    ("G3 re-run: a revised row's own item by the rule", GATES, "g3",
+     "at a G3 re-run, a revised row's own item (found as `references/state.md` § The work "
+     "item, How a row's item is found, says) is not a duplicate", None),
+    ("moves: the approved item set's new rows", MOVES, "moves_after",
+     "its own record files the new rows of the item set its G3 re-run approved, and names "
+     "the revised and removed ones in its Report", None),
+    ("Report: the pending line", F_SKILL, "freport",
+     "**Pending:** <each `revised, reshape pending` and `removed, drop pending (item <id>)` "
+     "row a reopen left | none>", None),
     # the review brief's G3 listing
     ("review brief: the G3 listing", REVIEW, "planrev",
      "<at gate G3:> The store's open items, for the duplicate check (`$WI ls --status "
      "todo,doing,blocked,grooming,parked --json`: each item's id, title, status, parent and "
-     "summary, so a G3 re-run finds a revised row's own item):", None),
+     "summary, so a G3 re-run finds a revised row's own item as the `foundation` skill's "
+     "`references/state.md` § The work item, How a row's item is found, says):", None),
     ("review brief: the no-store line", REVIEW, "planrev",
      "<the listing | no store: the duplicate check is skipped>", None),
     ("review brief: G3 alone", REVIEW, "planrev",
@@ -286,6 +310,14 @@ ABSENT = [
     ("no double-quoted title", STATE, "filing", "$WI add \"<Title>\""),
     ("no description in an argument", STATE, "filing", "--desc \"<Acceptance"),
     ("the old cut-short steps", STATE, "cutshort", "then steps 5 and 6"),
+    ("no second match in step 5", STATE, "filing", "stands in for this check's match"),
+    ("no second match in § Older series", STATE, "older", "in place of step 5's match"),
+    ("no impact-list filing", STATE, "later", "that the impact list names. Step 5's check"),
+    ("moves: no new rows on the impact list", MOVES, "moves_step2",
+     "one added only at the G3 re-run included"),
+    ("no suffix-only lookup outside the rule", STATE, "filing",
+     "whose `summary` ends with `§ Features, F<n>`"),
+    ("no filed-id dep outside the rule", STATE, "filing", "an earlier row's filed id"),
 ]
 
 # The open statuses of a work-item store: every status but done and dropped (parked is open).

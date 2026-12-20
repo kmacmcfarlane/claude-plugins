@@ -51,9 +51,8 @@ change to the terms, and its reopen serial revises both.
    result, a review finding), and the artifact it touches, which sets the tier.
 2. **Read the impact off the traceability table.** For a requirement or quality scenario,
    every mechanism, ADR, contract and feature its row reaches; for a phase-2 artifact,
-   every feature and contract that cites it. That list is the impact list; it also names
-   every feature row the reopen adds, one added only at the G3 re-run included. A reopen
-   with a held gate (`references/gates.md` § 3, (d)) names only gates before it: the held
+   every feature and contract that cites it. That list is the impact list. A reopen with
+   a held gate (`references/gates.md` § 3, (d)) names only gates before it: the held
    phase's artifacts and later ones are revised in U's fresh pass, not here.
 3. **File the reopen** with a store, as its own item claimed at once by its filer
    (`references/state.md` § The work item, A reopen): it runs in its own record, and its
@@ -79,9 +78,10 @@ change to the terms, and its reopen serial revises both.
    (`references/state.md` § Reopens, R2): a reopen re-lands, never a feature.
 
 A reopen after gate G3, once features are filed, is the same procedure; the features its
-impact list names are the ones to revise: its own record files the new ones after its
-landing and names the revised ones for a reshape (`references/state.md` § The work item,
-After a later reopen), so the landed docs follow.
+impact list names are the ones to revise. After its landing, its own record files the new
+rows of the item set its G3 re-run approved, and names the revised and removed ones in its
+Report (`references/state.md` § The work item, After a later reopen), so the landed docs
+follow.
 A reopen found inside a feature's build is raised by the build: under a foundation,
 `dev-cycle`'s implementer and reviewer briefs report it as a `REOPEN:` line, never a fix,
 and its orchestrator, or a librarian through its channel, raises it to the operator with the
