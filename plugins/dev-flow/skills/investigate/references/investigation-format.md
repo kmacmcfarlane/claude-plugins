@@ -267,7 +267,9 @@ names and one index block; it amends nothing.
 - **Implementation Approach before gate G3.** The approach section is required per series,
   not per serial, and a foundation series has none until its plan serial. `implement`
   refuses it before then, which is the guard wanted; no phase-1 or phase-2 serial carries
-  a placeholder, and a plan review does not raise the missing section before gate G3.
+  a placeholder, and a plan review does not raise the missing section before gate G3. A
+  landing (the docs landed after gates G1 and G2) is a `dev-cycle` build with its own
+  brief, not an `implement` build, and needs no Implementation Approach.
 - **The artifacts** (intent, requirements, quality scenarios, ADRs and the rest) are
   sections inside the standard outline, after Existing Architecture, or after Summary when
   nothing exists yet.

@@ -41,8 +41,12 @@ A **one-way** decision is one that is costly to reverse once built on: a storage
 public name, a protocol, a boundary with another repo. It gets an ADR. A two-way decision
 is a line in the strategy.
 
-**Folded or skipped:** a PRD (its areas are the intent, requirements, quality scenarios and
-roadmap), a design doc or RFC (the architecture serial is the design doc), full arc42 (the
+**The charter PRD.** The phase-1 artifacts, with the discovery outcome, are one document:
+the charter, a product requirements document drafted as `NN_charter.md`, approved at gate
+G1 and landed as `docs/charter.md` (§ Landing map). It holds no architecture
+(`references/gates.md`, gate G1).
+
+**Folded or skipped:** a design doc or RFC (the architecture serial is the design doc), full arc42 (the
 skeleton above covers its §§ 1–4 and 9–12), C4's component and code levels, and dated
 roadmaps. Product-management artifacts with no agent use (market requirements, pricing,
 launch plans) are out of scope.
@@ -127,7 +131,7 @@ Phase 2, in the architecture serial (`NN_architecture.md`):
 ```
 
 One ADR per one-way decision, in the architecture serial under `## Decisions`, each in this
-shape (the living-docs feature later copies each to `docs/adr/NNNN-<title>.md`):
+shape (the architecture landing copies each to `docs/adr/NNNN-<title>.md`, § Landing map):
 
 ```markdown
 # ADR-<nnnn>: <short noun phrase>
@@ -144,18 +148,31 @@ Phase 3, in the plan serial (`NN_plan.md`), under its `Implementation Approach`:
 ## Features
 | Id | Feature | Serves | Acceptance | Test plan | Deps | Horizon |
 |---|---|---|---|---|---|---|
-| F0 | land the view: regenerate the living docs from the series | — | the docs match the approved serials | read against the series | — | now |
 | F1 | walking skeleton: <thinnest end-to-end slice> | R1, Q1 | … | … | — | now |
 ## Factored out
 | Aspect | Went to | Seam kept |
 |---|---|---|
 ```
 
-`F0` is always the first feature: the living docs are a repo change, so they are built like
-any other feature, never written by the foundation session itself (`references/state.md`
-§ Living docs).
+The walking skeleton is always the first feature. The docs are not a feature: they land
+after gates G1 and G2 (§ Landing map).
 
 Each serial still follows the series format's standard outline (Summary, Confirmed
 Assumptions, Risk Assessment, Open Questions and the rest, per the `investigate` skill's
 `references/investigation-format.md`); the artifacts above are sections inside it, placed
 after Existing Architecture (or after Summary when nothing exists yet).
+
+## Landing map
+
+Each landing renders its docs from the approved serials, every `Supersedes` applied, and
+changes nothing else (`references/state.md` § Landing):
+
+| Landing | When | Docs | From |
+|---|---|---|---|
+| charter | after gate G1 | `docs/charter.md`: Intent; Prior art and the build decision; Goals and non-goals; Requirements; Quality scenarios; Constraints; Glossary; Scope and context, pointing at `CLAIM.md`. And `CLAIM.md` (`references/state.md` § Landing) | the discovery and charter serials |
+| architecture | after gate G2 | `docs/architecture.md`: Context and containers; Solution strategy; Traceability; Contracts; Threat and privacy; Risks. And one `docs/adr/NNNN-<title>.md` per ADR, Status `accepted <G2 date>`, and the approved interface terms in `CLAIM.md` | the architecture serial |
+| lite (`docs`) | after its one gate | both rows above | `00_initial.md` |
+| a reopen's | after its re-run gates (`references/state.md` § Reopens, R2) | the landed docs it touched; a superseding ADR in a new file | the reopen serial over the series it revises |
+
+A landed ADR file is never edited: a superseding ADR gets a new file, which names the ADR
+it supersedes.

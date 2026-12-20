@@ -393,7 +393,8 @@ operator approves any one-way ADR change and any change to an interface's terms)
   store: Step 6's `open questions:`), and run as a foundation reopen, dispatched as its own target with
   its own record (SKILL.md § Step 1, the foundation bullet, rules 1 and 2);
   this item is handed back `$WI handoff <id> --blocked "awaiting the reopen <reopen id>"`,
-  nothing landed. Once the reopen passes its gates, the stopped item is re-dispatched from
+  nothing landed. Once the reopen closes (its gates passed and the docs it touched landed,
+  the `foundation` skill's `references/state.md` § Reopens), the stopped item is re-dispatched from
   its record with the changed artifact named in its acceptance, through a full review;
 - (b) **reopen, and this item carries it** — the reopen is filed as in (a); this build goes
   on to review and Land, the finding written onto its item as a `reopen: carried` line

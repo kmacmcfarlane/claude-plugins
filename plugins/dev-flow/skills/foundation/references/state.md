@@ -1,19 +1,19 @@
 # State across sessions
 
 Loaded from `foundation` at Frame (to resume) and whenever a serial, the index, the item or
-the living docs are written. The skill keeps no state of its own: no hooks, no settings, no
+the landed docs are written. The skill keeps no state of its own: no hooks, no settings, no
 directory outside the series, the work item and the repo's own docs.
 
 | Layer | Holds | Read by |
 |---|---|---|
 | **The series** | one serial per phase pass, append-only; `INDEX.md` regenerated with a Foundation block, which records each gate's passing | a resumed session, which reads the whole series as the format requires; `dev-cycle` and `implement` for the plan serial |
 | **The work items** (when a store exists) | the umbrella U, the foundation item: its handoff (`doing`, `next`), the run's record under `dev-cycle`, and the holds as `decision N:` / `answer N:` lines; a visible phase item per phase under it, chained by deps, each holding its gate's decision (a second source for gate status: they stay behind when the series moves to another repo); factored-out aspects and the plan's features as items with `--parent` U and real deps (§ The work item) | `wi prime`, `wi needs-input`, the `work-review` skill |
-| **The repo's living docs** | the current view, regenerated from the series by feature `F0` | every later session; humans |
+| **The repo's docs** | the current view, landed from the approved serials after gates G1 and G2 (lite: its one gate) and after each reopen that touched them (§ Landing) | every later session; humans |
 
-The serials keep how understanding changed; the regenerated docs show the current rationale
-as if it had been reached in order. The docs are written only by `F0`, built after gate G3
-and re-filed after each later reopen (§ Living docs), so during a run, and while a reopen
-is in flight, they lag the series: when the two disagree, the series wins.
+The serials keep how understanding changed; the landed docs show the current rationale as
+if it had been reached in order. The docs are written only by a landing (§ Landing), a
+reviewed `dev-cycle` build, so they lag the series only between a gate and its landing, and
+while a reopen is in flight: when the two disagree, the series wins.
 
 ## The series
 
@@ -44,7 +44,7 @@ the discovery serial cites it.
 
 **Implementation Approach** appears only in the plan serial. `implement` and dev-cycle's
 build refuse a series with none, so they refuse a foundation series before gate G3: that is
-the guard. No phase-1 or phase-2 serial carries a placeholder section.
+the guard. Its landings are the one exception, each with its own brief (§ Landing). No phase-1 or phase-2 serial carries a placeholder section.
 
 ## The Foundation block
 
@@ -65,6 +65,9 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 ### Gates passed
 - G0 passed 2026-10-08 (claude-plugins#194) — build
 - G1 passed 2026-10-09 (claude-plugins#195)
+
+### Landed
+- charter landed 2026-10-10 (3f2a9c1)
 
 ### Held
 | # | Question | Needed by | Owner |
@@ -110,10 +113,25 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
   (or, for a reported G2, the `CLEAR`), regenerating `INDEX.md` then rather than with the
   next serial. Under an orchestrator the orchestrator writes each gate's line itself, right
   after the approval (or a reported gate's `CLEAR`) and before any next dispatch, or with
-  none to follow, as for a reopen's last re-run gate — its only writes in the series, with a
-  carried gate's Gate cell; the planner fills the gate's row. A gate a reopen re-ran gets its line ending
+  none to follow, as for a reopen's last re-run gate — its only writes in the series, with
+  the Landed lines and a carried gate's Gate cell; the planner fills the gate's row. A gate a reopen re-ran gets its line ending
   ` after <reopen serial>`. For G3 that is step 1 of § The work item, After gate G3 is
   approved.
+- **Landed** is the series' own record of each landing (§ Landing), appended and never
+  removed, carried forward whole on every regeneration like Gates passed, one line per doc
+  set:
+  - `<charter | architecture | docs | reopen <what>> landed <YYYY-MM-DD> (<merge sha>)`:
+    the landing merged; a landing that carried other doc sets writes one line for each set
+    it landed. `docs` is a lite run's one landing.
+  - `<charter | architecture | docs> landing deferred (<repo> not created)`: the owning
+    repo does not exist yet (§ Landing, A repo not yet created).
+  - `<charter | architecture> landing carried (older series)`: a gate passed before
+    landings existed (§ Older series, Landings).
+
+  Each line is written by the `dev-cycle` skill's foundation loop: a `landed` line by its
+  close (that skill's foundation bullet, rule 5), a `deferred` one by the landing step that
+  finds no owning repo, a `carried` one by row 0's adopt path. A `deferred` or `carried`
+  line stays until a later `landed` line for the same doc set answers it.
 - **What marks a gate passed.** A resumed session reads the series first: a gate is passed
   when the block's Gates passed list holds its line — and, when its row's Gate cell reads
   `re-run after <reopen serial>`, a line ending `after <that serial>`. A row whose Gate
@@ -137,12 +155,12 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 - **Moved from**: the note a moved series' `INDEX.md` carries under its provenance line
   (the `investigate` skill's `references/investigation-format.md`) is carried forward on
   every regeneration.
-- Under an orchestrator the planner writes all of the block but the Gates passed lines
-  (and a carried gate's Gate cell), the Item cells from the ids its brief names.
+- Under an orchestrator the planner writes all of the block but the Gates passed and
+  Landed lines (and a carried gate's Gate cell), the Item cells from the ids its brief names.
   From the second phase on, the brief carries the previous gate's verdict, its `CLEAR`
   round, and whether it was approved (with the answer, its date and its decision ref) or
   reported; the planner fills that gate's Gate, Operator and Approved cells from it, and
-  carries the Gates passed list forward whole.
+  carries the Gates passed and Landed lists forward whole.
 
 **A lite run** has one row:
 
@@ -163,8 +181,9 @@ it to know which gate a `CLEAR` was for.
 A resumed standalone run reads its place from the series (the block's Gates passed lines
 and its phase table) and, with a store, the foundation item and its phase items; the
 `dev-cycle` skill's foundation loop reads the same table at every step (its rule 2), and
-the step it names is the ref of that step's pair, `<U>:<step>`. The rows are read in order
-and the first match wins:
+the step it names is the ref of that step's pair, `<U>:<step>`: a phase step's pair is a
+plan pair, a landing step's a build pair (that skill's foundation bullet, rules 2 and 4).
+The rows are read in order and the first match wins:
 
 | # | Found | Place |
 |---|---|---|
@@ -172,21 +191,36 @@ and the first match wins:
 | 1 | an open reopen of this series: with a store, an item tagged `foundation-phase` whose foundation line is `reopen <what>`, not done; store-less, a reopen is open while its record `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md` exists, or an `NN_reopen-<what>.md` serial exists, and the series holds no `reopen <what> closed` line; or a phase-table row whose Gate reads `re-run after <reopen serial>`, with no Gates passed line ending `after <that serial>`, the held gate's row and later ones ignored (`references/gates.md` § 3, (d)) | that re-run, in the reopen's own record (§ Reopens): under `dev-cycle` U's loop ends here (its foundation bullet, rule 2), and standalone the session runs the reopen next |
 | 2 | a `G0 passed` line, or a lite `G3 passed` line, ending `— adopt <what>` | finished (adopted): nothing runs; the Report names the adopted tool |
 | 3 | lite, no `G3 passed` line | the `all` phase (discovery first when the Frame took it) |
+| 4 | lite, `G3 passed`, the docs not resolved | land all docs: the landing step `docs` (§ Landing) |
 | 5 | lite, `G3 passed`, the foundation item not done | the filing, at its first step not done (§ The work item, A filing cut short) |
 | 6 | lite, the foundation item done | finished |
 | 7 | full, an older series (its phase table has no `discovery` row) whose discovery offer is not answered | read discovery as `skipped (run began before discovery)` (§ Older series); go on |
 | 8 | full, no `G0 passed` line, discovery not skipped | discovery |
 | 9 | full, no `G1 passed` line | requirements |
+| 10 | full, `G1 passed`, the charter not resolved | land the charter: the landing step `charter` (§ Landing) |
 | 11 | full, no `G2 passed` line | architecture |
+| 12 | full, `G2 passed`, the architecture docs not resolved | land the architecture docs: the landing step `architecture-docs` (§ Landing) |
+| 13 | full, a `landing deferred` line whose owning repo now holds the series (its `INDEX.md` carries a `Moved from` note), or a `landing carried (older series)` line, with no `landed` line after it for its doc set | land the deferred docs: the landing step `deferred-docs` (§ Landing) |
 | 14 | full, no `G3 passed` line | plan |
 | 15 | full, `G3 passed`, the foundation item not done | the filing, at its first step not done (§ The work item, A filing cut short) |
 | 16 | full, the foundation item done | finished |
 
-Rows keep their numbers; the gaps are left for landing rows beside their gates. Whether a
-gate's line counts is § The Foundation block's What marks a gate passed (a done foundation
-item, or its approval's `answer N:` line, is a second source). With no store there is no
-foundation item: rows 5 and 15 never match, and after a `G3 passed` line the run is
-finished, its Report listing the features to file (rows 6 and 16).
+Rows keep their numbers; each landing row (4, 10, 12, 13) sits right after its gate's row.
+Whether a gate's line counts is § The Foundation block's What marks a gate passed (a done
+foundation item, or its approval's `answer N:` line, is a second source). With no store
+there is no foundation item: rows 5 and 15 never match, and after a `G3 passed` line (lite:
+and its docs landing) the run is finished, its Report listing the features to file (rows 6
+and 16).
+
+**Resolved** (rows 4, 10 and 12) means the doc set has a line in the block's Landed list:
+`landed`, `landing deferred` or `landing carried (older series)`. A landing is also
+resolved when its merge is on the base: the tip of its branch, `worktree-<U>-<step>`
+(store-less `worktree-<slug>-<step>`), is the merged parent of a merge on the base, found
+as the `dev-cycle` skill's `references/resume.md` § The reduction, MERGED, finds one; the
+loop then runs that file's § The landing tail on the merge, which writes the missing
+Landed line and closes. A `landed:` line in the record's current pair with no Landed line
+yet is that skill's S2 on the pair, whose tail writes the line. A series that began before
+landings reads every landing resolved (§ Older series, Landings).
 
 **The adopt path** is the Frame's "file or adopt" taken on the adopt side, in this order:
 
@@ -198,8 +232,11 @@ finished, its Report listing the features to file (rows 6 and 16).
 2. **Adopt or file the phase items** for the phases still to run (§ Older series,
    Adoption). Adopted items keep their edges, statuses and claims, and get the foundation
    line before the tag. Items are filed idempotently, keyed on the foundation line.
-3. **Set U's deps**: `$WI set U deps <its deps>,<plan item>`.
-4. **Write U's line last**, so a run that dies partway meets row 0 again and repeats the
+3. **Write the carried lines**: each gate passed before landings existed (G1 or G2, with no
+   `landed` line for its doc set) gets `<charter | architecture> landing carried (older
+   series)` in the block's Landed list (§ Older series, Landings).
+4. **Set U's deps**: `$WI set U deps <its deps>,<plan item>`.
+5. **Write U's line last**, so a run that dies partway meets row 0 again and repeats the
    path without asking again.
 
 **Only at a phase boundary.** The adopt path waits while U's record's current pair is an
@@ -231,18 +268,21 @@ the `dev-cycle` skill's redirect runs as its own record; store-less,
 line a copy of U's (d) `answer:` line, which a dispatch by the series slug runs while the
 reopen is open: its record `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md` exists, or an `NN_reopen-<what>.md` serial exists, and the series holds no `reopen <what> closed` line (row 1's store-less arm). When the serial is open and the
 record is missing (another session's), the record is re-opened from the serial. Its pairs are `target: plan
-<R>:<phase> <series path>`, counted as rule 4 of that skill's foundation bullet says, and
+<R>:<phase> <series path>` for a re-run gate and `target: full <R>:docs <worktree>` for its
+landing, counted as rule 4 of that skill's foundation bullet says, and
 every step in it claims, raises its gate decision on and closes R, never the original phase
 item. Inside it these rows are read in order, first match wins, and rows 0–16 never are:
 
 | # | Found | Place |
 |---|---|---|
 | R1 | the reopened phase's gate (G1 for Reopen requirements, G2 for Reopen architecture), or a later gate its impact list names, with no Gates passed line ending `after <its serial>`, taken in gate order, and only gates before the held gate (`references/gates.md` § 3, (d)) | that gate's re-run: pair `<R>:<phase>`; with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's reopen words (the `answer N:` on the item U's `gate:` rider names; store-less, the `answer:` line in U's scratchpad record) and its impact list, which never names the held gate or any later gate; then the review on the delta, the gate decision on R, and on its approval the line `G<n> passed <date> (<ref>) after <its serial>` |
+| R2 | it touched landed docs: an artifact it revised belongs to a doc set with a `landed` line (the Landing map, § Landing), and the series holds no `reopen <what> landed` line | land them: the landing step `docs`, pair `<R>:docs`, worktree `<R>-docs`, its Files in scope the touched doc sets (§ Landing); its close writes the `reopen <what> landed <YYYY-MM-DD> (<merge sha>)` line and nothing else |
 | R3 | with a store, the reopen has no held gate (raised after G3), its impact list names G3, and the revised features are not all filed | the G3 re-run's filing (§ The work item, After a later reopen) |
 | R4 | otherwise | close: a `reopen <what> closed <YYYY-MM-DD>` line under Gates passed, then, with a store, `$WI done <R>` and `$WI handoff <U> --next "<the step it held>: back from reopen <what>"`; the reopen's record ends there |
 
-R2, the reopen's landing of the docs it touched, comes with the landings; rows keep their
-numbers. Store-less, R3 never matches: the Report lists the revised features to file, and
+R2 runs once, after every re-run gate: R1 matches first while any is left. A doc set the
+reopen touched that is still deferred or carried has no `landed` line, so R2 leaves it to
+its own landing, which lands the series as revised. Store-less, R3 never matches: the Report lists the revised features to file, and
 R4 closes. Once R is done (store-less: its closed line written), row 1 no longer matches in
 U's record; the phase item's dep on R is resolved, so U's run is ready again, and the step
 whose gate was answered with the reopen writes a fresh pair: a planner revision against the
@@ -307,14 +347,25 @@ items carry the run:
   is adopted, never added twice. Each id goes in its phase row's Item cell.
 - **Claims and closes.** Each step claims its item when it opens its pair, unless it is
   already yours, and never a done item (`dev-cycle`'s foundation loop, rule 2); standalone,
-  the session claims each phase item as it starts that phase. A phase item closes when its
-  gate passes, right after the gate's line: `$WI done <phase item> --note <series path>`
-  (discovery at G0, requirements at G1, architecture at G2); the plan item after the
-  filing, U after the plan item. Under `Driver: session` the close then writes `$WI
-  handoff <next phase item> --next "phase <kind>: the session drives it"`, and the session
-  claims that item once its dep has closed: at that close when it ran it, at its next
-  resume when it ran elsewhere. A claim another session holds is never taken: the run asks
-  the operator first.
+  the session claims each phase item as it starts that phase. The closes are the
+  `dev-cycle` skill's foundation bullet, rule 5: the discovery item at gate G0's line, the
+  requirements item at the charter landing's close and the architecture item at the
+  architecture landing's close (or at a deferral, § Landing), the plan item after the
+  filing, U after the plan item. **Under `Driver: session`**, at gate G1's or G2's pass the
+  session hands the landing over:
+
+  ```bash
+  $WI release <phase item>
+  $WI handoff <phase item> --next "landing: dev-cycle on <U>"
+  ```
+
+  The released item is ready again: its dispatch redirects to U's record, whose place is the
+  landing, and the landing step claims it (rule 2's claim). The session runs the `dev-cycle`
+  skill on U itself, or leaves the item to whoever dispatches it. Each close under `Driver:
+  session` then writes `$WI handoff <next phase item> --next "phase <kind>: the session
+  drives it"`, and the session claims that item once its dep has closed: at that close when
+  it ran it, at its next resume when it ran elsewhere. A claim another session holds is
+  never taken: the run asks the operator first.
 - **Handoff** after every gate: `$WI handoff <id>` naming the series, the gate passed and
   the next phase (`--next "phase 2: architecture"`). The item stays open until gate G3, or
   an adopt at gate G0.
@@ -356,12 +407,13 @@ items carry the run:
   `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`, targeted by the series slug.
   While it is open, the current phase item depends on it (`$WI set <phase item> deps <its
   deps>,<reopen id>`) and U's run ends at row 1 (`dev-cycle`'s loop, rule 2). Its record
-  runs by § Reopens, rows R1, R3 and R4; on U's return, the step whose gate was answered
+  runs by § Reopens, rows R1–R4; on U's return, the step whose gate was answered
   with the reopen opens a fresh pair.
 - **A series moved before G3** re-files its open phase items under its U in the new store,
   as the Frame files them, and drops the old ones with a note naming the move.
 - **After gate G3 is approved** — this list is the one home for that filing, which a
-  standalone run does at its Step 5 and `dev-cycle` does at its foundation bullet:
+  standalone run does at its Step 5 and `dev-cycle` does at its foundation bullet. In lite,
+  the docs landing (§ Finding the place, row 4) runs between step 1 and step 2:
   1. Add the `G3 passed` line (ending ` after <reopen serial>` when a reopen re-ran G3) to
      the series' Foundation block (§ The Foundation block) before anything is filed (a
      file write; the series is committed only as its home's tracking mode says, the
@@ -402,33 +454,61 @@ items carry the run:
   lists the features to file, naming those old items the same way.
 - **Factored-out aspects** are filed when factored out where the run can (standalone);
   step 4 above files any that are still unfiled, which is every one under an orchestrator.
-- **After a later reopen** passes its gates, the orchestrator (`dev-cycle`), or the
-  standalone session, files `F0`'s re-run as a new item under the foundation item, beside
-  the revised features the impact list names. A reopen a feature's build raised is itself
-  filed as an item under the foundation item when the operator takes it
-  (`references/moves.md`). A G3 re-run takes step 1 alone; its filing is this bullet's
-  (`F0`'s re-run and the revised features the impact list names).
+- **After a later reopen** passes its gates, its own record lands the docs it touched
+  (§ Reopens, R2) and files the revised features the impact list names under the
+  foundation item (R3). A reopen a feature's build raised is itself filed as an item under
+  the foundation item when the operator takes it (`references/moves.md`). A G3 re-run takes
+  step 1 alone; its filing is this bullet's (the revised features the impact list names).
 
 With no store, the Foundation block's Gates passed, Held and Factored out sections are the
 record, and the Report lists the features to file by hand.
 
-## Living docs
+## Landing
 
-Feature `F0` regenerates the current view from the series: `docs/requirements.md` (the
-phase-1 artifacts), `docs/architecture.md` (the phase-2 artifacts), `docs/adr/NNNN-<title>.md`
-(one per ADR, append-only: a superseded ADR keeps its file and gains its Status line), and
-the repo's `CLAIM.md`, through the `ownership:claim-md` skill's write mode when the
-session lists it, landing the draft that gate G1 (or a reopen's G1 re-run) approved, with
-the interface terms gate G2 (or its re-run) approved, and no further decision: the Status
-line names the later of those approvals, and an Amendments line names each, by its date and
-its `decision N:` line on the foundation item (with no store, the date alone); else as the
-file the series approved. After every reopen that passes its gates, `F0`'s re-run is filed
-as a new item under the foundation item (§ The work item) and built like any feature.
+Each approved phase lands its docs in the repo as a reviewed `dev-cycle` build: a landing
+step of that skill's foundation loop (its foundation bullet, rule 2), in its own build
+pair. After gate G1 the charter landing; after gate G2 the architecture landing; a lite
+run's one landing after its gate; a reopen's own landing after its re-run gates
+(§ Reopens, R2). Which docs each lands, and from which serials, is `references/artifacts.md`
+§ Landing map. A standalone session lands by running the `dev-cycle` skill on U (store-less,
+on the series slug); under `Driver: session` it hands the landing over first (§ The work
+item, Claims and closes).
+
+**Files in scope** of a landing are its own docs plus every doc set whose Landed line reads
+`landing deferred` or `landing carried (older series)` when it is dispatched:
+
+- charter: `docs/charter.md` (or the repo's recorded name) and `CLAIM.md`;
+- architecture: `docs/architecture.md`, new files under `docs/adr/`, and `CLAIM.md`'s
+  interface terms;
+- lite (`docs`): all of these;
+- deferred docs (row 13): the deferred and carried sets alone;
+- a reopen: the doc sets R2 names.
+
+The `dev-cycle` skill's Step 5.2 rejects any other file. A landing writes one Landed line
+for each doc set it landed, so each `deferred` or `carried` line is answered by its own
+`landed` line.
+
+**`CLAIM.md`** lands the draft gate G1 (or a reopen's G1 re-run) approved, with the
+interface terms gate G2 (or its re-run) approved, through the `ownership:claim-md` skill's
+write mode when the session lists it, else as the file the series approved, and with no
+further decision. Its Status line names the later of those approvals, and an Amendments line
+names each, by its date and its decision ref `<repo>#<N>` on its phase item (with no store,
+the date alone). An upkeep change lands with its `(upkeep, reported)` Amendments line.
+
+**A repo not yet created.** While the owning repo does not exist (the `investigate` skill's
+`references/investigation-format.md` § A repo not yet created), a landing step lands
+nothing: it writes `<charter | architecture | docs> landing deferred (<future repo> not
+created)` in the Landed list, closes its phase item with that line as the note (`$WI done
+<phase item> --note "<the line>"`; lite and store-less: nothing to close), and the loop goes
+on. The first landing in the owning repo carries every deferred set; when none is due, row
+13 lands them once the series has moved there. No landing ever writes into the series'
+interim repo.
 
 Where the docs live is asked once per repo, at the first run's Frame, and recorded in
-Confirmed Assumptions; the recommendation is tracked `docs/` and `docs/adr/`. In a public
-repo the docs carry no estate detail (no host names, private paths or other repos' internals);
-the series keeps those.
+Confirmed Assumptions; the recommendation is tracked `docs/` and `docs/adr/`, the charter at
+`docs/charter.md`. A repo whose earlier run landed `docs/requirements.md` keeps that name. In
+a public repo the docs carry no estate detail (no host names, private paths or other repos'
+internals); the series keeps those.
 
 ## Older series
 
@@ -452,6 +532,13 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
 - **No `Item` column.** A series written before phase items existed: its old item becomes
   U (the conversion in § The work item, tag and ref only), and the adopt path files phase
   items for the phases still to run. A run past G3 is left as it is.
+- **Landings.** A series that passed gate G1 or G2 before landings existed has no `landed`
+  line for that gate's docs. With a store, row 0's adopt path writes `<charter |
+  architecture> landing carried (older series)` for each, and the next landing step carries
+  it (rows 10 and 12), or row 13 when none is due; store-less, rows 10 and 12 land them
+  directly. A series whose plan holds an `F0` (land the view) feature finished its plan
+  before landings: it reads every landing resolved, and its `F0`, filed or still to file,
+  lands the docs as it was planned.
 
 **Adoption.** The adopt path (§ Finding the place) adopts what a store already holds:
 

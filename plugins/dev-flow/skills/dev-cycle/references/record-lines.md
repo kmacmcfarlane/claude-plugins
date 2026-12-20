@@ -157,7 +157,8 @@ not recorded:
 - `target: <mode> <ref> <workspace>` — SKILL.md § Step 0.3, **every mode**, written before
   any dispatch. **The second `target:` writer** is the foundation loop (SKILL.md § Step 1,
   the foundation bullet, rules 2 and 7), on a foundation record only, where Step 0.3 writes
-  none: it writes each step's pair, `target: plan <U>:<step> <series path>` (store-less
+  none: it writes each step's pair, a phase step's `target: plan <U>:<step> <series
+  path>` and a landing step's `target: full <U>:<step> <worktree>` (store-less
   `<slug>:<step>`, a reopen's record `<R>:<step>`), keeps the last pair on a resume of the
   same step, and writes a fresh pair with the same ref after a gate answered revise or a
   closed reopen.

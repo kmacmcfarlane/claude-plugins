@@ -136,8 +136,10 @@ a glossary meaning, the claim or the neighbours table; phase 2: an ADR, a contra
 threat and privacy model, context and containers, the strategy or traceability, a risk) is
 not yours to fix: leave the artifact as it is, build the rest, report it under OPEN
 QUESTIONS as `REOPEN: <the artifact> — <Reopen requirements if it touches any phase-1
-artifact, else Reopen architecture> — <why>`, and return DONE_WITH_CONCERNS. Writing the
-living docs from the series as it stands (feature F0) is not such a change.
+artifact, else Reopen architecture> — <why>`, and return DONE_WITH_CONCERNS. A foundation
+landing (§ Foundation landing variant) renders the docs from the approved serials, which is
+not such a change: it never raises `REOPEN:` for its own rendering, only for a serial it
+finds wrong.
 
 <conditional — a feature with no plan yet (dev-flow block):>
 Use the dev-flow skills for their method: /investigate, then /implement on the series it
@@ -329,9 +331,10 @@ writes that gate's line under Gates passed in the series' `INDEX.md` itself:
 `<G0|G1|G2> passed <YYYY-MM-DD> (<repo>#<N> | reported | in session)`, ending
 ` after <reopen serial>` for a gate a reopen re-ran; G0's line ends with its answer,
 ` — <build | extend <what> | adopt <what>>`.
-These lines, G3's, and a carried gate's Gate cell (`carried at review <n>`, written when
-the orchestrator raises that gate's decision after a carry) are its only writes in the
-series (the `foundation` skill's `references/state.md` § The Foundation block).
+These lines, G3's, the Landed lines (rule 5 of SKILL.md § Step 1's foundation bullet) and
+a carried gate's Gate cell (`carried at review <n>`, written when the orchestrator raises
+that gate's decision after a carry) are its only writes in the series (the `foundation`
+skill's `references/state.md` § The Foundation block).
 
 The dispatch that opens a gate's phase — each phase's first dispatch, and the one an
 operator's revise or reopen answer opens — adds `foundation <phase>` to its signal,
@@ -340,6 +343,33 @@ foundation architecture; effort pin`); a fix round inside the gate writes its us
 (`— resume`, or its routing signal on a fresh re-dispatch). The reviews of each phase
 count toward its own pair's cap (`resume.md` § The reduction, ROUNDS). The report shape,
 the prohibitions and the fix-round rules are the Plan variant's, unchanged.
+
+## Foundation landing variant
+
+For a foundation run's landing step (SKILL.md § Step 1, its foundation bullet, rule 2): the
+brief above, with the foundation conditional kept and the dev-flow block left out — a
+landing carries its own approach and never runs /investigate or /implement. Its
+`$WORKTREE` is `<U>-<step>` (a reopen's `<R>-<step>`). Files in scope are the landing's,
+as the `foundation` skill's `references/state.md` § Landing lists them: its own docs plus
+every deferred or carried doc set. What to do:
+
+```
+This is the <charter | architecture | docs | deferred docs | reopen <what>> landing of the
+foundation series <series path, absolute>. Render the docs the Landing map names for this
+landing (<absolute path of the foundation skill's references/artifacts.md> § Landing map),
+and every deferred or carried set named in Files in scope, from the approved serials, read
+in serial order with every Supersedes applied: <the serials, absolute>. The docs say what
+the serials hold and nothing they do not.
+- CLAIM.md: as <absolute path of the foundation skill's references/state.md> § Landing
+  says, through the ownership:claim-md skill's write mode when your session lists it; the
+  approvals' refs: <each Gates passed line it names, verbatim>.
+- ADR files: one new file per ADR; an existing one is never edited.
+- In a public repo, no estate detail (host names, private paths, other repos' internals).
+- No other file, and never the series itself. Commit as Commit says.
+```
+
+The orchestrator, not the implementer, writes the Landed lines (§ Foundation plan variant's
+only writes).
 
 ## Review-mode fix variant
 

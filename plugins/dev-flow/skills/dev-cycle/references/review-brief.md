@@ -127,8 +127,21 @@ series' INDEX.md has a `## Foundation` block):>
    contract, the threat and privacy model, context and containers, the strategy or
    traceability, a risk) is not a FINDING: put it under NOTES as `REOPEN: <the artifact> —
    <Reopen requirements if it touches any phase-1 artifact, else Reopen architecture> —
-   <why>`. A diff that changes such an artifact in place is a finding at medium; writing
-   the living docs from the series as it stands (feature F0) is not such a change.
+   <why>`. A diff that changes such an artifact in place is a finding at medium; a
+   foundation landing, which renders the docs from the approved serials, is not such a
+   change.
+   <when this build is a foundation landing (`agent-brief.md` § Foundation landing
+   variant):> This build lands the docs of <the landing> from the approved serials. Check:
+   - the docs match the approved serials, every `Supersedes` applied;
+   - nothing the serials do not hold;
+   - no architecture in the charter (no stack, storage, protocol, component or mechanism
+     choice);
+   - ADR files new, never an existing one edited;
+   - `CLAIM.md` is the approved draft, its Status and Amendments lines as the `foundation`
+     skill's `references/state.md` § Landing says;
+   - no estate detail in a public repo.
+   A doc that differs from the approved serials is a FINDING at medium. `REOPEN:` applies
+   only when the serials themselves are wrong.
 
 ## Checks — run all, report outcomes verbatim
 

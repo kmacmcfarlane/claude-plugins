@@ -217,7 +217,7 @@ the plan agent revises, by a new serial.
   2. **The loop.** The loop starts wherever the `foundation` skill's `references/state.md`
      § Finding the place puts it, never at the Frame unconditionally, and goes on until
      that table says finished. At each step it reads the table (first match wins); a
-     reopen's record reads that file's § Reopens instead, rows R1, R3 and R4, and ends at
+     reopen's record reads that file's § Reopens instead, rows R1–R4, and ends at
      R4. Then:
      - **The pair.** Keep the record's last pair when its ref is `<U>:<the step § Finding
        the place names now>` (a reopen's record: `<R>:<step>`); otherwise write that
@@ -237,14 +237,26 @@ the plan agent revises, by a new serial.
        § Finding the place, Only at a phase boundary), the loop keeps the older pair as the
        current step's pair, whatever its ref, and writes no `<U>:<step>` pair.
      - **The claim.** Claim the step's item, `$WI claim <item>`, unless it is already
-       yours, and never a done item: the phase item for a phase step, U for the Frame and
-       in lite, the reopen item in a reopen's record. Each step claims its item when it
-       opens its pair. An item another session holds is never taken: ask through the
+       yours, and never a done item: the phase item for a phase step and for its landing
+       (the charter's: requirements; the architecture docs': architecture), U for the
+       Frame, in lite and for the deferred docs, the reopen item in a reopen's record.
+       Each step claims its item when it opens its pair. An item another session holds is never taken: ask through the
        decision channel before working that phase.
      - **A phase step**: one plan dispatch with `references/agent-brief.md` § Foundation
        plan variant: discovery, then requirements, then architecture, then the plan (`all`
        once for a lite run), each reviewed with the plan-review variant's foundation
        checklist, each phase in its own pair, under that pair's cap (rule 4).
+     - **A landing step** (rows 4, 10, 12 and 13; a reopen's R2): Step 3 with
+       `references/agent-brief.md` § Foundation landing variant, in the worktree
+       `<U>-<step>` on branch `worktree-<U>-<step>` (a reopen's `<R>-<step>`), then
+       Step 4 with the full review brief, its foundation landing checks included, then
+       Step 5 with rule 5's close in place of its step 5. Its pair is `target: full
+       <U>:<step> <worktree>`, a build pair (rule 4). **The landing is the one build
+       allowed on a foundation series before gate G3**: its brief carries its own
+       approach, the `foundation` skill's `references/artifacts.md` § Landing map, never
+       /implement. While the owning repo does not exist, the step opens no pair and defers
+       the landing instead (that skill's `references/state.md` § Landing). Under `Driver:
+       session` the loop ends after a landing's close: the session takes the next step.
      - **A phase place under `Driver: session`** (the block's field: a standalone
        foundation session drafts that phase with the operator): the loop opens no pair,
        writes nothing, and reports "the session drives <phase>"; the run ends.
@@ -268,8 +280,10 @@ the plan agent revises, by a new serial.
      the current pair: ROUNDS, FRESH, RETRIES, VARIANT, the round tally's `must-fix:` lines
      and CAP (`references/resume.md` § The reduction). `references/bindings.md`
      § Decisions, What a cap ends in (§ Step 4.3) applies unchanged to each pair: a gate's
-     phase pair (`target: plan <U>:<step>`) as a plan. The Frame pair (`target: plan
-     <U>:frame`) dispatches nothing and counts no review. Foundation adds only these:
+     phase pair (`target: plan <U>:<step>`) as a plan; a landing pair (`target: full
+     <U>:<step> <worktree>`) as a build, so its exact-fix leftovers take one finish round,
+     past the fourth review only through its guard, and anything else is raised. The Frame
+     pair (`target: plan <U>:frame`) dispatches nothing and counts no review. Foundation adds only these:
      - **The `must-fix:` phase word** is `plan` in a phase pair and `build` in a landing
        pair (`target: full <U>:<step>`).
      - **A carry's home.** A phase pair's open findings are carried in two cases: a
@@ -286,14 +300,21 @@ the plan agent revises, by a new serial.
        resume of the same step otherwise keeps its pair and its count.
 
      A reopen's record counts the same way, in its own `<R>:<step>` pairs.
-  5. **The foundation close.** A phase item closes when its gate passes, right after the
-     gate's line: `$WI done <phase item> --note <series path>` (discovery at its `G0
-     passed` line, requirements at G1's, architecture at G2's); the plan item after the
-     filing, then U after the plan item. In lite nothing closes before the filing, and U
-     closes after it. Under `Driver: session` the close then writes `$WI handoff <next
-     phase item> --next "phase <kind>: the session drives it"`. In a reopen's record every
-     step claims, raises on and closes the reopen item, never the original phase item, and
-     only its R4 closes it.
+  5. **The foundation close.** The discovery item closes when gate G0 passes, right after
+     its line: `$WI done <discovery item> --note <series path>`. A landing's close
+     **replaces Step 5.5**, in this order: right after Step 5.3's `landed:` line, the
+     series' Landed line, one per doc set it landed (the `foundation` skill's
+     `references/state.md` § The Foundation block, Landed); then, after the checks on the
+     base and the cleanup (Step 5.3's checks, Step 5.4), `$WI done <phase item> --note
+     <merge sha>`. The charter landing closes the requirements item, and the architecture
+     landing the architecture item; the deferred docs landing closes none. In lite and in a
+     reopen's record a landing writes its Landed line and nothing else: no claim, no `$WI
+     done`. The plan item closes after the filing, then U after the plan item; in lite U
+     closes after the filing. Under `Driver: session` each close then writes `$WI handoff
+     <next phase item> --next "phase <kind>: the session drives it"`. In a reopen's record
+     every step claims, raises on and closes the reopen item, never the original phase
+     item, and only its R4 closes it. On a foundation record the landing tail closes this
+     way and continues the loop (`references/resume.md` § The landing tail).
   6. **Gate decisions on phase items.** Before raising a gate decision, read the phase item
      for an unanswered decision of that gate (its headline names `gate G<n>`): one found is
      reused, and only the rider is written. Otherwise `$WI raise <phase item>` (in a
@@ -303,15 +324,18 @@ the plan agent revises, by a new serial.
      7's gate-scoped arm; U never carries a copy, so `wi needs-input` lists it once. Holds
      are raised on U. Store-less there are no phase items and no `gate:` riders: every
      decision is in the record and read by the state-scoped arm.
-  7. **The second `target:` writer** is the loop: it writes each step's pair as
-     `target: plan <U>:<step> <series path>` (`references/record-lines.md`, `target:`).
+  7. **The second `target:` writer** is the loop: it writes a phase step's pair as
+     `target: plan <U>:<step> <series path>` and a landing step's as `target: full
+     <U>:<step> <worktree>`, the worktree absolute (`references/record-lines.md`,
+     `target:`).
 
   **At a `CLEAR`, or after a carry (rule 4), on gate G0, G1 or G2** U is handed off, never
   closed, whether or not blocking questions are open: put the gate decision to the operator
   (rule 6) when the Foundation block's Operator cell says `needed` (gates G0 and G1
-  always), record its answer; on an approval write the gate's line, close its phase item
-  (rule 5), run `$WI handoff U` naming the series and the next phase, and go on with the
-  loop — the next phase of the same run, not Step 6. An answer to revise, or a reopen's
+  always), record its answer; on an approval write the gate's line, close the discovery
+  item at G0 (rule 5: requirements and architecture close at their landing), run `$WI
+  handoff U` naming the series and the next step, and go on with the loop — the next step
+  of the same run, after G1 and G2 their landing, not Step 6. An answer to revise, or a reopen's
   return, opens a fresh pair (rule 2) and the gate re-runs. A reopen answer (d), offered at
   a full run's gates G2 and G3 only (the `foundation` skill's `references/gates.md` § 3; at
   G2 a change to architecture alone, and in lite any change, is (c) revise), files the reopen and claims it (that skill's
@@ -322,8 +346,8 @@ the plan agent revises, by a new serial.
   not filed again, only claimed when open and not yet yours; an open unkeyed `reopen
   <what>` item under U is adopted and keyed first (that file's § The work item, A
   reopen). The reopen re-runs only gates before the held gate (that skill's
-  `references/gates.md` § 3, (d)), which stays U's; the reopen's record then runs by that file's § Reopens, rows R1, R3
-  and R4, and its R4 hands U back. An adopt answer at gate G0 ends
+  `references/gates.md` § 3, (d)), which stays U's; the reopen's record then runs by that file's § Reopens, rows R1–R4,
+  and its R4 hands U back. An adopt answer at gate G0 ends
   the run as the `foundation` skill's `references/state.md` § The work item, After an
   adopt, says, then Step 6. After a carry the gate decision is always raised, a `reported`
   G2 included, with the carried findings verbatim. Its options are the `foundation`
@@ -421,7 +445,8 @@ resume with findings = review round n+1; the cap: Step 4.3.
 ## Step 3: Delegate
 
 1. **Worktree**: `.claude/worktrees/<name>` on branch `worktree-<name>`, where `<name>` is
-   the item id or the slug, off the Base binding — EnterWorktree, the Agent tool's
+   the item id or the slug (a foundation landing's is `<U>-<step>`, Step 1's foundation
+   bullet, rule 2), off the Base binding — EnterWorktree, the Agent tool's
    `isolation: "worktree"`, or plain git:
 
    ```bash
@@ -555,8 +580,8 @@ Only after a `CLEAR` recorded against the current HEAD — the last `verdict:` l
    `git branch -d` the branch. A dirty worktree is never removed: report it and ask.
    `review <branch>` mode never deletes `<branch>` and removes only a worktree this cycle
    added itself (`references/bindings.md` § Landing).
-5. **Close the item**: `$WI done <id> --note <merge-sha>`, after the `landed:` line
-   step 3 wrote, so a run that dies between the two still says it landed. The last
+5. **Close the item**: `$WI done <id> --note <merge-sha>` (a foundation landing closes by
+   Step 1's foundation bullet, rule 5, instead), after the `landed:` line step 3 wrote, so a run that dies between the two still says it landed. The last
    piece of a multi-item capability then gets the post-landing offer (rule 4). For
    `Leave the branch` nothing merged: no `landed:` line, and `$WI handoff <id>` with `--next` naming
    the branch instead.
