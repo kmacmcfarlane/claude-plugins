@@ -247,6 +247,23 @@ class Rules(unittest.TestCase):
         self.assertIn("A lower-priority ticket never runs while a higher-priority one waits, "
                       "even when it would fit", proto)
 
+    def test_charge_stated(self):
+        """One accounting rule: a hold counts at max(budget, measured use), in SKILL.md and
+        protocol.md, with the narrowed soundness assumption and no trace of the old one."""
+        skill = re.sub(r"\s+", " ", text(SKILL_MD))
+        proto = re.sub(r"\s+", " ", text(SKILL / "references" / "protocol.md"))
+        self.assertIn("A hold counts at the larger of its budget and the memory its processes "
+                      "are seen using; lower your budget with `shrink` when you know you need "
+                      "less.", skill)
+        self.assertIn("`Σ(holds' charges) + U + vram_T ≤ total − reserve`, where a hold's "
+                      "charge is `max(vram, its attributed use)` on a sighted reading", proto)
+        self.assertIn("a hold's attributed memory above its budget is counted at each sighted "
+                      "reading; memory a hold adds above its budget after the reading is "
+                      "covered only by the next reading", proto)
+        for t in (skill, proto):
+            self.assertNotIn("stay within its declared", t)
+            self.assertNotIn("Σ(holds' vram)", t)
+
 
 class Generic(unittest.TestCase):
     def test_generic_scan(self):
