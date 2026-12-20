@@ -5220,8 +5220,9 @@ def cmd_repair_escapes(args):
 def _record_line_kinds():
     """(kind, pattern) for every line kind wi's readers take as part of a
     decision record (format.md § Decision line kinds): needs-input and
-    estate read the headline, answer, raised, shown and seen lines; lint
-    also reads the card, group and depends lines and the stray decision
+    estate read the headline, answer, raised, shown and seen lines, and
+    (their --json views, through decision_links) the group and depends
+    lines; lint reads all of those, the card lines and the stray decision
     lines it notes. LINK_CANDIDATE_RE is lint's net for group and depends
     lines, so it covers GROUP_ENTITY_RE, GROUP_MEMBER_RE and DEPENDS_RE;
     _STRAY_DECISION_RE covers DECISION_RE and _note_decision_refusal's

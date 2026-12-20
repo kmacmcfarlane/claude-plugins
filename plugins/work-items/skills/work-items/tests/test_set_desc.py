@@ -269,6 +269,18 @@ class TestRefusals(SetDescCase):
                 with self.subTest(line=line):
                     self.assertTrue(getattr(wi, name).match(line), name)
 
+    @staticmethod
+    def unsampled(table):
+        """The patterns the `wi parses` cells of the Decision line kinds
+        `table` name that have no sample in RECORDS, and all it names."""
+        named = set()
+        for row in table.splitlines():
+            cells = row.split(" | ")
+            if row.startswith("| ") and len(cells) > 4:
+                named.update(re.findall(r"`(_?[A-Z][A-Z0-9_]*_RE)`", cells[4]))
+        sampled = {name for samples in RECORDS.values() for _, name in samples}
+        return named - sampled, named
+
     def test_every_parsed_kind_in_format_md_has_a_sample(self):
         """Every pattern the format reference's Decision line kinds table
         says wi parses has a sample here, so a kind added to the table
@@ -277,14 +289,19 @@ class TestRefusals(SetDescCase):
                 / "format.md").read_text(encoding="utf-8")
         table = text[text.index("## Decision line kinds"):]
         table = table[:table.index("\n- **")]
-        named = set()
-        for row in table.splitlines():
-            cells = row.split(" | ")
-            if row.startswith("| ") and len(cells) > 4:
-                named.update(re.findall(r"`([A-Z_]+_RE)`", cells[4]))
+        missing, named = self.unsampled(table)
         self.assertGreaterEqual(len(named), 9, named)
-        sampled = {name for samples in RECORDS.values() for _, name in samples}
-        self.assertEqual(named - sampled, set())
+        self.assertEqual(missing, set())
+
+    def test_a_new_row_without_a_sample_fails_the_parity(self):
+        """A row naming a pattern with a digit or a leading underscore, and
+        no sample, is caught. Mutant: the capture back to `[A-Z_]+_RE`."""
+        rows = ("| wake | `wake N:` | 0 | the caller | `WAKE2_RE` | landed |\n"
+                "| x | `x:` | 0 | the caller | `_X9_RE` | landed |\n"
+                "| seen | `seen N:` | 0 | it | `SEEN_RE` | landed |\n")
+        missing, named = self.unsampled(rows)
+        self.assertEqual(named, {"WAKE2_RE", "_X9_RE", "SEEN_RE"})
+        self.assertEqual(missing, {"WAKE2_RE", "_X9_RE"})
 
     def test_each_record_kind_refused_in_new_text_unquoted(self):
         """Every kind, inline and by stdin: exit 1, the file unchanged, the
