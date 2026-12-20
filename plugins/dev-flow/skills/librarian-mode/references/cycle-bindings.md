@@ -31,8 +31,8 @@ the model pin for every role, the effort pin for planner and implementer dispatc
 
 An active hold's limit caps tier and concurrency for every dispatch; below a pin's tier
 (opus for an `effort:` pin's `-deep` files) or the reviewer's opus (dev-cycle's Step 2
-rule 4), the item waits on a decision (SKILL.md § Idle turn). A hold in force stops every
-round that would open unasked past a phase's fourth review, a finish round included: it
+rule 4), the item waits on a decision (SKILL.md § Idle turn). A hold in force stops the
+finish round past a phase's fourth review (the only round that opens unasked there): it
 is raised (the one home of this rule; the `dev-cycle` skill's `references/bindings.md`
 § Decisions names it the caller's stop).
 
@@ -46,29 +46,22 @@ you reached yourself, rounds, verdicts, `trial:` lines, declined findings with r
 
 `decision N:` appended to the item and carried under the Report's `decisions needed` —
 only what dev-cycle raises there: a `SHOW_STOPPER`, a scope change or reversed operator
-decision, a cap that is raised, a blocked item, a fable-pin wait, an effort pin whose
+decision, a blocked item, a fable-pin wait, an effort pin whose
 `-deep` agent is not loaded, a spike's blocking open questions, a fable cross-check offer,
 a pin's ask below the quota reserve (the `dev-cycle` skill's `references/model-routing.md`
-§§ Fable cross-checks, Below the quota reserve), a spend budget reached while a fresh
-weekly reading is at or above 50% used, or with no fresh reading, a plan's estimate over
-its build's default, a round past the fourth review that a hold or the quota stops. A
+§§ Fable cross-checks, Below the quota reserve), a cap that is raised (from the fourth
+counted review on), a round past the fourth review that a hold or the quota stops. A
 planner's blocking questions pass through the reasons first (`decide-alone.md` § A
 planner's questions). **Durable**: the question lives in the item body, which outlives the
 session on this checkout (and is in git when the store is tracked), and is answered to
 whichever session is librarian next. Shown per the
 `operator-interaction:decisions` skill when it is loaded (`decisions.md`).
 
-**Spend budget** (the `dev-cycle` skill's `references/bindings.md` §§ Spend budget,
-Decisions): the cycle's own, as standalone — the `budget:` line you write with the item's
-`target:` line, the defaults, an operator's `budget:` pin and the increase ask are all
-there; the caller's stop you bind with the channel is the Hold above.
-
 **Decided alone.** What the cycle decides alone is a `decided:` line (`decide-alone.md`),
 written before the dispatch or carry it opens: of class `cap`, a plan's stop and carry
 (authority `answer 114`), and a finish round of exact-fix leftovers (authority `answer
 145`), which needs no grant and no reading of its own beyond the guard past the fourth
-review; of class `spend`, a budget reached while a fresh weekly reading is below 50% used,
-which does not stop the work to ask (authority `answer 176`).
+review.
 
 ## Terminal action
 

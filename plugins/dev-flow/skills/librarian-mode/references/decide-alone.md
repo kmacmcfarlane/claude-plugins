@@ -34,7 +34,7 @@ recommendation alone (the sign test, § What makes a trade-off real).
 | 3 | `trust` | it changes what an agent, a person or a system may read, run, fetch, send or approve: credentials, permissions, exposure, data reaching a third party | a case a ruled permission covers is decided alone, reason word `trust`, authority `answer N` |
 | 4 | `contract` | it sets or changes a name, format, interface or behaviour that something outside this work relies on: an API field or a function's default, a parsed tag, an env var, a schema, a URL, an entity id, a host name, another plugin's interface, a webhook's timing, stored data that would need migrating | before it ships: a plugin, skill, env var, stored field, parsed tag or settings key name. A dependency inside the same item is not one |
 | 5 | `reach` | it affects someone or something beyond this work before the operator reviews it: other repos or sessions, users, people in the house, a service in use (the operator's own included), a change that deploys when pushed | — |
-| 6 | `spend` | quota, money, wall time, a shared machine or the operator's attention beyond a standing grant, including another round past a cap that no answer grants, and thoroughness traded for time | see § Spend and caps below |
+| 6 | `spend` | quota, wall time, a shared machine, real money (a bill or a purchase) or the operator's attention beyond a standing grant, including another round past the cap that no answer grants, and thoroughness traded for time. Agent work is weighed in time and weekly quota, never in list-price dollars. | see § Spend and caps below |
 | 7 | `precedent` | it sets or changes what happens from now on: a standing rule or default; narrowing or widening a ruled rule; moving a kind or reason across this line; a capability taken on or dropped; work beyond the request; where something lives, unless one standing rule settles it; what the operator sees and when; a rule or answer relayed from another session | except the narrowing an operator's undo asks for (§ How the line moves). A relay is batchable (§ Raised) |
 | 8 | `your-call` | the call is the operator's even with nothing else at stake: it would reverse or narrow their own words, their answers conflict, or it is a product or policy call only they can make | — |
 | 9 | `trade-off` | the open catch-all: the options' consequences really differ on anything not named above, and a reasonable operator could weigh them differently | after the sign test; not when any option would do, when only taste differs and nothing depends on it, when a rule settles it, or when one option is both cheaper and safer |
@@ -67,22 +67,12 @@ These apply when no reason applies and the FYI rule's four legs hold.
 
 ### Spend and caps
 
-- **Raised, `spend`:** outside a standing grant. An item's spend budget is its grant (answer
-  145): a round inside it is not outside one. Raised: a budget reached while a fresh weekly
-  reading is at or above 50% used, or with no fresh reading (the increase ask), a plan's
-  `Estimated cost:` over its build's default, and a round past the fourth review that the
-  guard stops (a hold, no weekly reading, below the reserve) — the `dev-cycle` skill's
-  `references/bindings.md` §§ Decisions, Spend budget. Also raised as `spend`: a cap at the
-  convergence stop or the fallback count, with a high left, leftovers that are not
-  exact-fix, or exact-fix leftovers after a finish round in a row (the `dev-cycle` skill's
-  `references/bindings.md` § Decisions, What a cap ends in), with its `if left:` and
-  `round costs:`. The reason text names what stopped the work: a convergence stop, the
-  fallback, or the budget reached. A convergence stop, or the fallback, is named as that
-  even when the budget was passed under the waiver (answer 176).
-- **Decided alone, reason word `spend`:** a budget reached while a fresh weekly reading is
-  below 50% used — noted in the Report as a Done-alone line with the spend against the
-  budget, the rounds continuing (authority `answer 176`; that file's § Spend budget, While
-  the quota is plentiful).
+- **Raised, `spend`:** outside a standing grant. Raised: the cap, reached from the fourth
+  counted review on, with a high left, leftovers that are not exact-fix, or exact-fix
+  leftovers after a finish round in a row (the `dev-cycle` skill's `references/bindings.md`
+  § Decisions, What a cap ends in), with its `if left:` and `round costs:`; a finish round
+  the guard stops (a hold, no weekly reading, below the reserve); a pin's ask below the
+  reserve. The reason text names what stopped the work: the cap or the guard.
 - **Decided alone, kind `cap`:** a plan's stop and carry (authority `answer 114`) and a
   finish round of exact-fix leftovers (authority `answer 145`), their `if left:` and
   `round costs:` in the `decided:` line's what. Both are two-way: a stop's reopen is the
@@ -128,8 +118,10 @@ reasons 2-7, and a real trade-off on one of them takes that reason as its tag:
   this work relies on.
 - **Who else is affected** — `reach`: other repos, peer sessions, the team, people who use
   the plugins.
-- **Spend, and quality against speed** — `spend`: quota, money, wall time, or the operator's
-  time and attention; thoroughness traded for time or cost where no rule sets a floor.
+- **Spend, and quality against speed** — `spend`: quota, real money (a bill, a purchase),
+  wall time, or the operator's time and attention; thoroughness traded for time where no
+  rule sets a floor. Agent work is weighed in time and weekly quota, never in list-price
+  dollars.
 - **Scope and precedent, and behaviour the operator relies on** — `precedent`: it adds or
   drops a capability, commits the repo to maintaining something, sets a rule for later
   decisions, or changes a default, a rule agents follow, or what the operator sees and when.
@@ -154,8 +146,8 @@ decision.
 - **Promotion to a count line.** A kind or reason word decided alone shows one `Done:` line
   per ruling until it is promoted. Promotion changes what the operator sees, so it is asked,
   never self-granted. Promotion keys on the tag, and for a reason word decided alone on the
-  tag plus the answer that allowed it (`spend` under `answer 176` counts apart from `spend`
-  under another answer). The librarian proposes it when a key has 10 `decided:` lines since
+  tag plus the answer that allowed it (`trust` under one ruled permission counts apart from
+  `trust` under another). The librarian proposes it when a key has 10 `decided:` lines since
   its last promotion ask with no undo or reopen among them: a `decision N:` tagged
   `precedent`, its card carrying those lines as the spot-check sample. When the operator
   marks none of them for reversal and answers yes, the key shows from then as one count line
@@ -361,7 +353,7 @@ the tags apart; § The line says when each applies. The spellings are confirmed 
 | `trust` | a trust boundary: credentials, permissions, what may reach whom |
 | `contract` | a name, format, interface or behaviour something outside this work relies on |
 | `reach` | an effect on someone or something beyond this work before the operator reviews it |
-| `spend` | quota, money, time or attention beyond a standing grant, a cap's extra round included |
+| `spend` | quota, real money (a bill, a purchase), time or attention beyond a standing grant, a cap's extra round included |
 | `precedent` | what happens from now on: a rule, a default, a capability, wider scope, a placement no rule settles, a relay |
 | `your-call` | the operator's own call: their words, their conflicting answers, a product or policy call |
 | `trade-off` | a real trade-off on anything the reasons above do not name |

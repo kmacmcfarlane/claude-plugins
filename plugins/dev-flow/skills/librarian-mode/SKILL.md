@@ -181,12 +181,11 @@ would ask the operator. Its Step 6 is the Report below. Your bindings, each in f
   unless the item names another.
 - **Routing**: dev-cycle's Step 2 as written, helpers and read-only questions included.
 - **Model floor**: an operator `model:` or `effort: xhigh` pin, never overridden downward.
-- **Hold**: an active hold caps tier and concurrency, and stops unasked rounds past the
+- **Hold**: an active hold caps tier and concurrency, and stops the finish round past the
   fourth review.
 - **Record sink**: the item body, appended with Bash; a `dispatch:` line before every
   Agent call.
-- **Decision channel**: `decision N:` under `decisions needed`, durable; spend budget,
-  `decided:` lines.
+- **Decision channel**: `decision N:` under `decisions needed`, durable; `decided:` lines.
 - **Terminal action**: `git merge --no-ff` into local `main`; the push is yours, after the
   Report; another base is never pushed.
 - **Series home**: `$MAIN/.claude-sandbox/investigations/<slug>/`, never a custody edit.
@@ -212,7 +211,7 @@ To the operator, **exactly four lines per landed change**, in this order, no hea
 
 ```
 changed: <plain name> (<tag>) — <what, one clause>; <files>
-verified: review <CLEAR after N fix round(s)[, k finish]> (impl <final tier>, review <final tier>; $<spent> of $<budget>); <each check and its outcome>
+verified: review <CLEAR after N fix round(s)[, k finish]> (impl <final tier>, review <final tier>[; weekly <u>% used]); <each check and its outcome>
 open questions: <list, or none>
 decisions needed: <numbered list, or none>
 ```

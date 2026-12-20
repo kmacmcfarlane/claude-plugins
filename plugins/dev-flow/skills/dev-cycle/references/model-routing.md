@@ -480,9 +480,9 @@ reserve excludes its unit, in either arm (§ Below the quota reserve).
   is a routing change made here, as a change of its own.
 - **Pause.** If the review cap changes so that fewer than three plan reviews can run, or
   changes what a round is, the trial pauses until this section is re-read against it.
-  Re-read against the spend budget (answer 145 (a)): it does not pause the trial, but a
-  unit whose plan stops before its third plan review — at its budget, or by the
-  operator's answer — is excluded:
+  Re-read against the four-review cap: it does not pause the trial, since a plan still
+  runs at least three reviews; a unit whose plan stops before its third plan review by
+  the operator's answer is excluded:
   `trial: xhigh-planner <arm> excluded — stopped before the third plan review`.
 
 ## Below the quota reserve
@@ -626,8 +626,8 @@ agree. A self-review writes its `review: self` line instead (§ Review waiver). 
 `verified:` line then names both:
 
 ```
-verified: review CLEAR after 1 fix round (impl sonnet, review opus; $6.10 of $22); <checks>
-verified: review CLEAR after 0 fix rounds (impl sonnet, review self; $1.40 of $12); <checks>
+verified: review CLEAR after 1 fix round (impl sonnet, review opus; weekly 41% used); <checks>
+verified: review CLEAR after 0 fix rounds (impl sonnet, review self); <checks>
 ```
 
 Name the final tiers; write `sonnet→opus` when a round bumped one, add `; fable
@@ -635,8 +635,8 @@ cross-check` after the tiers when one ran on the item (`; fable cross-check drop
 it was dropped), and mark
 a waived pin as § Fallback shows. N counts fix rounds (see Rounds), so a first-pass
 `CLEAR` is `after 0 fix rounds`; a finish round is one, and `, k finish` follows N when any
-ran. After the tiers, the phase's spend: `; $<spent> of $<budget>` from its last `cost:`
-line, or `; spend unread`.
+ran. After the tiers, `; weekly <u>% used` from the latest weekly reading the run took;
+left out when it took none.
 
 ## Worked examples
 
@@ -653,7 +653,7 @@ dispatch: reviewer opus high — rule 4
 The reviewer returns `NEEDS_CHANGES` with one medium. Fix round 1 (review round 2):
 implementer stays sonnet, resumed with the finding; the same reviewer is resumed. `CLEAR`.
 Report (figures illustrative): `verified: review CLEAR after 1 fix round (impl sonnet,
-review opus; $6.10 of $22)`. Had review round 2 failed too, fix round 2 re-dispatches the
+review opus; weekly 41% used)`. Had review round 2 failed too, fix round 2 re-dispatches the
 implementer fresh at opus with the full brief and every findings list — a resumed agent
 keeps its model — and the opus reviewer is resumed as before. Had review round 1 carried
 a high, fix round 1 would already have gone to opus.
@@ -669,8 +669,8 @@ review: self at 4d5e6f — pure prose in docs/overview.md; no command, path or v
 verdict: CLEAR round 1 at 4d5e6f
 ```
 
-Report (figures illustrative): `verified: review CLEAR after 0 fix rounds (impl sonnet,
-review self; $0.90 of $10)`. Had the reflow also corrected an install command, that line
+Report: `verified: review CLEAR after 0 fix rounds (impl sonnet,
+review self)`. Had the reflow also corrected an install command, that line
 is an operational claim: a fresh opus reviewer.
 
 **"Add a PreToolUse hook that blocks edits to the main checkout from a worktree
@@ -777,4 +777,4 @@ dispatch: implementer opus medium — fable pin unavailable (resets in 5h); answ
 ```
 
 Report: `verified: review CLEAR after 2 fix rounds (impl fable→opus — pin waived, review
-fable→opus — pin waived; $31.20 of $44); <checks>`.
+fable→opus — pin waived); <checks>`.

@@ -13,7 +13,8 @@ Step 6 does.
 
 The tiers are the final ones, written as the `dev-cycle` skill's
 `references/model-routing.md` § Recording gives them (a bumped round, a fable
-cross-check). Each check is one of the `Checks:` commands, named by the directory it runs
+cross-check), then `; weekly <u>% used` from the latest weekly reading the run took, left
+out when it took none. Each check is one of the `Checks:` commands, named by the directory it runs
 in, relative to the repo root (`plugins/dev-flow` for `(cd plugins/dev-flow && …)`, `.`
 for one with no `cd`); when two commands share a directory, add the command's
 distinguishing word after it (`. lint pass`). Then its outcome: `pass`, or `fail — <what

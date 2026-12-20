@@ -547,7 +547,6 @@ def frozen_problems(lists=None):
 # -- tests --------------------------------------------------------------------------------
 KNOWN_COPIES = {
     ("dev-flow/skills/dev-cycle/references/bindings.md", "kit-dev@kmacmcfarlane"),
-    ("dev-flow/skills/dev-cycle/references/bindings.md", "context-guard@kmacmcfarlane"),
     ("dev-flow/skills/dev-cycle/references/bindings.md", "work-items@kmacmcfarlane"),
     ("research/skills/research/references/intensity-and-routing.md", "work-items@kmacmcfarlane"),
     ("research/skills/research/references/intensity-and-routing.md", "dev-flow@kmacmcfarlane"),

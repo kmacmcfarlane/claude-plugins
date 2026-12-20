@@ -659,12 +659,11 @@ new one, both with only the id § Resolving the store's *A prior run's item* pri
 - **Every word on the item is the orchestrator's** — ids, counts, models, efforts, paths,
   status. Never a lane's or a source's words (the ledger's rule, `run-record.md`), and never
   a secret. Run `$WI lint` after a hand edit.
-- **No dev-cycle phase or budget lines.** A research run writes no `return:`, `verdict:`,
-  `target:`, `decision:`, `answer:`, `budget:` or `cost:` line, and reads no `budget:`:
-  those move or bound a cycle, and an item named by `--item` may also carry a cycle's record.
-  On such an item the run's `agent:` lines count in the open phase's spend, as every agent
-  line on an item does (the `dev-cycle` skill's spend check), so a named item's owner sees
-  the research it asked for in its next `cost:` line.
+- **No dev-cycle phase lines.** A research run writes no `return:`, `verdict:`, `target:`,
+  `decision:`, `answer:` or `must-fix:` line: those move or bound a cycle, and an item
+  named by `--item` may also carry a cycle's record. On such an item the run's `agent:`
+  lines are counted with the rest when the item's spend is read (context-guard's
+  `usage-report`).
 - **The item file is the run's one write in the repo besides its destination** (and is
   tracked only when the store is). The run never commits it; in a store that is its own
   repo, `wi` commits each write itself. The report's `LANDED` names it (`item <id>`;

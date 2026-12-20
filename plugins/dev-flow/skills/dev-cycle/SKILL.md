@@ -124,14 +124,14 @@ only on a `CLEAR` recorded against the current HEAD sha.
    skipped): `$WI claim <id>` when it is not already yours.
 
    Then record the run itself, before any dispatch, as one `target: <mode> <ref>
-   <workspace>` line and with it this phase's `budget:` line (`references/bindings.md`
-   § Spend budget) — unless the record's last `target:` line is this run's, the same mode
-   and ref, which a resumed run keeps with its `budget:` line; a build on a planned item
-   writes its own pair. The mode is one bare word for the path this run takes: `review`
-   for `review <branch>`; otherwise `plan` when the run takes Step 1's plan-agent bullet;
-   otherwise `full`. The ref is the target as given; the workspace is **absolute** — the
-   path `references/bindings.md` § Review target resolved (`review`),
-   `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series path (`plan`). Every later
+   <workspace>` line — unless the record's last `target:` line is this run's, the same
+   mode and ref, which a resumed run or a re-plan keeps (`references/record-lines.md`,
+   `target:`); a build on a planned item writes its own `target:` line. The mode is one
+   bare word for the path this run takes: `review` for `review <branch>`; otherwise `plan`
+   when the run takes Step 1's plan-agent bullet; otherwise `full`. The ref is the target
+   as given; the workspace is **absolute** — the path `references/bindings.md` § Review
+   target resolved (`review`), `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series
+   path (`plan`). Every later
    step reads it from this line, never rebuilding it (`references/record-lines.md`).
 
 4. **Resume.** Reduce the record sink, as Step 0.3 found it before writing, to one
@@ -140,9 +140,9 @@ only on a `CLEAR` recorded against the current HEAD sha.
    state is an interrupted run taken up where its record stops — never re-planned,
    re-dispatched or re-landed past what the record says.
 
-Expected output: one short paragraph — target, mode, base, checks, record sink, the
-phase's budget and its source, and the resume state with the facts that selected it
-(`references/resume.md` § The resume summary). When the record sink is the scratchpad run
+Expected output: one short paragraph — target, mode, base, checks, record sink, and the
+resume state with the facts that selected it (`references/resume.md` § The resume
+summary). When the record sink is the scratchpad run
 record, say there too that the run is **not resumable outside this session**: a
 scratchpad sink is session-scoped by contract (`references/bindings.md` § The ten,
 Record sink).
@@ -170,9 +170,8 @@ the plan agent revises, by a new serial.
   `references/model-routing.md` § The xhigh trial, which may enrol it, writes its
   `trial:` lines and checks each of its window's planner and plan-review dispatches at
   their return — which revises by a new serial per the `investigate` skill's
-  `references/investigation-format.md`. After `CLEAR`, its blocking open questions — and
-  an `Estimated cost:` over its build's default (`references/bindings.md` § Spend
-  budget) — go to the decision channel, with any fable cross-check offer
+  `references/investigation-format.md`. After `CLEAR`, its blocking open questions go to
+  the decision channel, with any fable cross-check offer
   (`references/model-routing.md` § Fable cross-checks), which never holds the build;
   then Step 6. With a work item: `$WI claim <id>` before the plan dispatch (unless
   already yours); after `CLEAR`, `$WI done <id> --note <series path>`, or
@@ -337,12 +336,11 @@ resume with findings = review round n+1; the cap: Step 4.3.
    round) — with its `— resume` pair written first (rule 7); a re-dispatch writes a
    fresh `dispatch:` and `agent:` pair. A change of agent file or model is always a
    re-dispatch. Repeat until `CLEAR`.
-   **The cap.** Rounds run unasked inside the phase's spend budget, past the fourth review
-   through its guard; the cap is the budget reached (not while a fresh weekly reading is
-   below 50% used), the must-fix count not falling from the fourth review on, or, with no
-   spend reading, the fourth review. It ends in a plan's stop and carry, one finish round
-   of exact fixes, or a raise with what the open findings would break and what more costs
-   (`references/bindings.md` § Decisions, What a cap ends in). Never argue a severity down.
+   **The cap.** Rounds 1-3 open unasked; from the fourth counted review on, the cap holds.
+   It ends in a plan's stop and carry, one finish round of exact fixes (past the fourth
+   review only through its guard), or a raise with what the open findings would break and
+   what a round costs in time, quota and attention (`references/bindings.md` § Decisions,
+   What a cap ends in). Never argue a severity down.
 4. **What escalates** through the decision channel is only a show-stopper with real
    impact: a `SHOW_STOPPER` verdict, a finding that changes the scope or reverses a
    recorded human decision, or a cap or a guard-stopped round that is raised (rule 3) —
@@ -355,8 +353,8 @@ resume with findings = review round n+1; the cap: Step 4.3.
    `review: self at <sha> — <why it qualifies>` directly above it — plus, on a
    `NEEDS_CHANGES` or `SHOW_STOPPER`, the reviewer's FINDINGS pasted verbatim as a
    `findings:` block (`references/record-lines.md`) — what a fix dispatch reads; after
-   every counted verdict, the spend check's `cost:` line with the report's `MUST-FIX:`
-   count (`references/bindings.md` § Spend budget). A `BLOCKED` reviewer is not a round
+   every counted verdict, the round tally's `must-fix:` line (`references/bindings.md`
+   § The round tally). A `BLOCKED` reviewer is not a round
    and carries its reason in place of a round number — `verdict: BLOCKED at <token> —
    permission | setup`, the same closed set Step 3.5 writes. Also record: findings fixed,
    findings declined with reasons, the reviewer NOTES worth keeping, and each `REOPEN:`
@@ -428,18 +426,13 @@ Four lines, no headings:
 
 ```
 changed: <plain name> (<tag>) — <what, one clause>; <files>
-verified: review <CLEAR after N fix round(s)[, k finish]> (impl <tier>, review <tier>; $<spent> of $<budget>); <each check and its outcome>; <landed: merge sha | branch left | pushed>
+verified: review <CLEAR after N fix round(s)[, k finish]> (impl <tier>, review <tier>[; weekly <u>% used]); <each check and its outcome>; <landed: merge sha | branch left | pushed>
 open questions: <list, or none>
 decisions needed: <numbered list, or none>
 ```
 
-No spend reader: `verified:` carries the disclosure in place of the spend figure, and at
-the top level the context-guard tip folds into it (`references/bindings.md` § Spend
-budget, The reader).
-
-A budget passed while the weekly quota was below half used adds one `Done alone:` line
-after the four (`references/bindings.md` § Spend budget, The Done-alone line); under a
-caller, its own Done-alone group carries it.
+The weekly reading on `verified:` is the latest one the run took (a guard's or a round
+ask's); it is left out when the run took none.
 
 The plain name is the item's `short_display_name` when it is set; otherwise write one from
 its title at each mention (the `operator-interaction:plain-names` skill, when loaded), and
@@ -448,7 +441,7 @@ file, a reviewed branch, a scratchpad record — has no tag, so its plain name s
 The full id stays where agents read it: the record sink and every `wi` call.
 
 A self-review (Step 2 rule 5) writes `self` for the reviewer's tier (figures illustrative):
-`verified: review CLEAR after 0 fix rounds (impl sonnet, review self; $1.40 of $12); …`.
+`verified: review CLEAR after 0 fix rounds (impl sonnet, review self); …`.
 
 `verified:`'s merge sha comes from the `landed:` line Step 5.3 recorded
 (`references/record-lines.md`), never memory.
@@ -488,8 +481,8 @@ Stop when you catch yourself:
   rule-free wording, CLAUDE.md, an agent, a script, any operational claim).
 - **Pushing unasked**, writing CLAUDE.md to save the checks, or guessing a caller's
   missing binding.
-- **Naming spend to a producer or reviewer**, or asking them to hurry to save cost, in
-  any brief or message (`references/bindings.md` § Spend budget, Never in a brief).
+- **Naming quota or time left to a producer or reviewer**, or asking them to hurry to save
+  it, in any brief or message (`references/bindings.md` § Never in a brief).
 
 ## Examples
 

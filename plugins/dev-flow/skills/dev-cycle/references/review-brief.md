@@ -29,12 +29,12 @@ rule's home (its paragraph "The stop rule's home"); change it there first. The
 `## Long-running work` section takes the block in `long-running-work.md` § The rule,
 pasted verbatim, in every variant below; that file is the rule's one home.
 
-**Never in a brief** (`bindings.md` § Spend budget): never tell a producer or reviewer the
-budget, the spend so far or left, or that money or quota is short, and never ask them to
-hurry or be brief to save cost, in a brief, a resume message or a fix-round message. Spend
-is the orchestrator's to read, never the agents'. That holds for the template and every
+**Never in a brief** (`bindings.md` § Never in a brief): never tell a producer or reviewer
+how much quota or time is left, or that quota is short, and never ask them to hurry or be
+brief to save it, in a brief, a resume message or a fix-round message. Pacing is the
+orchestrator's to read, never the agents'. That holds for the template and every
 variant below — the re-review, review-mode and plan-review variants, and a cross-checker's
-brief. A reviewer told the money is short grades to the money, not to the change.
+brief. A reviewer told the quota is short grades to the quota, not to the change.
 
 ---
 
