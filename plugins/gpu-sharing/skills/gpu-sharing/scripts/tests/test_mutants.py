@@ -106,6 +106,16 @@ mutant("holds granted after the reading counted",
 # --- the queue and its waits
 mutant("head passed", E + "Order.test_exclusive_blocks_later_shared", PY,
        ("break  # strict head-of-line", "continue  # strict head-of-line"))
+PR = "test_priority."
+mutant("a lower priority passes a waiting higher one",
+       PR + "Strict.test_lower_fit_waits_behind_higher_head", PY,
+       ("break  # strict head-of-line", "continue  # strict head-of-line"))
+mutant("behind counts equal priorities", PR + "Status.test_behind_count_counts_only_higher", PY,
+       ('behind = sum(1 for o in ahead if o["priority"] > t["priority"])  # check: behind-count',
+        'behind = sum(1 for o in ahead if o["priority"] >= t["priority"])  # check: behind-count'))
+mutant("strict priority sentence cut", T + "Rules.test_strict_priority_stated", MD,
+       ("Priority is strict: a lower-priority ticket never runs while a higher-priority one waits,\n"
+        "even when it would fit. ", ""))
 mutant("no reserve", E + "FitsBeside.test_fits_beside", PY,
        ('return reading["total"] - cfg["reserve_mib"]', 'return reading["total"]'))
 mutant("vram above the cap queued", E + "FitsBeside.test_vram_above_cap_refused", PY,

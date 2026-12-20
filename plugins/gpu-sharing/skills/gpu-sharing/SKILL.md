@@ -137,7 +137,12 @@ end; it is information for others, never permission.
 | 12 | renew: your hold is gone | stop starting GPU work under it; it was reclaimed or released |
 
 A timed-out wait prints each holder, its purpose and mode, its expected end in host time
-and minutes from now, the queue and your place in it.
+and minutes from now, the queue and your place in it, and `behind N higher-priority
+tickets` when tickets of a higher priority wait ahead of yours (`status` prints the same line
+under each such ticket).
+
+Priority is strict: a lower-priority ticket never runs while a higher-priority one waits,
+even when it would fit. Only your `--max-wait` bounds such a wait.
 
 ## Waiting long
 
