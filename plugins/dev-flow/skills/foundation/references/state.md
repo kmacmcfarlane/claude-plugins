@@ -123,7 +123,7 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
   - `<charter | architecture | docs | reopen <what>> landed <YYYY-MM-DD> (<merge sha>)`:
     the landing merged; a landing that carried other doc sets writes one line for each set
     it landed. `docs` is a lite run's one landing.
-  - `<charter | architecture | docs> landing deferred (<repo> not created)`: the owning
+  - `<charter | architecture | docs> landing deferred (<future repo> not created)`: the owning
     repo does not exist yet (§ Landing, A repo not yet created).
   - `<charter | architecture> landing carried (older series)`: a gate passed before
     landings existed (§ Older series, Landings).
@@ -219,8 +219,8 @@ resolved when its merge is on the base: the tip of its branch, `worktree-<U>-<st
 as the `dev-cycle` skill's `references/resume.md` § The reduction, MERGED, finds one; the
 loop then runs that file's § The landing tail on the merge, which writes the missing
 Landed line and closes. A `landed:` line in the record's current pair with no Landed line
-yet is that skill's S2 on the pair, whose tail writes the line. A series that began before
-landings reads every landing resolved (§ Older series, Landings).
+yet is that skill's S2 on the pair, whose tail writes the line. A series whose plan holds
+an `F0` (land the view) feature reads every landing resolved (§ Older series, Landings).
 
 **The adopt path** is the Frame's "file or adopt" taken on the adopt side, in this order:
 
@@ -474,8 +474,9 @@ run's one landing after its gate; a reopen's own landing after its re-run gates
 on the series slug); under `Driver: session` it hands the landing over first (§ The work
 item, Claims and closes).
 
-**Files in scope** of a landing are its own docs plus every doc set whose Landed line reads
-`landing deferred` or `landing carried (older series)` when it is dispatched:
+**Files in scope** of a landing are its own docs plus, except a reopen's, every doc set
+whose Landed line reads `landing deferred` or `landing carried (older series)` when it is
+dispatched:
 
 - charter: `docs/charter.md` (or the repo's recorded name) and `CLAIM.md`;
 - architecture: `docs/architecture.md`, new files under `docs/adr/`, and `CLAIM.md`'s
@@ -497,12 +498,14 @@ the date alone). An upkeep change lands with its `(upkeep, reported)` Amendments
 
 **A repo not yet created.** While the owning repo does not exist (the `investigate` skill's
 `references/investigation-format.md` § A repo not yet created), a landing step lands
-nothing: it writes `<charter | architecture | docs> landing deferred (<future repo> not
-created)` in the Landed list, closes its phase item with that line as the note (`$WI done
-<phase item> --note "<the line>"`; lite and store-less: nothing to close), and the loop goes
-on. The first landing in the owning repo carries every deferred set; when none is due, row
-13 lands them once the series has moved there. No landing ever writes into the series'
-interim repo.
+nothing. It first closes its phase item with the deferral as the note, `$WI done <phase
+item> --note "<charter | architecture> landing deferred (<future repo> not created)"`
+(lite and store-less: nothing to close), then writes that line in the Landed list, and the
+loop goes on: the close comes first, so a line in the list always has its item closed. The
+first landing in the owning repo carries every deferred set; when no later landing is due,
+row 13 lands them on the loop's next run after the series has moved to the owning repo. A
+lite run's deferred docs are not landed later: row 13 is a full run's, and lite's own case is
+a follow-up item. No landing ever writes into the series' interim repo.
 
 Where the docs live is asked once per repo, at the first run's Frame, and recorded in
 Confirmed Assumptions; the recommendation is tracked `docs/` and `docs/adr/`, the charter at
@@ -539,6 +542,14 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
   directly. A series whose plan holds an `F0` (land the view) feature finished its plan
   before landings: it reads every landing resolved, and its `F0`, filed or still to file,
   lands the docs as it was planned.
+- **Runs begun before landings, with phase items.** A requirements item an earlier run
+  closed at G1, with no Landed line for the charter, reads row 10 as due: the charter
+  landing runs and writes its line, its done item neither claimed nor closed again (the
+  `dev-cycle` skill's foundation bullet, rules 2 and 5). The loop reads this table only
+  once the current pair is resolved: a pair mid-phase (the list in § Finding the place, Only
+  at a phase boundary) runs on by its own reduction first, so a run caught mid-architecture
+  lands the charter after that pair's gate is answered and acted on, never writing a pair
+  over it.
 
 **Adoption.** The adopt path (§ Finding the place) adopts what a store already holds:
 

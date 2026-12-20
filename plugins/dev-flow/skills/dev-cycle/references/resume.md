@@ -301,7 +301,7 @@ a dead run left undone. In order:
 2. **Anything left?** On a foundation record (SKILL.md § Step 1, the foundation bullet,
    rule 1), first write the series' Landed line for this landing when it is missing, with
    the `landed:` line's sha (rule 5's order); its item below is the current pair's phase
-   item, never U, and in lite or a reopen's record there is none. S2 with an item only:
+   item, never U, and in lite, a reopen's record or the deferred docs landing there is none. S2 with an item only:
    the item is `done` → the tail already ran: report "already landed `<merge sha>`" and
    stop, or on a foundation record continue the loop where the `foundation` skill's
    `references/state.md` § Finding the place puts it. With no item, and in S2b, go on: a
@@ -325,8 +325,8 @@ a dead run left undone. In order:
 5. **Clean up and close**: SKILL.md § Step 5 steps 4 and 5 on whatever still exists — a
    worktree already removed or a branch already deleted is skipped, a dirty worktree is
    reported and asked about, never removed. On a foundation record the close is the
-   foundation bullet's rule 5, never Step 5.5 (the current pair's phase item; in lite or a
-   reopen's record, nothing), and the loop then continues where the `foundation` skill's
+   foundation bullet's rule 5, never Step 5.5 (the current pair's phase item; in lite, a
+   reopen's record or the deferred docs landing, nothing), and the loop then continues where the `foundation` skill's
    `references/state.md` § Finding the place puts it.
 
 ## The GATE

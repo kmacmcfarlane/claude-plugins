@@ -174,5 +174,5 @@ changes nothing else (`references/state.md` § Landing):
 | lite (`docs`) | after its one gate | both rows above | `00_initial.md` |
 | a reopen's | after its re-run gates (`references/state.md` § Reopens, R2) | the landed docs it touched; a superseding ADR in a new file | the reopen serial over the series it revises |
 
-A landed ADR file is never edited: a superseding ADR gets a new file, which names the ADR
-it supersedes.
+A landed ADR file is never edited but for one line: its Status line, marked `superseded by
+ADR-<nnnn>`. A superseding ADR gets a new file, which names the ADR it supersedes.

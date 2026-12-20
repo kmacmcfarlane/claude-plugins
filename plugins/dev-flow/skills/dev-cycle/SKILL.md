@@ -306,7 +306,7 @@ the plan agent revises, by a new serial.
      series' Landed line, one per doc set it landed (the `foundation` skill's
      `references/state.md` § The Foundation block, Landed); then, after the checks on the
      base and the cleanup (Step 5.3's checks, Step 5.4), `$WI done <phase item> --note
-     <merge sha>`. The charter landing closes the requirements item, and the architecture
+     <merge sha>`, unless it is already done. The charter landing closes the requirements item, and the architecture
      landing the architecture item; the deferred docs landing closes none. In lite and in a
      reopen's record a landing writes its Landed line and nothing else: no claim, no `$WI
      done`. The plan item closes after the filing, then U after the plan item; in lite U
@@ -314,7 +314,11 @@ the plan agent revises, by a new serial.
      <next phase item> --next "phase <kind>: the session drives it"`. In a reopen's record
      every step claims, raises on and closes the reopen item, never the original phase
      item, and only its R4 closes it. On a foundation record the landing tail closes this
-     way and continues the loop (`references/resume.md` § The landing tail).
+     way and continues the loop (`references/resume.md` § The landing tail). A standalone
+     landing whose Land is `Leave the branch` ends the run there: `$WI handoff <the step's
+     item> --next` naming the branch (no item: none), then Step 6; once someone merges the
+     branch, the merged-branch rule (the `foundation` skill's `references/state.md`
+     § Finding the place, Resolved) resolves the landing.
   6. **Gate decisions on phase items.** Before raising a gate decision, read the phase item
      for an unanswered decision of that gate (its headline names `gate G<n>`): one found is
      reused, and only the rider is written. Otherwise `$WI raise <phase item>` (in a
@@ -351,9 +355,10 @@ the plan agent revises, by a new serial.
   the run as the `foundation` skill's `references/state.md` § The work item, After an
   adopt, says, then Step 6. After a carry the gate decision is always raised, a `reported`
   G2 included, with the carried findings verbatim. Its options are the `foundation`
-  skill's `references/gates.md` § 3's: (a) approve, the findings carried into the
-  next landing's and the plan's Acceptance (`references/bindings.md` § Decisions, What a
-  cap ends in, step 2: every build dispatched from that series copies them), and the next
+  skill's `references/gates.md` § 3's: (a) approve, the findings carried into the plan's
+  Acceptance (`references/bindings.md` § Decisions, What a
+  cap ends in, step 2: every build dispatched from that series copies them, a landing
+  excepted, `references/agent-brief.md` § Foundation landing variant), and the next
   phase's brief carries the `findings: carried` block (`references/agent-brief.md`
   § Foundation plan variant); (b) approve with holds; (c) revise (a fresh
   pair, rule 2); (d) reopen an earlier phase, at a full run's G2 and G3 only; (z) decide

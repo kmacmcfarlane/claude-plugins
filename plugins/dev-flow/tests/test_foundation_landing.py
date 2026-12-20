@@ -125,8 +125,57 @@ def scoped(texts, f, scope):
     return between(s, *SCOPES[scope]) if scope else s
 
 
+# The one sentence outside § Older series allowed to name `F0` (review 1, M1).
+F0_RESOLVED = ("A series whose plan holds an `F0` (land the view) feature reads every landing "
+               "resolved (§ Older series, Landings).")
+CARRY = ("A carried finding is not acceptance a landing must meet: a landing renders the "
+         "approved serials as they stand, and the next phase's plan pass fixes the finding")
+
 # (key, file, scope, phrase, mutant (old, new) or None for the phrase dropped)
 PRESENT = [
+    # fix round 1 (review 1)
+    ("M2: the plan's Acceptance only", DC, "clear",
+     "(a) approve, the findings carried into the plan's Acceptance", None),
+    ("M2: a landing copies no carried finding (SKILL)", DC, "clear",
+     "a landing excepted, `references/agent-brief.md` § Foundation landing variant", None),
+    ("M2: carried findings (brief)", BRIEF, "flv", CARRY, None),
+    ("M2: no carried line in its Acceptance", BRIEF, "flv",
+     "so its Acceptance copies no `findings: carried` line", None),
+    ("M2: carried findings (review)", REVIEW, "item9", CARRY, None),
+    ("M3: the item closed first", STATE, "landing",
+     "the close comes first, so a line in the list always has its item closed", None),
+    ("M4: leave the branch ends the run", DC, "rule5",
+     "A standalone landing whose Land is `Leave the branch` ends the run there", None),
+    ("M4: handoff naming the branch", DC, "rule5",
+     "`$WI handoff <the step's item> --next` naming the branch (no item: none), then Step 6",
+     None),
+    ("M4: merged later resolves it", DC, "rule5",
+     "once someone merges the branch, the merged-branch rule", None),
+    ("L1: row 13 on the next run", STATE, "landing",
+     "row 13 lands them on the loop's next run after the series has moved to the owning repo",
+     None),
+    ("L1: lite deferred not landed later", STATE, "landing",
+     "A lite run's deferred docs are not landed later", None),
+    ("L2: not a reopen's (state)", STATE, "landing",
+     "its own docs plus, except a reopen's, every doc set", None),
+    ("L2: not a reopen's (brief)", BRIEF, "flv",
+     "its own docs plus, except a reopen's, every deferred or carried doc set", None),
+    ("L3: deferred docs, no item (tail 2)", RESUME, "tail2",
+     "in lite, a reopen's record or the deferred docs landing there is none", None),
+    ("L3: deferred docs, no item (tail 5)", RESUME, "tail5",
+     "in lite, a reopen's record or the deferred docs landing, nothing", None),
+    ("L4: an old ADR's Status line", ARTS, "map",
+     "A landed ADR file is never edited but for one line: its Status line, marked "
+     "`superseded by ADR-<nnnn>`.", None),
+    ("L5: a run begun under F2", STATE, "older",
+     "A requirements item an earlier run closed at G1, with no Landed line for the charter, "
+     "reads row 10 as due", None),
+    ("L5: never a pair over it", STATE, "older",
+     "lands the charter after that pair's gate is answered and acted on, never writing a "
+     "pair over it", None),
+    ("rule 5: a done item not closed again", DC, "rule5", "unless it is already done", None),
+    ("Report: reopen lines", F_SKILL, "report",
+     "charter, architecture, docs or reopen <what>, with its merge sha", None),
     # dev-cycle rule 2: the landing step
     ("landing step", DC, "rule2", "**A landing step** (rows 4, 10, 12 and 13; a reopen's R2)",
      None),
@@ -252,7 +301,8 @@ PRESENT = [
      "CLAIM.md: as <absolute path of the foundation skill's references/state.md> § Landing "
      "says", None),
     ("brief: ADR files new", BRIEF, "flv",
-     "ADR files: one new file per ADR; an existing one is never edited.", None),
+     "ADR files: one new file per ADR; an existing one is edited only in its Status line, "
+     "marked superseded.", None),
     ("brief: no estate detail", BRIEF, "flv", "In a public repo, no estate detail", None),
     ("brief: no other file", BRIEF, "flv", "No other file, and never the series itself.",
      None),
@@ -279,7 +329,8 @@ PRESENT = [
      "no architecture in the charter (no stack, storage, protocol, component or mechanism "
      "choice);", None),
     ("review: ADR files new", REVIEW, "item9",
-     "ADR files new, never an existing one edited;", None),
+     "ADR files new; an existing one edited only in its Status line, marked superseded;",
+     None),
     ("review: CLAIM.md approved", REVIEW, "item9", "`CLAIM.md` is the approved draft", None),
     ("review: no estate detail", REVIEW, "item9", "no estate detail in a public repo.", None),
     ("review: a differing doc is a finding", REVIEW, "item9",
@@ -303,7 +354,7 @@ PRESENT = [
     ("Landed: one line per doc set", STATE, "block",
      "a landing that carried other doc sets writes one line for each set it landed", None),
     ("Landed: the deferred line", STATE, "block",
-     "`<charter | architecture | docs> landing deferred (<repo> not created)`", None),
+     "`<charter | architecture | docs> landing deferred (<future repo> not created)`", None),
     ("Landed: the carried line", STATE, "block",
      "`<charter | architecture> landing carried (older series)`", None),
     ("Landed: carried forward whole", STATE, "block",
@@ -330,9 +381,10 @@ PRESENT = [
     ("resolved: S2 on the pair", STATE, "place",
      "A `landed:` line in the record's current pair with no Landed line yet is that skill's "
      "S2 on the pair", None),
-    ("resolved: an older series", STATE, "place",
-     "A series that began before landings reads every landing resolved (§ Older series, "
-     "Landings).", None),
+    ("resolved: an F0 series only", STATE, "place",
+     F0_RESOLVED,
+     ("A series whose plan holds an `F0` (land the view) feature reads",
+      "A series that began before landings reads")),
     ("row 13: the deferred arm", STATE, "place",
      "a `landing deferred` line whose owning repo now holds the series", None),
     ("row 13: the carried arm", STATE, "place", "or a `landing carried (older series)` line",
@@ -414,9 +466,10 @@ PRESENT = [
     ("CLAIM.md: upkeep", STATE, "landing",
      "An upkeep change lands with its `(upkeep, reported)` Amendments line.", None),
     ("deferral: the line", STATE, "landing",
-     "`<charter | architecture | docs> landing deferred (<future repo> not created)`", None),
+     "`$WI done <phase item> --note \"<charter | architecture> landing deferred (<future "
+     "repo> not created)\"`", None),
     ("deferral: the item closes", STATE, "landing",
-     "closes its phase item with that line as the note", None),
+     "It first closes its phase item with the deferral as the note", None),
     ("deferral: carried by the first landing there", STATE, "landing",
      "The first landing in the owning repo carries every deferred set", None),
     ("deferral: never the interim repo", STATE, "landing",
@@ -513,6 +566,10 @@ ABSENT = [
     ("artifacts: no F0 row", ARTS, "features", "| F0 |"),
     ("no carried by F0", STATE, None, "carried by F0"),
     ("no living docs feature", STATE, None, "## Living docs"),
+    ("M1: not every pre-landing series", STATE, "place",
+     "A series that began before landings reads every landing resolved"),
+    ("M2: no next landing's Acceptance", DC, "clear", "next landing's and the plan's"),
+    ("one deferred placeholder", STATE, None, "landing deferred (<repo> not created)"),
 ]
 SCOPES["bullet_all"] = ("- **A foundation run**", "- **A feature in full mode:**")
 
@@ -540,6 +597,8 @@ def in_order(s, phrases):
     return all(i >= 0 for i in idx) and idx == sorted(idx)
 
 
+DEFER_ORDER = ["`$WI done <phase item> --note \"<charter | architecture> landing deferred",
+               "then writes that line in the Landed list"]
 CLOSE_ORDER = ["right after Step 5.3's `landed:` line", "the series' Landed line",
                "after the checks on the base and the cleanup",
                "`$WI done <phase item> --note <merge sha>`"]
@@ -569,6 +628,8 @@ def place_rows(texts):
 
 def order_problems(texts):
     out = []
+    if not in_order(scoped(texts, STATE, "landing"), DEFER_ORDER):
+        out.append("the deferral's order")
     if not in_order(scoped(texts, DC, "rule5"), CLOSE_ORDER):
         out.append("rule 5's order")
     if not in_order(scoped(texts, STATE, "reopens"), REOPEN_ORDER):
@@ -602,6 +663,7 @@ def f0_problems(texts):
         s = texts[f]
         if f == STATE:
             s = s.replace(scoped(texts, STATE, "older"), "")
+            s = re.sub(pattern(F0_RESOLVED), "", s)
         for word in ("F0", "land the view"):
             if word in s:
                 out.append(f"{f}: {word}")
@@ -672,10 +734,16 @@ class TestMutants(unittest.TestCase):
                    "--note <merge sha>`; then after the checks on the base and the cleanup")
         self.assertIn("rule 5's order", order_problems(with_file(self.texts, DC, s)))
 
+    def test_deferral_line_before_close(self):
+        s = mutate(self.texts[STATE], "nothing. It first closes its phase item",
+                   "nothing. It writes that line in the Landed list, then writes that line in "
+                   "the Landed list; then closes its phase item")
+        self.assertIn("the deferral's order", order_problems(with_file(self.texts, STATE, s)))
+
     def test_claim_restored_before_done(self):
-        s = mutate(self.texts[DC], "`$WI done <phase item> --note <merge sha>`. The charter",
-                   "`$WI claim <next phase item>`, then `$WI done <phase item> --note "
-                   "<merge sha>`. The charter")
+        s = mutate(self.texts[DC], "`$WI done <phase item> --note <merge sha>`, unless it is "
+                   "already done.", "`$WI claim <next phase item>`, then `$WI done <phase "
+                   "item> --note <merge sha>`.")
         self.assertIn("U1: no claim in the close", present_problems(with_file(self.texts, DC, s)))
 
     def test_reopen_rows_r1_r2_swapped(self):

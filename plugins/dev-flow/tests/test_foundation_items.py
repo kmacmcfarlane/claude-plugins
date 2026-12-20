@@ -458,8 +458,8 @@ PRESENT += [
      "the Frame decision is raised as usual, unless the record already holds the Frame's "
      "answer", None),
     # L5
-    ("carry: next landing's and the plan's", DC, "bullet",
-     "the findings carried into the next landing's and the plan's Acceptance", None),
+    ("carry: the plan's Acceptance", DC, "bullet",
+     "the findings carried into the plan's Acceptance", None),
     ("carry: the next phase's brief", DC, "bullet",
      "the next phase's brief carries the `findings: carried` block", None),
     ("brief: the carried block", BRIEF, "fpv",

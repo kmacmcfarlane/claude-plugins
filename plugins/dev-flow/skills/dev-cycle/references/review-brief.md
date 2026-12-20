@@ -136,7 +136,10 @@ series' INDEX.md has a `## Foundation` block):>
    - nothing the serials do not hold;
    - no architecture in the charter (no stack, storage, protocol, component or mechanism
      choice);
-   - ADR files new, never an existing one edited;
+   - ADR files new; an existing one edited only in its Status line, marked superseded;
+   - no carried finding held against the landing. A carried finding is not acceptance a
+     landing must meet: a landing renders the approved serials as they stand, and the next
+     phase's plan pass fixes the finding;
    - `CLAIM.md` is the approved draft, its Status and Amendments lines as the `foundation`
      skill's `references/state.md` § Landing says;
    - no estate detail in a public repo.

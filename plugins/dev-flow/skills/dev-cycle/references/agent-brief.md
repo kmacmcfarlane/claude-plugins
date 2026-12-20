@@ -350,8 +350,11 @@ For a foundation run's landing step (SKILL.md § Step 1, its foundation bullet, 
 brief above, with the foundation conditional kept and the dev-flow block left out — a
 landing carries its own approach and never runs /investigate or /implement. Its
 `$WORKTREE` is `<U>-<step>` (a reopen's `<R>-<step>`). Files in scope are the landing's,
-as the `foundation` skill's `references/state.md` § Landing lists them: its own docs plus
-every deferred or carried doc set. What to do:
+as the `foundation` skill's `references/state.md` § Landing lists them: its own docs plus,
+except a reopen's, every deferred or carried doc set. A carried finding is not acceptance
+a landing must meet: a landing renders the approved serials as they stand, and the next
+phase's plan pass fixes the finding, so its Acceptance copies no `findings: carried` line.
+What to do:
 
 ```
 This is the <charter | architecture | docs | deferred docs | reopen <what>> landing of the
@@ -363,7 +366,8 @@ the serials hold and nothing they do not.
 - CLAIM.md: as <absolute path of the foundation skill's references/state.md> § Landing
   says, through the ownership:claim-md skill's write mode when your session lists it; the
   approvals' refs: <each Gates passed line it names, verbatim>.
-- ADR files: one new file per ADR; an existing one is never edited.
+- ADR files: one new file per ADR; an existing one is edited only in its Status line,
+  marked superseded.
 - In a public repo, no estate detail (host names, private paths, other repos' internals).
 - No other file, and never the series itself. Commit as Commit says.
 ```

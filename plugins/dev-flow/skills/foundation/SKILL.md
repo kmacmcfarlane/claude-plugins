@@ -238,7 +238,7 @@ Report lists the features to file.
 **Held:** <n, each with what needs it | none>
 **Factored out:** <aspect → item, each | none>
 **Items:** <U> (umbrella) · <each phase item, its kind and status> | none (no store)
-**Landed:** <each Landed line: charter, architecture or docs, with its merge sha; or deferred or carried> | none yet
+**Landed:** <each Landed line: charter, architecture, docs or reopen <what>, with its merge sha; or deferred or carried> | none yet
 **Filed:** <F1 … Fn as items | listed for filing>
 
 Next:
