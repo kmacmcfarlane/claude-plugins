@@ -35,13 +35,13 @@ prompt must stand alone; change it here and in those copies together.
 itself (on the process, never only on a success marker; bounded, with a heartbeat). That
 file is the rule's one home; every variant below keeps the section.
 
-**Never in a brief** (`bindings.md` § Spend budget): never tell a producer or reviewer the
-budget, the spend so far or left, or that money or quota is short, and never ask them to
-hurry or be brief to save cost, in a brief, a resume message or a fix-round message. Spend
-is the orchestrator's to read, never the agents'. That holds for the template and every
+**Never in a brief** (`bindings.md` § Never in a brief): never tell a producer or reviewer
+how much quota or time is left, or that quota is short, and never ask them to hurry or be
+brief to save it, in a brief, a resume message or a fix-round message. Pacing is the
+orchestrator's to read, never the agents'. That holds for the template and every
 block and variant below — the fix-round, finish-round and merge-conflict clauses, the plan
 and review-mode fix variants, and a brief sharpened for re-dispatch. A finding to fix is
-pasted with no word on what fixing it costs.
+pasted with no word on how long fixing it takes or what it uses.
 
 ---
 

@@ -1,10 +1,9 @@
 """dev-cycle's lookups of another plugin's file, run (item 185f, F1).
 
-`skills/dev-cycle/references/bindings.md` holds three fenced bash lookups that resolve a
+`skills/dev-cycle/references/bindings.md` holds two fenced bash lookups that resolve a
 file from another plugin:
 
 - W1, § Store: `wi.py` (work-items), run as `$WI`;
-- U1, § Spend budget, the reader: `usage_report.py` (context-guard), run on the record;
 - C1, § Authoring rules: kit-dev's `create-skill/SKILL.md`, handed to builders and
   reviewers as the kit's authoring rules.
 
@@ -48,9 +47,6 @@ LOOKUPS = {
     "W1": dict(var="WI_PY", key="work-items@kmacmcfarlane", plugin="work-items",
                rel="skills/work-items/scripts/wi.py", miss="no wi found", rank="$MAIN",
                executed=True),
-    "U1": dict(var="UR_PY", key="context-guard@kmacmcfarlane", plugin="context-guard",
-               rel="skills/usage-report/scripts/usage_report.py", miss="no reader found",
-               rank="$MAIN", executed=True),
     "C1": dict(var="CS", key="kit-dev@kmacmcfarlane", plugin="kit-dev",
                rel="skills/create-skill/SKILL.md", miss="no create-skill found",
                rank="$WORKTREE", executed=False),

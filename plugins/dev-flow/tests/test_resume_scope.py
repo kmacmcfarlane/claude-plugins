@@ -1,4 +1,4 @@
-"""The resume reduction reads each `target:`/`budget:` pair on its own.
+"""The resume reduction reads each pair on its own: a `target:` line and the lines after it.
 
 dev-cycle's references/resume.md § The reduction scopes LANDED, PHASE, FRESH's last
 verdict, ROUNDS, RETRIES and VARIANT to the current pair: "the lines after the record's
@@ -13,8 +13,10 @@ what the model computes. The model is run over fixture records: two-pair records
 to S1 (and the retry, variant and round fixtures to their own states), and each scope
 clause's mutant changes a state or the fact it scopes; one-pair records and records with
 no `target:` line reduce the same with every clause and with none. Text checks pin the
-paragraph that says why, the clause on exactly the six facts, and SKILL.md's Step 0.3
-reducing before it writes; each is proved by a mutant.
+paragraph that says why, the clause on exactly the six facts, SKILL.md's Step 0.3
+reducing before it writes, `budget:` named in § The reduction only where the pair is
+defined (an older record's line no fact reads), and CAP read from ROUNDS alone; each is
+proved by a mutant.
 
 Standard library only. Run from plugins/dev-flow:
 
@@ -39,8 +41,11 @@ SCOPED = {1: "LANDED", 2: "PHASE", 3: "FRESH", 4: "ROUNDS", 5: "RETRIES",
           6: "VARIANT"}
 
 WHY = [
-    "**Each pair reduces on its own.** A record may hold several `target:`/`budget:` "
-    "pairs (a build on a planned item writes its own), and each resumes on its own: "
+    "**Each pair reduces on its own.** A *pair* is a `target:` line and the lines after "
+    "it, up to the next `target:` line; an older record also wrote a `budget:` line beside "
+    "each `target:` line, which no fact reads.",
+    "A record may hold several pairs (a build on a planned item writes its own), and each "
+    "resumes on its own: "
     "LANDED, PHASE, FRESH's last verdict, ROUNDS, RETRIES and VARIANT read only the "
     "current pair, as each fact below says, so a fresh pair with nothing after it reads "
     "`RIDERS`, never the verdict or the landing of the pair before it.",
@@ -318,7 +323,7 @@ FIXTURES = {
     "v_blocked_then_blocked": (BLOCKED_PAIR + FRESH_BLOCKED, set(), "S6a"),
     "vi_carried_then_return": (CARRIED_PAIR + FRESH_RETURN, set(), "S4"),
     "vii_rounds_then_build": (PLAN_ROUNDS + BUILD_ROUND, {"777aaa"}, "S9"),
-    # Step 0.3 died between the new pair's target: and its budget:
+    # Step 0.3 died after writing the new `target:` line, before any dispatch
     "viii_plan_then_bare_target": (PLAN_PAIR + [BUILD_PAIR[0]], set(), "S1"),
 }
 ONE_PAIR = {
@@ -504,6 +509,53 @@ class TestText(Base):
         skill = SKILL.read_text(encoding="utf-8")
         self.assertFalse(step_03_missing(skill))
         self.assertTrue(step_03_missing(drop(skill, STEP_03)))
+
+
+OLD_SPEND_CLAUSE = (", or when the phase's spend, read now as `bindings.md` § Spend budget's "
+                    "check reads it (read-only: resume writes no `cost:` or `budget:` line), "
+                    "is at or over the amount in force")
+
+
+def budget_count(text):
+    """How often `budget:` occurs in § The reduction."""
+    return section(text, "## The reduction").count("`budget:`")
+
+
+def cap_block(text):
+    """Fact 4's CAP block: from `**CAP**` to fact 5."""
+    block = fact_blocks(text)[4]
+    return block[block.index("**CAP**"):]
+
+
+def cap_problems(text):
+    block = collapse(cap_block(text))
+    out = [] if "ROUNDS ≥ 4" in block else ["no ROUNDS ≥ 4"]
+    return out + [w for w in ("spend", "`cost:`", "`budget:`") if w in block]
+
+
+class TestNoBudgetInTheReduction(Base):
+    def test_budget_only_in_the_pair_definition(self):
+        self.assertEqual(budget_count(self.text), 1)
+        pair = collapse(WHY[0])
+        self.assertIn("`budget:`", pair)
+        self.assertIn(pair, collapse(section(self.text, "## The reduction")))
+
+    def test_mutant_budget_in_a_scope_clause(self):
+        block = fact_blocks(self.text)[4]
+        end = block.index("when it has none") + len("when it has none")
+        mutated_block = block[:end] + ", or its `budget:` line" + block[end:]
+        mutated = self.text.replace(block, mutated_block, 1)
+        self.assertEqual(budget_count(mutated), 2)
+        self.assertEqual(scoped_facts(mutated), self.scoped)  # CLAUSE intact
+
+    def test_cap_reads_rounds_only(self):
+        self.assertEqual(cap_problems(self.text), [])
+
+    def test_mutant_spend_clause_restored(self):
+        old = "`AT_CAP` when ROUNDS ≥ 4"
+        self.assertIn(old, self.text)
+        mutated = self.text.replace(old, old + OLD_SPEND_CLAUSE, 1)
+        self.assertNotEqual(cap_problems(mutated), [])
 
 
 if __name__ == "__main__":

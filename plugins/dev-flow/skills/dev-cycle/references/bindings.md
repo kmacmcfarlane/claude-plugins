@@ -250,23 +250,14 @@ there — and the reply as `answer: <decision> — <reply>` (`record-lines.md`) 
 arrives.
 
 **What a cap ends in** (SKILL.md § Step 4.3; answers 114 (b), 137, 139 (a), 140 (a), 145
-(a), 176 (a)). Read at every verdict that is not `CLEAR`, after the spend check (§ Spend
-budget) and before a round opens or anything is raised. Every counted review here is a
+(a), 416). Read at every verdict that is not `CLEAR`, after the round tally (§ The round
+tally) and before a round opens or anything is raised. Every counted review here is a
 counted review **of this phase** (ROUNDS, `resume.md`, which counts from the phase's
 `target:` line).
 
-**The cap is reached** when any of these holds:
-
-- **the budget**: the phase's last `cost:` line shows spent at or over the amount in force,
-  unless the quota is plentiful (§ Spend budget, While the quota is plentiful): while a
-  fresh weekly reading is below 50% used, a reached budget is not a cap;
-- **the convergence stop**: from the fourth counted review on, this review's `must-fix` is
-  not lower than the previous counted review's (each review's last `cost:` line; a
-  comparison with `?` on either side is not lower) — a count that stops falling means
-  the brief or the target is wrong, not the code;
-- **the fallback**: no spend reading, and the fourth counted review or later.
-
-The round count survives there and in a plan's stop (step 2), nowhere else.
+**The cap is reached** at the phase's fourth counted review and at every counted review
+after it (ROUNDS, `resume.md`, which counts from the phase's `target:` line); rounds 1-3
+open unasked.
 
 **A high is left** when a finding still open is critical or high, its `Failure:` sentence
 names breakage outside the change (another item, the base, a shared contract, the
@@ -296,47 +287,45 @@ Then the first that applies:
    instead; under `librarian-mode` they are forwarded to that repo's owner (its SKILL.md
    § Intake step 4), a `blocker` only when that forward lands back. Then Step 1's tail
    runs, with no fable offer (the at-the-cap stage needs a high left, and the plan stage
-   is not offered at the cap: `model-routing.md` § Fable cross-checks). A plan round past
-   its fourth review opens unasked only with a high left (answer 145, Q8 (i)). A plan never
-   takes a finish round (step 3).
+   is not offered at the cap: `model-routing.md` § Fable cross-checks). A plan with a high
+   left at its fourth counted review is raised (step 4). A plan never takes a finish round
+   (step 3).
    **Standalone, every plan cap is raised instead — a stop and a granted plan path's end included — as before answer 145 (decision 156).**
 3. **Exact-fix leftovers at a cap** get one **finish round** unasked, when the previous
    counted verdict did not reach the cap, or the round after it was opened by the
-   operator — an `answer:` to its decision, or a `budget:` line whose source is
-   `operator` or names an answer (`answer N …`, `… (answer N)`), recorded after that
-   verdict; a `default … ×2 fable` line opens nothing — so never two in a row unasked.
+   operator — an `answer:` to its decision recorded after that verdict
+   (an older record's `budget:` line whose source names an answer counts the same) — so
+   never two in a row unasked.
    The producer is resumed, or re-dispatched where `model-routing.md` § Rounds changes its
    tier (never you: decided on item 5bdd, authority answer 137), with
    `agent-brief.md`'s fix-round clause and its finish-round line; then the same reviewer
    is resumed with the re-review variant, which grades each finding on its failure and
    may still return findings that are not exact-fix: they meet this list at its verdict
    (answer 140 (a)).
-4. **Otherwise, at a cap**: raised (an ask for another round, below) — at the budget as an
-   increase ask, at the convergence stop or the fallback as an ask for another round. A
-   plan with a high left is raised the same way; the at-the-cap fable offer is an option
-   of its decision (`model-routing.md` § Fable cross-checks).
+4. **Otherwise, at a cap**: raised (an ask for another round, below). A plan with a high
+   left is raised the same way; the at-the-cap fable offer is an option of its decision
+   (`model-routing.md` § Fable cross-checks).
 5. **No cap**: the next fix round opens unasked, whatever is left, a high included.
 
-**Past the fourth review** (answer 145 (a), Q7 (i)), a round that would open unasked after
-the fourth counted review — step 3's or step 5's — opens only when both hold, and is
-otherwise raised as an ask for another round:
+**Past the fourth review** (answer 145 (a), its guard on the finish round), the finish
+round (step 3), the only round that opens unasked after the fourth counted review, opens
+only when both hold, and is otherwise raised as an ask for another round:
 
 - the **caller's stop** does not stop it (§ The ten, Decision channel); standalone binds
   none;
 - a **fresh weekly reading**, taken at that moment with the `librarian-mode` skill's quota
-  sense and `--read-only`, run by the guarded command of its `references/budget.md` §
-  Running it, exists and is not below the reserve (`model-routing.md` § Below the quota
-  reserve). Here **no signal is a stop**, not a pass: a round spent unasked needs evidence
-  the quota is there.
+  sense and `--read-only`, run by the guarded command of its
+  `references/budget.md` § Running it, exists and is not below the reserve
+  (`model-routing.md` § Below the quota reserve). Here **no signal is a stop**, not a
+  pass: a round spent unasked needs evidence the quota is there.
 
-No standing grant is needed: the phase's budget is the grant. Before answer 145 a
-standalone run raised every cap, and a librarian took at most one extra build round, inside
-a standing grant; rounds past the fourth review running unasked, standalone too, is the
+No standing grant is needed: the cap is the grant. Before answer 145 a standalone run
+raised every cap, and a librarian took at most one extra build round under a standing
+grant; a finish round past the fourth review running unasked, standalone too, is the
 loosening the answer named. A round an operator's answer opens is the operator's and
-passes no guard. Rounds up to the fourth review pass none.
+passes no guard. Rounds 1-3 pass no guard.
 
-**A `model: fable` pin**: its rounds run inside its doubled budget under the same rules. A
-finish round on it is not raised as a cap; its producer and reviewer run at fable; the
+**A `model: fable` pin**: its rounds run under the same cap and rules. A finish round on it is not raised as a cap; its producer and reviewer run at fable; the
 pin's own asks still apply before each dispatch (`model-routing.md` §§ Below the quota
 reserve, Fable unavailable), unless an earlier answer still covers the item. When the
 pin's below-the-reserve ask and the guard fall on one round, one decision carries both,
@@ -344,8 +333,8 @@ and its answer is the pin's too.
 
 **A round the operator granted** on a plan at a cap ends on the path the grant named: the
 cap does not re-apply after it, and whatever is still open at its end, a high included, is
-carried as in step 2 (8dee E2). A build's granted round, and a round a raised budget
-opens, meet this list again at their verdict.
+carried as in step 2 (8dee E2). A build's granted round meets this list again at its
+verdict.
 
 **Decided, not asked**: a stop and carry and a finish round are recorded as the caller's
 decided-alone record (`librarian-mode`: a `decided:` line of class `cap` — a stop's
@@ -366,17 +355,13 @@ any ask to open one more round — carries its justification, with the skill or 
 so the user can weigh it: **if left**, each finding still open, its severity, what it would
 break (the `Failure:` sentence of the last review's `findings:` block), and whether it
 carries a `Fix:`; any finish round spent since the last answer and any `Fix <n> not
-applied`. **What the round costs**, measured where a reading exists: **spent**, `$X of $Y`
-(dispatched agents) with its share of a week, and the weekly reading and whether it is
-below the reserve; **what more buys**: the next round's cost (the median of the
-differences between this phase's consecutive reviews' last `cost:` lines; with fewer than
-two, spent ÷ counted reviews), the must-fix trend (`4 → 2 → 2`), and the time between the
-last two `cost:` lines. With no reading, about how long a round has taken in this run and
-its quota share when a weekly reading exists. Either way, one more answer from the user if
-the round does not clear. A budget ask's first option names the new total, sized in rounds
-("raise to $34, about three rounds here"), recommended when the must-fix count is falling
-or every leftover is exact-fix; its answer is written as a `budget:` line with the new
-total, `answer N (was $<old>)`, before the round opens. The `decision:` line carries the
+applied`. **What the round costs**, in four parts: the weekly reading (used %, the
+reserve, and whether it is below), taken fresh with the quota sense `--read-only` (the
+`librarian-mode` skill's `references/budget.md` § Running it); the time a round takes here
+(the gap between this phase's last two `must-fix:` lines, or else the run's own rounds);
+the must-fix trend (`4 → 2 → 2`), from this phase's `must-fix:` lines
+(and an older phase's `cost:` must-fix count); and one more answer from the user if the
+round does not clear. With no reading, say so. The `decision:` line carries the
 justification after its question, so it can still be put verbatim — except under a caller
 that stores a card (librarian-mode), where the card's own lines carry them and the headline
 keeps the question alone. With the skill loaded, its floor for a round ask governs how this
@@ -442,201 +427,27 @@ findings, which stays in force wherever it sits in the record until a `spent:` l
 recorded after it names it. An answer out of force answers nothing: its question, when
 it comes up again, is raised as a new decision.
 
-## Spend budget
+## Never in a brief
 
-Each phase of a target has a **spend budget** in list-price dollars, set when the phase
-opens (answer 145 (a)): the plan phase is a `plan`-mode run, the build phase every other
-run (SKILL.md § Step 0.3). Rounds run unasked inside it; reaching it is a cap (§ Decisions,
-What a cap ends in), except while the quota is plentiful (below). No brief carries it, so
-no producer or reviewer trims its work to fit.
+Never tell a producer or reviewer how much quota or time is left, or that quota is
+short, and never ask them to hurry or be brief to save it, in a brief, a resume
+message or a fix-round message. Pacing is the orchestrator's to read, never the
+agents'.
 
-**Never in a brief.** Never tell a producer or reviewer the budget, the spend so far or
-left, or that money or quota is short, and never ask them to hurry or be brief to save
-cost, in a brief, a resume message or a fix-round message. Spend is the orchestrator's to
-read, never the agents'. After a planner was told "about $3 left" and a reviewer that the
-budget was nearly spent, the operator, quoting the librarian's own earlier promise back to
-it: "yea, let's update the skill guidance to prevent 'so nobody trims their work to fit. I
-won't do it again.'" A producer or reviewer that trims its work to a number it was shown
-spends a later round finding what it left out. The restatements: `agent-brief.md`,
+After a planner was told how little was left and a reviewer that the money was nearly
+spent, the operator, quoting the librarian's own earlier promise back to it: "yea, let's
+update the skill guidance to prevent 'so nobody trims their work to fit. I won't do it
+again.'" A producer or reviewer that trims its work to a number it was shown spends a
+later round finding what it left out. The restatements: `agent-brief.md`,
 `review-brief.md`, `fix-loop.md` § A NEEDS_CHANGES round, and SKILL.md § Red flags.
 
-**While the quota is plentiful** (answer 176 (a)). At a spend check that shows the budget
-reached (at a verdict, or before a round opens), take a fresh weekly reading at that
-moment with the `librarian-mode` skill's quota sense and `--read-only` (its
-`references/budget.md` § Running it, the guarded command), as the
-guard past the fourth review reads it (§ Decisions, Past the fourth review): its weekly
-`used` (`windows.seven_day.used`).
+## The round tally
 
-- **Below 50% used**: reaching the budget does not stop the work to ask. The budget is not
-  a cap at that check, and the rest of § Decisions, What a cap ends in applies as
-  written — the convergence stop and the fallback still reach the cap, and a round past
-  the fourth review still opens only through its guard, which needs a fresh weekly reading
-  not below the reserve. The overrun is noted in the Report, as a Done-alone line with the
-  spend against the budget, and rounds continue.
-- **At or above 50% used, or no fresh reading** (no signal: `windows` is `null`, as it is
-  for a missing or stale reading): the budget is a cap and asks as before — the
-  increase ask (§ Decisions).
-
-The quota-reserve guards (§ Decisions, Past the fourth review; `model-routing.md` § Below
-the quota reserve) and the `model: fable` pin's rules are unchanged; a fable pin's doubled
-budget is waived the same way, the pin's own asks still applying before each dispatch.
-The reading is taken afresh at every spend check that shows the budget reached; one taken
-for the guard at the same moment serves both.
-
-**The Done-alone line.** The waiver is written to the record sink before the round it
-opens — once per phase, at the first spend check it passes — as a `decided:` line of class
-`spend`, authority `answer 176` (the shape in the `librarian-mode` skill's
-`references/decide-alone.md` § The record): its what names the spend against the budget,
-the review and the weekly reading taken at the spend check that passed it (`$<spent> of
-$<budget> after review <n>, weekly <u>% used`), its reopen "say stop: the next round asks
-first". Under a caller it is the caller's decided-alone record (`librarian-mode`), and its
-Report's Done alone group renders it (that file's § The Report). Standalone it goes in the
-run's own record — the item body or the scratchpad `record.md` — so a resumed run finds
-it; it is the one `decided:` line a standalone run writes, and its Report adds one line
-after the four, read from it: `Done alone: budget passed below 50% weekly use (answer 176)
-— $<spent> of $<budget> after review <n>, weekly <u>% used`.
-
-**A phase opens at its `target:` line**, written with its `budget:` line before the
-phase's first dispatch (SKILL.md § Step 0.3; a caller writes both where it writes
-`target:`). A build on a planned item writes its own pair, so the plan's reviews never
-count in its build. A new plan run on a plan that already cleared, with no build since, is
-the same mode and ref: it continues the plan phase — its `target:` and `budget:` lines
-kept, its reviews counted on from them, its spend added to the phase's, as the reader
-keeps one plan phase per record. The reader keeps one phase per kind per record, opened at
-that kind's first `budget:` line, so two cases read as one phase: a re-plan after a build
-opened puts its plan spend into the build, and a new pair of the same phase with a
-different mode or ref resets the amount and ROUNDS while the reader keeps the earlier
-spend. The phase that absorbs the spend reads high and asks early; a re-plan after a build
-reads its own phase low, so only the fourth-review count and the convergence stop bound
-it until follow-up 7421 lands.
-
-**The amount** is the first of these that answers:
-
-1. the operator's own `budget: [plan|build] $<n>` in the item body — a pin, read like
-   `model:`, no phase word meaning every phase — or, a store-less run, the invocation's
-   own words ("a $30 budget"), as the Model floor reads them (§ The ten); source
-   `operator`;
-2. for a build, its plan's estimate, **when it is at or under the default, or an answer
-   set it** (below);
-3. the default:
-
-| Phase | Default |
-|---|---|
-| plan of a `spike` | $40 |
-| plan of any other type, or of none | $28 |
-| build of a `chore` | $10 |
-| build of a `bug` | $12 |
-| build of any other type, or of none | $22 |
-
-A `model: fable` pin doubles the default (Fable 5.1 runs about 2× Opus 5.5 on this
-estate's mix); an `effort:` pin does not scale it. One table serves every repo. The figures
-are list prices as of 2026-10-02; re-derive them when the price table changes, and revisit
-them from the `cost:` lines. The type is the item's `type:`, or the cycle brief's type
-(SKILL.md § Step 0.2).
-
-**The plan's estimate.** A plan for a build may state `Estimated cost: $<n> — <why>` (the
-`investigate` skill's `references/investigation-format.md`); the line in the highest serial
-carrying one is in force. After the plan's `CLEAR` (SKILL.md § Step 1's tail), an estimate
-over its build's default goes to the operator as a budget decision with the plan's
-blocking open questions — options: the estimate [recommended], the default, another
-amount — unless the build item carries the operator's pin. **At the build's Step 0.3** the
-estimate is read again:
-
-- at or under the default: it is the amount (`plan <slug> estimate`);
-- over it, with an answered budget decision on the plan item — the item whose
-  `target: plan` line ends in the series slug,
-  `grep -l "^target: plan .*/<series slug>/\?$" "$WORK_ITEMS_ROOT"/items/*.md "$WORK_ITEMS_ROOT"/archive/*/*.md`,
-  else the build item: the amount the answer chose (`plan <slug> estimate (answer N)`;
-  `default <kind>` for the default; another amount `answer N (was $<default>)`);
-- over it with no answer — a series written outside a dev-cycle plan run, a pending
-  decision, a store-less run: the **default** stands (`default <kind>`), and the budget
-  decision is raised now on the build item (or asked, standalone) — unless one is already
-  pending on the plan item, which is pointed to instead, never raised twice. Its answer
-  writes a new `budget:` line, which opens a round as any answer's does.
-
-The decision is found by reading the item's answered decisions — the one raised on that
-series' estimate — never by a tag: no new parsed name.
-
-**The `budget:` line**: `budget: <UTC> <phase> $<total> — <source>` (`record-lines.md`). A
-resumed run keeps the line it has; a phase with none — a record from before this rule —
-has no reading. A raise writes a new line with the new **total**, never a delta:
-`budget: <UTC> build $34 — answer 12 (was $22)`. The phase's last `budget:` line is the
-amount in force. A `model: fable` pin set after the phase opened writes a new line,
-`default <kind> ×2 fable`, before the next dispatch, unless the amount in force is the
-operator's or an answer's.
-
-**The reader** is context-guard's `usage-report` (soft), found as `wi` is (§ Store):
-
-```bash
-P="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins"; case $P in /*) ;; *) P=/dev/null/plugins;; esac
-IP="$(python3 -I - "$P/installed_plugins.json" context-guard@kmacmcfarlane "$MAIN" 2>/dev/null <<'PY'
-import json, os, sys
-try:  # any failure here means the record cannot answer: exit 1, and the cache is asked
-    es = json.load(open(sys.argv[1]))["plugins"][sys.argv[2]]
-    here = os.path.realpath(sys.argv[3])
-    def rank(e):  # the install that applies here: deepest local/project path, then user
-        pp = e.get("projectPath")
-        if e.get("scope") in ("local", "project") and pp:
-            pp = os.path.realpath(pp)
-            if here == pp or here.startswith(pp.rstrip("/") + "/"):
-                return (2, len(pp), e["scope"] == "local")
-        return (1, 0, False) if e.get("scope") == "user" else (0, 0, False)
-    best = max(es, key=rank)
-    ip = best["installPath"] if rank(best)[0] else ""
-    print(ip if os.path.isabs(ip) else "")
-except Exception:
-    sys.exit(1)
-PY
-)"; rc=$?
-UR_PY=; case $IP in /*) test -f "$IP/skills/usage-report/scripts/usage_report.py" && UR_PY=$IP/skills/usage-report/scripts/usage_report.py;; esac
-test -n "$UR_PY" || { test "$rc" -ne 0 && UR_PY=$(ls -t "$P"/cache/kmacmcfarlane/context-guard/*/skills/usage-report/scripts/usage_report.py 2>/dev/null | head -1); }
-if test -f "$UR_PY"; then timeout 120 python3 "$UR_PY" item <record sink file> --json --no-week
-else echo "no reader found"; fi
-```
-
-The last line runs the reader only when a file was found: with none, `UR_PY` is empty, and
-`python3` is never handed it. `no reader found` is then the reason on the `cost:` line, word
-for word.
-
-The record sink file is the item's `$WORK_ITEMS_ROOT/items/<id>.md`, or the scratchpad
-`record.md`. Phase spend is `phases.<phase>.usd` when that phase's `reading` is `read`.
-**No reading** is any of: no reader found; a reader too old (`item` exits 2 with an
-"invalid choice": an installed context-guard older than the reader — reason `reader too
-old (update context-guard)`); any other non-zero exit or a timeout; output that does not
-parse; the phase `unread` (a Claude model the price table does not know, with tokens; or a
-lost transcript no `cost:` line covers); or no `budget:` line in the phase. Another phase's
-`unread` does not matter. A card's share of the week comes from one more run without
-`--no-week` (`share_of_week_percent`). A `reader too old` reason is named once under
-Step 6's `open questions:`.
-
-A `no reader found` reason is disclosed once on Step 6's `verified:`, in place of the
-spend figure: `spend unread: no reader found, so the fourth review was the cap`.
-
-**The context-guard tip.** In place of that clause, give the tip, only when all of these
-hold:
-
-1. It is the run's final Report, at the top level (under a caller's brief, return the
-   clause alone).
-2. No `context-guard` skill is in the session's skill list, and this conversation has not
-   already shown a tip for context-guard (any skill's: the conversation is the record).
-3. Run `echo "${KMACMCFARLANE_NO_PEER_HINTS-}"`; if it prints `1`, or a comma list naming
-   `context-guard`, give the clause alone.
-4. Give this text in the clause's place on `verified:`, exactly:
-
-   ```text
-   dev-flow: spend unread, so the fourth review was the cap. context-guard adds each phase held to its spend budget: /plugin install context-guard@kmacmcfarlane (one-time tip; KMACMCFARLANE_NO_PEER_HINTS=1 hides these)
-   ```
-
-**The spend check** reads spend and appends one `cost:` line (`record-lines.md`):
-`cost: <UTC> <phase> $<spent> of $<budget> after review <n> — must-fix <m> — prices <version>`,
-or with no reading `cost: <UTC> <phase> unread — <reason> — must-fix <m>`. `<m>` is the
-verdict's `MUST-FIX:` count (`review-brief.md` § Report back; a self-review's own count),
-`?` when the report has none. It runs at every counted verdict (SKILL.md § Step 4.5), and
-again before a round opens when any agent line was recorded after the last `cost:` line (a
-cross-check, a helper): spend is checked **when the round opens**. It runs only between
-rounds, with no agent of the phase running, so nothing is cut off. Everything recorded on
-the item counts — cross-checks and helpers included; an accepted cross-check raises nothing
-at its return, only at the next check.
+At every counted verdict (SKILL.md § Step 4.5), append one `must-fix:` line
+(`record-lines.md`): `<m>` is the verdict's `MUST-FIX:` count (`review-brief.md`
+§ Report back; a self-review's own count), `?` when the report has none. Before a round
+opens, a phase whose last counted verdict has no `must-fix:` line after it (a dead run)
+gets one with `?`. It runs only between rounds and reads nothing outside the record.
 
 ## Resume
 
@@ -785,9 +596,8 @@ Each step guards against a path the checkout could supply:
 
 No checkout file adds an install-record entry or a cache copy; an install the operator
 accepted, including one a repo's project settings propose, is trusted at both steps. The
-authoring-rules and budget-reader lookups above run this same pick with their own plugin's
-key (the authoring one against `$WORKTREE`). dev-flow's `tests/test_lookup_runs.py` runs all
-three.
+authoring-rules lookup above runs this same pick with its own plugin's key, against
+`$WORKTREE`. dev-flow's `tests/test_lookup_runs.py` runs both.
 `${CLAUDE_PLUGIN_ROOT}` is dev-flow's root and carries no `wi`. Shell state does not outlive
 one Bash call, so a later call uses the command the snippet printed, with its absolute path,
 or runs the snippet again.

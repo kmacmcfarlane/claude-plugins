@@ -10,23 +10,21 @@ writes an answer instead of a claim: `--quota-answer go-on` stores the operator'
 idle turn from those numbers, and that integration has not landed yet. The reason is the
 librarian's decision on R1, recorded on work item 9882: F2 owns the mode table and the N
 formula, and the agents policy is about to change the librarian count that formula
-divides by. Computing N here would bake in a formula that is about to change. Routing's
-reader of these numbers: the `dev-cycle` skill's `references/model-routing.md` § Below
-the quota reserve; the review loop's, the `dev-cycle` skill's `references/bindings.md`
-§ Decisions, Past the fourth review (§ Rounds past the fourth review, below); the spend
-asks' reader of the spend inputs and the quota pressure, the `dev-cycle` skill's
-`references/bindings.md` § Spend budget.
+divides by. Computing N here would bake in a formula that is about to change. The readers
+of these numbers: the `dev-cycle` skill's `references/model-routing.md` § Below the quota
+reserve and its `references/bindings.md` § Decisions, Past the fourth review and An ask
+for another round (§ Rounds past the fourth review, below).
 
 **Who owns what.** This file owns the mechanics: where the store lives, its schema, and how
 the numbers are computed. The **values** — the reserve table, the claim TTLs, the
-absent-signal pool, and the spend inputs — are claude-plugins' own: agents decision 0010
+absent-signal pool and the quota-pressure inputs — are claude-plugins' own: agents decision 0010
 (operator ruling 2026-10-03) moved them here from the `agents` repo's
 `librarian-budget-policy` series, whose decisions 0008 and 0009 keep their history. They
 stay defaults until the operator ratifies them, a ruling recorded in claude-plugins, except
 where a ruling is noted below. A value change is a claude-plugins decision, made in the
-constants at the top of the script, which are the one copy. The measured spend inputs
-(dollars per point, the burst size, each kind's p75) come from agent-analytics once its
-reports exist (§ The numbers, Spend inputs).
+constants at the top of the script, which are the one copy. The measured quota-pressure
+input, the burst size, comes from agent-analytics once its reports exist (§ The numbers,
+Spend inputs).
 
 ## Running it
 
@@ -140,9 +138,8 @@ idle-turn integration writes.
 
 ### `quota-answer.json`
 
-The operator's go-on to a quota ask (the `dev-cycle` skill's `references/bindings.md`
-§ Spend budget), stored once for the subscription so every librarian and run on it reads
-it. There is one file and the last writer wins.
+The operator's go-on to a quota ask, stored once for the subscription so every librarian
+and run on it reads it. There is one file and the last writer wins.
 
 ```json
 {"v": 1, "kind": "go_on", "resets_at": 1790120000.0, "from_used": 41.0,
@@ -295,11 +292,8 @@ it. There is one file and the last writer wins.
     (`""` when none, or not a string).
 
   It also echoes `days_to_reset`, `used`, `reserve` and `headroom`. Points are rounded to
-  3 places, dollars to 2. The script decides no ask: the caller compares its own expected
-  spend with `ask_above_usd`, and with `room_usd` for the option it recommends (the
-  `dev-cycle` skill's `references/bindings.md` § Spend budget). A concurrency sum, the
-  in-flight items' expected spend weighed against `free` together, is the idle turn's
-  (item c79e) and is not done here.
+  3 places, dollars to 2. The script decides no ask, and no skill reads this block yet: its
+  intended reader is the idle turn's concurrency sum (item c79e).
 - **No signal.** The result is `signal: "none"` with a `reason` when there is no session
   id or sensor record, the record's `v` is not 1, it has no rate limits (an API-key
   session, or no render yet), it lacks either window, it is older than `--stale-after`, it
@@ -404,15 +398,15 @@ key bumps `v`.
 The guard on a round that would open unasked past a phase's fourth review is the
 `dev-cycle` skill's `references/bindings.md` § Decisions (answer 145 (a)): no hold in force
 (`cycle-bindings.md` § Hold) and a fresh weekly reading not below the reserve. It replaced
-the one self-granted build round of answer 114 (b): no standing grant is needed, the item's
-spend budget being the grant.
+the one self-granted build round of answer 114 (b): no standing grant is needed, the cap
+being the grant.
 
 The librarian's part: it takes that reading itself,
 `R="<plugin root>"; case $R in /*) python3 "$R/skills/librarian-mode/scripts/quota_budget.py" --read-only;; *) echo "plugin root not absolute: $R" >&2; false;; esac`
 (§ Running it), at that moment, never waiting on the idle-turn integration (the opening of this file), and reads no
 signal as a stop — a step-down only saves quota and may err toward spending; a round spent
-unasked needs evidence the quota is there. Answer 145 (a) supersedes 68's words for rounds
-inside an item's budget, as 114 (b) did for one round; 68's hold on the F2 plan (item c79e)
+unasked needs evidence the quota is there. Answer 145 (a) supersedes 68's words for the
+finish round past the fourth review, as 114 (b) did for one round; 68's hold on the F2 plan (item c79e)
 stands. Lifting a hold, crossing the reserve and an expensive one-off (a deeper research
 preset, live probes) stay raised (`decide-alone.md`, `spend`).
 

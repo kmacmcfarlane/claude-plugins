@@ -24,7 +24,8 @@ Four line kinds are **phase lines**: `dispatch:`, `return:`, `verdict:` and `lan
 They move the run, and only a phase line can be its last state. Every other line —
 `target:`, `checks:`, `intent:`, `agent:`, `review:`, `baseline:`, `findings:`, `changed:`,
 `decision:`, `answer:`, `spent:`, `subject-fix:`, `conflict:`, `blocked:`, `trial:`,
-`cross-check:`, `cross-check-rulings:`, `budget:`, `cost:`, `decided:`, `reopen:`, `REOPEN:` — is a
+`cross-check:`, `cross-check-rulings:`, `budget:`, `cost:`, `must-fix:`, `decided:`, `reopen:`,
+`REOPEN:` — is a
 **rider**: it never displaces a phase line, and it is read only where a fact below names
 it.
 
@@ -55,8 +56,10 @@ dispatches twice. A record written before a shape existed is therefore legal inp
 The mode and the workspace are the record's last `target:` line's, never this
 invocation's words. `<workspace>` below is that line's third field.
 
-**Each pair reduces on its own.** A record may hold several `target:`/`budget:` pairs (a
-build on a planned item writes its own), and each resumes on its own: LANDED, PHASE,
+**Each pair reduces on its own.** A *pair* is a `target:` line and the lines after it, up to
+the next `target:` line; an older record also wrote a `budget:` line beside each `target:`
+line, which no fact reads. A record may hold several pairs (a build on a planned item writes
+its own), and each resumes on its own: LANDED, PHASE,
 FRESH's last verdict, ROUNDS, RETRIES and VARIANT read only the current pair, as each fact
 below says, so a fresh pair with nothing after it reads `RIDERS`, never the verdict or the
 landing of the pair before it. This changes nothing for a record whose phase lines all
@@ -97,12 +100,8 @@ writes a pair after one.
      verdict is `CLEAR`, `NEEDS_CHANGES` or `SHOW_STOPPER` (never `BLOCKED`), minus one
      when the most recent `CLEAR` satisfies fresh(). A plan's verdicts never count in its
      build. An answered waiver never changes the count.
-   - **CAP** — `UNDER` | `AT_CAP`: `AT_CAP` when ROUNDS ≥ 4, or when the phase's spend,
-     read now as `bindings.md` § Spend budget's check reads it (read-only: resume writes
-     no `cost:` or `budget:` line), is at or over the amount in force and no fresh
-     weekly reading taken now is below 50% used (`bindings.md` § Spend budget, While the
-     quota is plentiful; a stale verdict's rows read this too); `UNDER` otherwise, a
-     phase with no reading included. `AT_CAP` sends the row to SKILL.md § Step 4.3, which
+   - **CAP** — `UNDER` | `AT_CAP`: `AT_CAP` when ROUNDS ≥ 4; `UNDER` otherwise. `AT_CAP`
+     sends the row to SKILL.md § Step 4.3, which
      decides what it ends in — a stop, a round it opens unasked, or a raise; it is
      never by itself a raise. CAP answers one question — *may another review round be
      opened without Step 4.3?* — so only a row whose action opens one reads it.
@@ -238,27 +237,26 @@ act as its option says.
 does not read, because its action opens no round. S7 meets the foundation reopen's GATE
 first (Group C). Before S9 or S11 acts on a `CURRENT`
 verdict: a decided-alone record of the cap (librarian-mode: a `decided:` line of class
-`cap`), a budget waiver's `decided:` line of class `spend` (authority `answer 176`,
-standalone too: `bindings.md` § Spend budget, The Done-alone line) or a `findings:
-carried` block recorded after the last verdict means Step 4.3 already ran: take its action
-— for the waiver, the round it opens — and write nothing new.
+`cap`), an older record's `decided:` line of class `spend` (authority `answer 176`), or a
+`findings: carried` block recorded after the last verdict means Step 4.3 already ran: take
+its action — for the older waiver, the round it opened — and write nothing new.
 
 | verdict | FRESH | CAP | State | The single next action |
 |---|---|---|---|---|
 | `BLOCKED` | — | — | **S12** | RETRIES < 3 and reason `setup` → re-dispatch the reviewer with the setup fixed and VARIANT; not a round. Otherwise `$WI block` when there is an item, then GATE, the blocked review. |
 | `CLEAR` | `CURRENT` | — | **S7** | `full`, `review`: SKILL.md § Step 5 (Land). `plan`: Step 1's after-`CLEAR` tail, its blocking open questions being the GATE's question, then Step 6. A foundation series (its `INDEX.md` carries a `## Foundation` block) takes SKILL.md § Step 1's foundation bullet instead, the GATE's question being the gate decision with the blocking open questions, or those questions alone when the gate is reported: at gate G0, G1 or G2 it never reaches Step 6 or `$WI done` (a G0 adopt answer ends as that bullet says); at gate G3 it ends as that bullet says. The block's `G3 passed` line, or, when visible, a done foundation item or its G3 approval's `answer N:` line, means gate G3 has passed, except while G3's row reads `re-run after <reopen serial>`, which only a line ending `after <that serial>`, or that re-run's own `answer N:` line, passes (the foundation skill's `references/state.md` § The Foundation block): a resume never re-runs G3 or re-files a feature already filed; a `G3 passed` line with the item not done resumes that list at its first step not done (the `foundation` skill's `references/state.md` § The work item); a moved series with no item here takes that section's A moved series past G3; a deliberate reopen is a move (the `foundation` skill's `references/moves.md`). A fable offer is raised there too, never gated on (`model-routing.md` § Fable cross-checks). |
-| `CLEAR` | `STALE` | `UNDER` | **S8** | `spent:` first (§ The GATE); then Step 4 with VARIANT. When CAP is `UNDER` only because the reading is below 50% (spend at or over the amount in force), the round's spend check runs first, as S9's does, so the waiver's `decided:` line is written (`bindings.md` § Spend budget, The Done-alone line). |
+| `CLEAR` | `STALE` | `UNDER` | **S8** | `spent:` first (§ The GATE); then Step 4 with VARIANT. |
 | `CLEAR` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
-| `NEEDS_CHANGES` | `CURRENT` | `UNDER` | **S9** | Open a fix round (its spend check first, `bindings.md` § Spend budget, which writes a `cost:` line a dead run left unwritten, `must-fix ?`): resume the producer its `agent:` line names, or dispatch one, with the verdict's own `findings:` block verbatim — never a `findings: cross-check` rider, which goes to the next review brief (`fix-loop.md` § A NEEDS_CHANGES round). In `review` mode, GATE on the dispatch permission first (below). |
+| `NEEDS_CHANGES` | `CURRENT` | `UNDER` | **S9** | Open a fix round (the round tally first, `bindings.md` § The round tally, which writes the `must-fix:` line a dead run left unwritten, `?`): resume the producer its `agent:` line names, or dispatch one, with the verdict's own `findings:` block verbatim — never a `findings: cross-check` rider, which goes to the next review brief (`fix-loop.md` § A NEEDS_CHANGES round). In `review` mode, GATE on the dispatch permission first (below). |
 | `NEEDS_CHANGES` | `CURRENT` | `AT_CAP` | **S11** | GATE, the cap. |
-| `NEEDS_CHANGES` | `STALE` | `UNDER` | **S10** | `spent:` first. The findings are spent with the verdict — the tree they judged is gone. Step 4 with VARIANT, the findings pasted for verification only. When CAP is `UNDER` only because the reading is below 50% (spend at or over the amount in force), the round's spend check runs first, as S9's does, so the waiver's `decided:` line is written (`bindings.md` § Spend budget, The Done-alone line). |
+| `NEEDS_CHANGES` | `STALE` | `UNDER` | **S10** | `spent:` first. The findings are spent with the verdict — the tree they judged is gone. Step 4 with VARIANT, the findings pasted for verification only. |
 | `NEEDS_CHANGES` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
 | `SHOW_STOPPER` | `CURRENT` | — | **S11** | GATE, the show-stopper; never re-dispatched on the verdict alone. `review` mode: the question may be the dispatch permission instead (below). |
 | `SHOW_STOPPER` | `STALE` | `UNDER` | **S10** | As the `NEEDS_CHANGES` row above. |
 | `SHOW_STOPPER` | `STALE` | `AT_CAP` | **S11** | `spent:` first; then GATE, the cap, naming the staleness. |
 
 S11, `ANSWERED`: act exactly as SKILL.md § Step 4.4 would have — a waiver opens the round
-it grants (a budget increase writes its `budget:` line first); a park or a block stops.
+it grants; a park or a block stops.
 S11 at the cap on a `CURRENT` verdict, `NONE`: apply SKILL.md § Step 4.3 first — a stop
 and carry (a granted plan path's end included), a finish round, or a round it opens
 unasked past the fourth review is taken, not raised, unless the verdict is a

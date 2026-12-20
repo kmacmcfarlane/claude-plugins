@@ -1,0 +1,263 @@
+"""No dollar budget in dev-cycle, investigate and librarian-mode (item 3afc, F1; answer 416).
+
+The operator ruled (answer 416) that the dev cycle keeps no dollar budget: agent work on a
+subscription is weighed in time and weekly quota. This test holds the text to that:
+
+- PATTERNS P1-P7 are scanned over every file in FILES, fenced code included. A few exact
+  substrings may still name an older record's lines; ALLOW lists each, and each must occur
+  exactly once in its file. It is cut out (its newlines kept, so line numbers hold) before
+  the scan. Any other hit fails, reported as (file, pattern id, line).
+- The cap is pinned from the fourth counted review on, in bindings.md, SKILL.md and
+  decide-alone.md.
+- bindings.md has § Never in a brief and § The round tally; the three briefs and SKILL.md's
+  Red flags point at § Never in a brief; record-lines.md carries the `must-fix:` shape and
+  the continue-the-plan-phase rule.
+
+Every check is proved by a mutant, applied to an in-memory copy of the text: a literal
+splice per pattern (each asserting its own id on its own file), ` $7` spliced into each
+file, an ALLOW substring duplicated, a file emptied, and each pinned or structural part
+deleted.
+
+Standard library only. Run from plugins/dev-flow:
+
+    python3 -m unittest discover -s tests -q
+"""
+import re
+import unittest
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parent.parent
+SKILLS = PLUGIN / "skills"
+
+SKILL = "dev-cycle/SKILL.md"
+BINDINGS = "dev-cycle/references/bindings.md"
+RECORD = "dev-cycle/references/record-lines.md"
+RESUME = "dev-cycle/references/resume.md"
+ROUTING = "dev-cycle/references/model-routing.md"
+AGENT_BRIEF = "dev-cycle/references/agent-brief.md"
+REVIEW_BRIEF = "dev-cycle/references/review-brief.md"
+FIX_LOOP = "dev-cycle/references/fix-loop.md"
+TROUBLE = "dev-cycle/references/troubleshooting.md"
+INV_FORMAT = "investigate/references/investigation-format.md"
+LIB_SKILL = "librarian-mode/SKILL.md"
+CYCLE_BINDINGS = "librarian-mode/references/cycle-bindings.md"
+DECIDE_ALONE = "librarian-mode/references/decide-alone.md"
+BUDGET = "librarian-mode/references/budget.md"
+
+FILES = [SKILL, BINDINGS, RECORD, RESUME, ROUTING, AGENT_BRIEF, REVIEW_BRIEF, FIX_LOOP,
+         TROUBLE, INV_FORMAT, LIB_SKILL, CYCLE_BINDINGS, DECIDE_ALONE, BUDGET]
+
+PATTERNS = {
+    "P1": r"\$[0-9]",
+    "P2": r"\$<[a-z]+>",
+    "P3": r"`(budget|cost):",
+    "P4": r"(?i)spend budget",
+    "P5": r"Estimated cost:",
+    "P6": r"(?i)convergence stop",
+    "P7": r"answer 176",
+}
+
+ALLOW = [
+    (RESUME, "$3 == s {print $1}"),
+    (RESUME, "A *pair* is a `target:` line and the lines after it, up to\n"
+             "the next `target:` line; an older record also wrote a `budget:` line beside "
+             "each `target:`\nline, which no fact reads."),
+    (RESUME, "`budget:`, `cost:`"),
+    (RESUME, "an older record's `decided:` line of class `spend` (authority `answer 176`)"),
+    (RECORD, "- Older records carry `budget:` and `cost:` lines (a phase's dollar budget and "
+             "spend\n  checks, retired by answer 416). They are riders read by nothing in "
+             "the cycle, except\n  `bindings.md` § Decisions' two legacy clauses; "
+             "usage-report reads them on older records."),
+    (BINDINGS, "(an older record's `budget:` line whose source names an answer counts the "
+               "same)"),
+    (BINDINGS, "(and an older phase's `cost:` must-fix count)"),
+]
+
+PINNED = [
+    (BINDINGS, "**The cap is reached** at the phase's fourth counted review and at every "
+               "counted review after it"),
+    (SKILL, "**The cap.** Rounds 1-3 open unasked; from the fourth counted review on, the "
+            "cap holds."),
+    (DECIDE_ALONE, "the cap, reached from the fourth counted review on"),
+]
+
+HEADINGS = [(BINDINGS, "## Never in a brief"), (BINDINGS, "## The round tally")]
+POINTER = "§ Never in a brief"
+POINTER_FILES = [AGENT_BRIEF, REVIEW_BRIEF, FIX_LOOP]
+MUST_FIX_SHAPE = "`must-fix: <UTC> <phase> after review <n> — <m>`"
+REPLAN = ("A new plan run on a plan that already cleared, with no build since, is the same "
+          "mode and ref")
+
+MUTANTS = [
+    # (number, file, splice, the pattern id it must be reported under)
+    (1, ROUTING, "review opus; $6.10 of $22)", "P1"),
+    (2, BINDINGS, "- **the budget**: the phase's last `cost:` line shows spent at or over "
+                  "the amount in force", "P3"),
+    (3, BINDINGS, "- **the convergence stop**: from the fourth counted review on", "P6"),
+    (4, RECORD, "- `budget: <UTC> <phase> $<total> — <source>`", "P2"),
+    (5, BINDINGS, "(`$<spent> of $<budget> after review <n>, weekly <u>% used`)", "P2"),
+    (6, AGENT_BRIEF, "(`bindings.md` § Spend budget)", "P4"),
+    (7, CYCLE_BINDINGS, "**Spend budget** (the `dev-cycle` skill's `references/bindings.md`",
+     "P4"),
+    (8, SKILL, "an `Estimated cost:` over its build's default", "P5"),
+    (9, CYCLE_BINDINGS, "(authority `answer 176`)", "P7"),
+]
+
+
+def load():
+    return {f: (SKILLS / f).read_text(encoding="utf-8") for f in FILES}
+
+
+def collapse(text):
+    return " ".join(text.split())
+
+
+def section(text, heading):
+    start = text.index("\n" + heading + "\n")
+    nxt = text.find("\n## ", start + 1)
+    return text[start:] if nxt < 0 else text[start:nxt]
+
+
+def allow_problems(texts):
+    out = []
+    for f in FILES:
+        if not texts.get(f, "").strip():
+            out.append(f"{f}: missing or empty")
+    for f, sub in ALLOW:
+        n = texts.get(f, "").count(sub)
+        if n != 1:
+            out.append(f"{f}: allowed text occurs {n} times, not once: {sub[:50]!r}")
+    return out
+
+
+def scan(texts):
+    """Every (file, pattern id, line) hit outside the allowed substrings."""
+    hits = []
+    for f in FILES:
+        text = texts.get(f, "")
+        for af, sub in ALLOW:
+            if af == f:
+                text = text.replace(sub, "\n" * sub.count("\n"))
+        for n, line in enumerate(text.splitlines(), 1):
+            for pid, pat in PATTERNS.items():
+                if re.search(pat, line):
+                    hits.append((f, pid, n))
+    return hits
+
+
+def pin_problems(texts):
+    out = [f"{f}: pinned sentence missing: {s[:50]!r}" for f, s in PINNED
+           if collapse(s) not in collapse(texts[f])]
+    lines = {f: texts[f].splitlines() for f in texts}
+    out += [f"{f}: no {h!r}" for f, h in HEADINGS if h not in lines[f]]
+    out += [f"{f}: no pointer to {POINTER}" for f in POINTER_FILES
+            if POINTER not in collapse(texts[f])]
+    try:
+        red = section(texts[SKILL], "## Red flags")
+    except ValueError:
+        red = ""
+    if POINTER not in collapse(red):
+        out.append(f"{SKILL}: Red flags carry no pointer to {POINTER}")
+    if MUST_FIX_SHAPE not in texts[RECORD]:
+        out.append(f"{RECORD}: no must-fix: shape")
+    if collapse(REPLAN) not in collapse(texts[RECORD]):
+        out.append(f"{RECORD}: no continue-the-plan-phase rule")
+    return out
+
+
+def splice(texts, f, extra):
+    out = dict(texts)
+    out[f] = out[f].rstrip("\n") + "\n" + extra + "\n"
+    return out
+
+
+def drop(texts, f, phrase):
+    """`phrase` (matched across any whitespace) taken out of file `f`."""
+    pattern = r"\s+".join(re.escape(w) for w in phrase.split())
+    mutated, n = re.subn(pattern, "", texts[f], count=1)
+    assert n == 1, (f, phrase[:40])
+    out = dict(texts)
+    out[f] = mutated
+    return out
+
+
+class TestNoDollarBudget(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.texts = load()
+
+    def test_files_exist_and_allow_list_holds(self):
+        self.assertEqual(allow_problems(self.texts), [])
+
+    def test_no_banned_text(self):
+        self.assertEqual(scan(self.texts), [])
+
+    def test_pins_and_structure(self):
+        self.assertEqual(pin_problems(self.texts), [])
+
+
+class TestMutants(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.texts = load()
+
+    def test_literal_mutants(self):
+        for number, f, extra, pid in MUTANTS:
+            with self.subTest(number):
+                hits = scan(splice(self.texts, f, extra))
+                self.assertIn(pid, {p for hf, p, _ in hits if hf == f})
+                if number == 4:
+                    self.assertIn("P3", {p for hf, p, _ in hits if hf == f})
+
+    def test_every_pattern_has_a_literal_mutant(self):
+        self.assertEqual({m[3] for m in MUTANTS}, set(PATTERNS))
+
+    def test_generic_dollar_in_each_file(self):
+        for f in FILES:
+            with self.subTest(f):
+                hits = scan(splice(self.texts, f, " $7"))
+                self.assertIn((f, "P1"), {(hf, p) for hf, p, _ in hits})
+
+    def test_duplicated_allowed_text(self):
+        for f, sub in ALLOW:
+            with self.subTest(sub[:40]):
+                self.assertNotEqual(allow_problems(splice(self.texts, f, sub)), [])
+
+    def test_emptied_file(self):
+        for f in FILES:
+            with self.subTest(f):
+                texts = dict(self.texts)
+                texts[f] = ""
+                self.assertIn(f"{f}: missing or empty", allow_problems(texts))
+
+    def test_pinned_sentences_deleted(self):
+        for f, s in PINNED:
+            with self.subTest(s[:40]):
+                self.assertNotEqual(pin_problems(drop(self.texts, f, s)), [])
+
+    def test_headings_deleted(self):
+        for f, h in HEADINGS:
+            with self.subTest(h):
+                texts = dict(self.texts)
+                texts[f] = texts[f].replace("\n" + h + "\n", "\n", 1)
+                self.assertNotEqual(pin_problems(texts), [])
+
+    def test_pointers_deleted(self):
+        for f in POINTER_FILES:
+            with self.subTest(f):
+                texts = dict(self.texts)
+                texts[f] = texts[f].replace(POINTER, "§ Elsewhere")
+                self.assertNotEqual(pin_problems(texts), [])
+        texts = dict(self.texts)
+        red = section(texts[SKILL], "## Red flags")
+        texts[SKILL] = texts[SKILL].replace(red, red.replace(POINTER, "§ Elsewhere"))
+        self.assertNotEqual(pin_problems(texts), [])
+
+    def test_must_fix_shape_and_replan_deleted(self):
+        for phrase in (MUST_FIX_SHAPE, REPLAN):
+            with self.subTest(phrase[:40]):
+                self.assertNotEqual(pin_problems(drop(self.texts, RECORD, phrase)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
