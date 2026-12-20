@@ -24,16 +24,22 @@ block). Read it before writing anything. The series lives at
 
 | Serial | Phase | Written at |
 |---|---|---|
-| `00_initial.md` | frame and requirements | phase 1 (lite: all three phases) |
+| `00_initial.md` | frame and discovery (the spikes' results, or the operator's recorded waiver) | phase 0 (lite: the frame, discovery when it ran, and all three phases) |
+| `NN_charter.md` | requirements: the charter draft | phase 1 |
 | `NN_architecture.md` | architecture | phase 2 |
 | `NN_plan.md` | the phased plan, with `Implementation Approach` | phase 3 |
 | `NN_reopen-<what>.md` | a reopen | any time after the phase it reopens |
 | `NN_<what>.md` | a gate's fix round: the revision the review asked for | inside a gate |
 
-Each serial takes the next free number: with no fix rounds the architecture serial is
-`01_architecture.md` and the plan `02_plan.md`, and a fix round at gate G1 makes the
-architecture serial `02_architecture.md`. The name, not the number, says which phase a
-serial is.
+Each serial takes the next free number: with no fix rounds the charter is
+`01_charter.md`, the architecture serial `02_architecture.md` and the plan `03_plan.md`, and
+a fix round at gate G1 makes the architecture serial `03_architecture.md`. The name, not the
+number, says which phase a serial is, and a reader finds a phase's serial from the phase
+table's Serial cell, never from its name: an older series keeps its requirements in
+`00_initial.md` (§ Older series).
+
+A spike run through the research plugin lands its report in `<series>/research/<spike>.md`;
+the discovery serial cites it.
 
 **Implementation Approach** appears only in the plan serial. `implement` and dev-cycle's
 build refuse a series with none, so they refuse a foundation series before gate G3: that is
@@ -50,11 +56,13 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 
 | Phase | Serial | Gate | Operator | Approved |
 |---|---|---|---|---|
-| requirements | 00_initial.md | G1 CLEAR round 2 | needed | 2026-10-09 |
-| architecture | 01_architecture.md | G2 in review | reported (no one-way ADR, no claim change) | — |
+| discovery | 00_initial.md | G0 CLEAR round 1 | needed | 2026-10-08 |
+| requirements | 01_charter.md | G1 CLEAR round 2 | needed | 2026-10-09 |
+| architecture | 02_architecture.md | G2 in review | reported (no one-way ADR, no claim change) | — |
 | plan | — | not started | needed | — |
 
 ### Gates passed
+- G0 passed 2026-10-08 (claude-plugins#194) — build
 - G1 passed 2026-10-09 (claude-plugins#195)
 
 ### Held
@@ -67,7 +75,10 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 ```
 
 - **Gate**: `not started`, `in review`, `CLEAR round <n>`, `re-run after <reopen serial>`,
-  or `retrofit` (a retrofit's gap decisions are still open, `references/retrofit.md`).
+  `skipped (<why>)` (the discovery row only: `skipped (waived <YYYY-MM-DD>)` on the
+  operator's word, `skipped (run began before discovery)` for an older series, or
+  `skipped (retrofit)`), or `retrofit` (a retrofit's gap decisions are still open,
+  `references/retrofit.md`).
 - **Operator**: `needed` or `reported`, per `references/gates.md` § 3; for gate G2, the
   reason when it is `needed` (the one-way ADR's id, `claim: interface terms`, the claim
   change).
@@ -80,6 +91,10 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
   with no numbered decision (no store, or an unnumbered channel). A gate that re-runs after
   a reopen gains a new line ending `after <reopen serial>`. Every regeneration of
   `INDEX.md` carries the list forward whole.
+- **The G0 line carries the answer**: `G0 passed <YYYY-MM-DD> (<repo>#<N> | in session) —
+  <build | extend <what> | adopt <what>>`. G0 is never `reported`. A lite run whose
+  discovery ran carries the same suffix on its `G3 passed` line. A line ending
+  `— adopt <what>` ends the run (§ Finding the place).
 - **Who writes the line.** A standalone run writes it as soon as it records the approval
   (or, for a reported G2, the `CLEAR`), regenerating `INDEX.md` then rather than with the
   next serial. Under an orchestrator the orchestrator writes each gate's line itself, right
@@ -124,11 +139,39 @@ Size: full | lite · Mode: new | retrofit · Item: <wi id | none>[ (was <old-rep
 | all (lite) | 00_initial.md | G3 CLEAR round 1 | needed | — |
 ```
 
-Its single gate is recorded in that row, and its pass as one `G3 passed` line; Held and
-Factored out are as in a full run.
+Its single gate is recorded in that row, and its pass as one `G3 passed` line (with the G0
+suffix when discovery ran); Held and Factored out are as in a full run.
 
 A series is a foundation series when its `INDEX.md` carries this block; `dev-cycle` reads
 it to know which gate a `CLEAR` was for.
+
+## Finding the place
+
+A resumed run, standalone or under `dev-cycle`, reads its place from the series (the
+block's Gates passed lines and its phase table) and, with a store, the foundation item.
+The rows are read in order and the first match wins:
+
+| # | Found | Place |
+|---|---|---|
+| 0 | the Frame not done: with a store, the foundation item carries no `foundation <slug>:` line and the series has no Foundation block; store-less, the series has no Foundation block and the run holds no Frame answer | the Frame |
+| 1 | a phase-table row whose Gate reads `re-run after <reopen serial>`, with no Gates passed line ending `after <that serial>` | that re-run |
+| 2 | a `G0 passed` line, or a lite `G3 passed` line, ending `— adopt <what>` | finished (adopted): nothing runs; the Report names the adopted tool |
+| 3 | lite, no `G3 passed` line | the `all` phase (discovery first when the Frame took it) |
+| 5 | lite, `G3 passed`, the foundation item not done | the filing, at its first step not done (§ The work item, A filing cut short) |
+| 6 | lite, the foundation item done | finished |
+| 7 | full, an older series (its phase table has no `discovery` row) whose discovery offer is not answered | read discovery as `skipped (run began before discovery)` (§ Older series); go on |
+| 8 | full, no `G0 passed` line, discovery not skipped | discovery |
+| 9 | full, no `G1 passed` line | requirements |
+| 11 | full, no `G2 passed` line | architecture |
+| 14 | full, no `G3 passed` line | plan |
+| 15 | full, `G3 passed`, the foundation item not done | the filing, at its first step not done (§ The work item, A filing cut short) |
+| 16 | full, the foundation item done | finished |
+
+Rows keep their numbers; the gaps are left for landing rows beside their gates. Whether a
+gate's line counts is § The Foundation block's What marks a gate passed (a done foundation
+item, or its approval's `answer N:` line, is a second source). With no store there is no
+foundation item: rows 5 and 15 never match, and after a `G3 passed` line the run is
+finished, its Report listing the features to file (rows 6 and 16).
 
 ## The work item
 
@@ -137,14 +180,19 @@ When the repo has a work-item store (the `work-items` skill), one item carries t
 - **File** it at Frame with `--ref <series path>` (a resolved item without that ref gains
   it: `$WI set <id> refs <its refs>,<series path>`), so a moved series still finds it.
 - **Claim** it at Frame when standalone; an orchestrator claims it under its own rules.
+- **The foundation line**: the Frame's last write, standalone, is `$WI note <id> --
+  "foundation <slug>: <umbrella | lite>"`, `umbrella` for a full run (the item stands over
+  its phases) and `lite` for a lite one. It tells § Finding the place's row 0 that the
+  Frame is done.
 - **Handoff** after every gate: `$WI handoff <id>` naming the series, the gate passed and
-  the next phase (`--next "phase 2: architecture"`). The item stays open until gate G3.
+  the next phase (`--next "phase 2: architecture"`). The item stays open until gate G3, or
+  an adopt at gate G0.
 - **Decisions**: each gate approval the operator owes, and each hold, is a decision raised
   with `$WI raise <id> -- '<question>'`, which gives out N and prints it, answered by an
   `answer N:` line. An older `wi` (`invalid choice: 'raise'`, exit 2): N is one more than
   the last decision number in the store, written with `$WI note <id> --raw`.
 - **After gate G3 is approved** — this list is the one home for that filing, which a
-  standalone run does at its Step 4 and `dev-cycle` does at its foundation bullet:
+  standalone run does at its Step 5 and `dev-cycle` does at its foundation bullet:
   1. Add the `G3 passed` line (ending ` after <reopen serial>` when a reopen re-ran G3) to
      the series' Foundation block (§ The Foundation block) before anything is filed (a
      file write; the series is committed only as its home's tracking mode says, the
@@ -158,6 +206,10 @@ When the repo has a work-item store (the `work-items` skill), one item carries t
   4. File each factored-out aspect that has no item yet: `$WI add … --parent <id>`, or
      `--ref <series path>` for an aspect that belongs to another repo.
   5. `$WI done <id> --note <series path>`.
+- **After an adopt** at gate G0: write the `G0 passed … — adopt <what>` line first
+  (§ The Foundation block), then `$WI done <id> --drop --note "adopted <what> at gate G0
+  (<repo>#<N>)"`. Nothing is filed; the Report names the adopted tool. Setup work for the
+  adopted tool is filed separately, when the operator asks for it.
 - **A filing cut short.** A `G3 passed` line with the foundation item (the block's
   `Item:`, or in a moved series the item that refs the series path) not done means the
   list stopped after step 1: a resume continues it at step 2, filing only the features and
@@ -206,3 +258,18 @@ Where the docs live is asked once per repo, at the first run's Frame, and record
 Confirmed Assumptions; the recommendation is tracked `docs/` and `docs/adr/`. In a public
 repo the docs carry no estate detail (no host names, private paths or other repos' internals);
 the series keeps those.
+
+## Older series
+
+A series written before a part of this shape existed keeps what it has and upgrades at its
+next phase boundary, never mid-phase. It never re-runs a passed gate.
+
+- **Discovery.** A full series whose phase table has no `discovery` row began before
+  discovery. Until its offer is answered, it reads discovery as
+  `skipped (run began before discovery)` (§ Finding the place, row 7). One with no
+  `G1 passed` line is offered discovery in its next gate decision, default skip: a no
+  writes the `discovery` row as `skipped (run began before discovery)`; a yes runs the
+  discovery phase, and the gate it was offered at re-runs on the delta after gate G0. One
+  past G1 writes the row `skipped (run began before discovery)` at its next regeneration,
+  with no offer. Its requirements serial stays `00_initial.md`; the table's Serial cell
+  says so.

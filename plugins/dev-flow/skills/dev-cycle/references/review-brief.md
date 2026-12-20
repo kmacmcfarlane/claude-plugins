@@ -372,7 +372,7 @@ Fill the path as the absolute path of the `investigate` skill's
 the foundation bullet) is reviewed one gate at a time. Add to What to do:
 
 ```
-7. Gate: this is gate <G1 | G2 | G3> of a foundation series; review the serial(s) this
+7. Gate: this is gate <G0 | G1 | G2 | G3> of a foundation series; review the serial(s) this
    phase wrote against the gate's exit checklist, pasted below from the foundation
    skill's gates reference. A checklist line that does not hold is a finding at medium.
    The bar: flag only what affects correctness or the stated requirements; style,

@@ -1,9 +1,21 @@
 # Prompt list
 
-Loaded from `foundation` in phase 1 (the quality-scenario round) and at gate G2 (the
-pre-mortem). These prompts always run, whatever the operator has already said: they are
+Loaded from `foundation` at discovery (the prior-art round), in phase 1 (the
+quality-scenario round) and at gate G2 (the pre-mortem). These prompts always run, whatever the operator has already said: they are
 where requirements go missing, and a requirement that arrives late costs review rounds
 instead of a line.
+
+## Prior-art round
+
+Asked at discovery, beside the prior-art spike. An answer naming a tool is a candidate for
+the spike; an unacceptable trait is a fit criterion; what must stay ours is quoted into the
+frame for requirements.
+
+- Has anyone built this, or most of it?
+- What would you adopt if it existed?
+- What would make an existing tool unacceptable: its licence, its hosting, data leaving,
+  its maintenance?
+- What must stay ours?
 
 ## Quality-scenario round
 

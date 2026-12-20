@@ -1,18 +1,18 @@
 ---
 name: foundation
-description: Lay a project's foundation before its first feature — frame what the operator already wants, then requirements (intent, goals and non-goals, requirements, quality scenarios, constraints, glossary, scope and claim), architecture (context, strategy, traceability, contracts, ADRs, risks and spikes) and a phased plan, each phase ending in a review gate, with named moves to reopen a phase, hold a question, factor an aspect out or probe ahead. Use when the user says "foundation", "green-field", "new project", "requirements and architecture", "what should we build first", or when a new repo or a large new aim has no requirements yet; also to retrofit an existing plan series. Not for a scoped bug or feature (investigate) or a broad landscape question (deep-investigation).
-argument-hint: "[wi-id | slug | description] [requirements | architecture | plan | all] [--lite | --full] [--retrofit]"
+description: Lay a project's foundation before its first feature — frame what the operator already wants, then discovery spikes (prior art first: build, extend or adopt), then requirements (intent, goals and non-goals, requirements, quality scenarios, constraints, glossary, scope and claim), architecture (context, strategy, traceability, contracts, ADRs, risks and spikes) and a phased plan, each phase ending in a review gate, with named moves to reopen a phase, hold a question, factor an aspect out or probe ahead. Use when the user says "foundation", "green-field", "new project", "requirements and architecture", "what should we build first", or when a new repo or a large new aim has no requirements yet; also to retrofit an existing plan series. Not for a scoped bug or feature (investigate) or a broad landscape question (deep-investigation).
+argument-hint: "[wi-id | slug | description] [discovery | requirements | architecture | plan | all] [--lite | --full] [--retrofit]"
 ---
 
 # Foundation
 
 A foundation session settles what a new project, or a large new aim inside an existing repo,
-must do and how it will be built, before its first feature: requirements, then
-architecture, then a phased plan. Each phase writes one serial of an investigation series
-and ends in a **gate** that blocks the next phase. The **moves** let a later phase reopen an
-earlier one, hold a question, factor an aspect out or probe ahead, so the run is not a
-waterfall: questions are raised in any phase, and where an answer lands is a rule, not a
-judgement.
+must do and how it will be built, before its first feature: discovery (has someone built
+this already?), then requirements, then architecture, then a phased plan. Each phase writes
+one serial of an investigation series and ends in a **gate** that blocks the next phase.
+The **moves** let a later phase reopen an earlier one, hold a question, factor an aspect
+out or probe ahead, so the run is not a waterfall: questions are raised in any phase, and
+where an answer lands is a rule, not a judgement.
 
 The series format is the `investigate` skill's `references/investigation-format.md`,
 including its § Foundation series. **Read it before writing anything.** The artifacts and
@@ -22,11 +22,13 @@ their templates are in `references/artifacts.md`.
 
 `/dev-flow:foundation [<wi-id> | <slug> | <description>] [<phase>] [--lite | --full] [--retrofit]`
 
-- No phase runs the whole session, Steps 0–5, stopping at each gate the operator owns.
-- A phase (`requirements`, `architecture`, `plan`, or `all` for a lite run) runs that one
-  phase and its gate: the form an orchestrator dispatches (§ Running under an orchestrator).
+- No phase runs the whole session, Steps 0–6, stopping at each gate the operator owns.
+- A phase (`discovery`, `requirements`, `architecture`, `plan`, or `all` for a lite run)
+  runs that one phase and its gate: the form an orchestrator dispatches (§ Running under an
+  orchestrator).
 - An existing foundation slug resumes it: read the whole series and its `INDEX.md`
-  Foundation block, and take up the first gate not passed. Gate status is read from the
+  Foundation block, and take up the place `references/state.md` § Finding the place
+  names, its first matching row. Gate status is read from the
   series first, the block's Gates passed lines, so a series moved to another repo resumes
   where it stopped; the foundation item, when visible, is a second source
   (`references/state.md` § The Foundation block). A moved series with G3 passed and no
@@ -74,19 +76,61 @@ requirement change as a plan fix.
 3. **The series.** A new slug (kebab-case, 2–5 words, what the project is), or an existing
    foundation series to resume. Nothing is written until the first serial.
 4. **The mode**: `new`, `retrofit` (`references/retrofit.md`) or `resume`.
-5. **The size**: `full` (three phases, three gates) or `lite` (one serial, one gate, the core
-   artifacts only), from the flags, else proposed with a reason and confirmed.
+5. **The size**: `full` (discovery and three phases, four gates, G0 to G3) or `lite` (one
+   serial, one gate, the core artifacts only), from the flags, else proposed with a reason
+   and confirmed.
 6. **What exists.** Read `CLAIM.md`, `CLAUDE.md`, `README.md`, `docs/` and any prior series.
    Quote the operator's words verbatim, and list what is stated against what is inferred.
 7. **Where the living docs live**, asked once per repo (`references/state.md` § Living docs).
+8. **The spike list**, proposed and confirmed with the size: in a full run the prior-art
+   spike (has anyone built this, or most of it: build, extend or adopt) always, skipped only
+   on the operator's word, which the first serial records as its waiver; then each other
+   spike, a question whose answer could change whether or what to build. Each spike's
+   research intensity is proposed with it. A lite run offers discovery, and runs it only on
+   a yes.
+9. **The foundation line**, last, standalone with a store: `$WI note <id> -- "foundation
+   <slug>: <umbrella | lite>"` (`references/state.md` § The work item).
 
-## Step 1 — Requirements
+## Step 1 — Discovery
 
-Draft the phase-1 artifacts: intent, goals and non-goals, requirements, quality scenarios,
-constraints, glossary, scope and context, held. Then question rounds: at most five questions
-a round, ranked by impact × uncertainty, each triaged first and each with a hold option,
-asked per the `operator-interaction:decisions` skill when the session lists it, else as a
-numbered list. Run the prompt list (`references/prompt-list.md`): it always runs. Loop until
+Run the spikes the Frame confirmed, the prior-art spike first. Each is one of:
+
+- **A research run**: the research plugin's `research` skill with `--shape report --to
+  <series>/research/<spike>.md`, and standalone `--item <the foundation item>`. Standalone,
+  the research skill's own intensity ask governs a deeper run. Under an orchestrator the
+  spikes run inside the planner, a sub-agent, so the research plugin's `research` skill's
+  `references/intensity-and-routing.md` § Which item rule 1 applies: the run files nothing
+  and writes its own record, whatever `--item` names; and a run started from an Agent-tool
+  prompt is quick unless the brief cites a recorded operator answer that sets its
+  intensity. With no such answer the spikes run quick, and a spike the planner judges thin
+  is an Open Question for the G0 decision ("run it deeper?").
+- **`deep-investigation`**, when the landscape itself is the question.
+- **A Probe-ahead spike item** (`references/moves.md`), when only building can answer it.
+
+Each spike's result follows the Spike result and Prior art templates
+(`references/artifacts.md`), every finding sourced, with the intensity it ran at and
+whether that was the operator's answer or the default. The prompt list's prior-art round
+runs (`references/prompt-list.md` § Prior-art round). Findings are evidence, never an
+artifact of their own. End with a build, extend or adopt recommendation and its reason,
+naming the candidate for extend or adopt.
+
+Write `00_initial.md` (the frame and the discovery, or the operator's recorded waiver;
+`references/state.md` § The series), regenerate `INDEX.md` with its Foundation block, then
+**gate G0** (§ The gates), which is always the operator's. Its answer is recorded on the
+`G0 passed` line: build, extend <what> or adopt <what>. **Adopt** ends the run: nothing
+further is drafted, and the item is closed as `references/state.md` § The work item, After
+an adopt, says. Requirements does not start before gate G0 passes, or before the
+operator's waiver of discovery is recorded.
+
+## Step 2 — Requirements
+
+Open by reading the discovery serial and the G0 answer: build, extend or adopt enters
+phase 1 as a constraint `C<n>` with source `gate G0`. Draft the phase-1 artifacts: intent,
+goals and non-goals, requirements, quality scenarios, constraints, glossary, scope and
+context, held. Then question rounds: at most five questions a round, ranked by impact ×
+uncertainty, each triaged first and each with a hold option, asked per the
+`operator-interaction:decisions` skill when the session lists it, else as a numbered
+list. Run the prompt list (`references/prompt-list.md`): it always runs. Loop until
 the operator has nothing left to add, or holds the rest.
 
 **Scope is the claim.** When `ownership:claim-md` is in the session's skill list, write or
@@ -97,7 +141,7 @@ after its answer. Ask its write mode for a shape-checked draft of the repo's `CL
 areas, the `## Not ours` lines, a `## Boundaries` entry for each row of the neighbours
 table, and `## Interfaces` naming each contract the repo will define, with its location;
 an interface's terms (`references/moves.md` § The rows) are drafted at phase 2 and approved
-at gate G2 (Step 2).
+at gate G2 (Step 3).
 Ask it to classify the draft as substance or upkeep. The draft goes in the Scope and context
 section, whole for a new claim, as its changed lines for a revision. A new claim, or a
 substance change, is approved with gate G1 (in a lite run, with its one gate): the decision
@@ -111,26 +155,26 @@ propose the claim in the series, unchecked (§ Composition says what the result 
 **Research is optional per phase**: the research plugin's `research` skill (quick by
 default) for a fact a requirement rests on, landing in `<series>/research/`;
 `deep-investigation` when the landscape itself is the question. Without the research plugin
-in the session, look the fact up in-session per `investigate`'s
-`references/external-research.md`, and the result says research was not run.
+in the session, § Composition, Without research, applies.
 
-Write `00_initial.md` (`references/state.md` § The series), regenerate `INDEX.md` with its
-Foundation block, then **gate G1** (§ The gates).
+Write the charter serial at the next free number (`NN_charter.md`, the charter draft;
+`references/state.md` § The series), regenerate `INDEX.md` with its Foundation block, then
+**gate G1** (§ The gates).
 
-## Step 2 — Architecture
+## Step 3 — Architecture
 
 Draft the phase-2 artifacts: context and containers, solution strategy, traceability,
 contracts and the threat and privacy model (or their one-line skips), an ADR for each one-way
 decision, risks with a spike for each H risk the design cannot retire. Research for a vendor
 or protocol fact; a probe-ahead spike for a risk only building answers. Draft the terms of
 each interface the claim names as its `## Interfaces` lines; with `ownership:claim-md`
-listed, through its write mode as in Step 1 (ask only for the checked changed lines and
+listed, through its write mode as in Step 2 (ask only for the checked changed lines and
 their classification; the approval is gate G2's). The G2 decision shows those lines as the
 write mode shows a revision, and nothing is written before that answer. Write the
 architecture serial at the next free number (`NN_architecture.md`, `references/state.md`
 § The series), regenerate the index, then **gate G2**.
 
-## Step 3 — Phased plan
+## Step 4 — Phased plan
 
 Features with acceptance traced to ids, a test plan and deps: `F0` (land the view) first,
 then a walking skeleton. A roadmap when there is more than one horizon; the factored-out
@@ -138,7 +182,7 @@ table. Write the plan serial (`NN_plan.md`) with an **Implementation Approach** 
 Features table, so `implement` and `dev-cycle` accept the series. Regenerate the index, then
 **gate G3**.
 
-## Step 4 — File the work
+## Step 5 — File the work
 
 After the operator approves gate G3, record its `G3 passed` line in the Foundation block;
 then, with a store, file the features, groom the ones a hold blocks, file the factored-out
@@ -146,13 +190,13 @@ aspects still unfiled, and close the foundation item, exactly as `references/sta
 § The work item says. Without a store, or with `no wi found`, the
 Report lists the features to file.
 
-## Step 5 — Report
+## Step 6 — Report
 
 ```
 ## foundation complete
 
 **Series:** <slug> (<size>, <mode>)
-**Gates:** G1 <approved date> · G2 <approved date | reported> · G3 <approved date>
+**Gates:** G0 <approved date> — <build | extend <what> | adopt <what>> | skipped (<why>) · G1 <approved date> · G2 <approved date | reported> · G3 <approved date>
 **Held:** <n, each with what needs it | none>
 **Factored out:** <aspect → item, each | none>
 **Filed:** <F0 … Fn as items | listed for filing>
@@ -161,8 +205,10 @@ Next:
 - /dev-flow:dev-cycle <F0 item> — then the walking skeleton
 ```
 
-A run that stops at a gate (decide later, an unattended run at gate G1) reports the same
-shape with the gates not passed marked `open`, and its handoff names the next phase.
+A run that stops at a gate (decide later, an unattended run at gate G0) reports the same
+shape with the gates not passed marked `open`, and its handoff names the next phase. An
+adopted run reports its G0 line, names the adopted tool, files nothing, and its Next names
+no build.
 
 ---
 
@@ -175,24 +221,25 @@ Every gate has three parts, in order (`references/gates.md`):
    briefed with the phase's checklist and the bar (only what affects correctness or the
    stated requirements). The fix loop and its cap are the `dev-cycle` skill's
    `references/fix-loop.md` and its SKILL.md § Step 4.3; each revision is a new serial.
-3. **The operator's approval**: gate G1 always; gate G2 only for a one-way ADR or a change
+3. **The operator's approval**: gates G0 and G1 always (G0's answer is build, extend
+   <what> or adopt <what>); gate G2 only for a one-way ADR or a change
    to the repo's `CLAIM.md` (the terms of an interface it names included), the rest
    reported; gate G3 always, with a short architecture summary when G2 was reported. One
    decision per gate: approve, approve with holds, revise, reopen an earlier phase, or
    decide later.
 
 A gate after a reopen runs on the delta only. The lite size runs one gate: G3's checklist,
-plus G1's lines for requirements, quality scenarios and inferred lines, and the operator's
-approval.
+plus G1's lines for requirements, quality scenarios and inferred lines (and G0's lines when
+discovery ran), and the operator's approval.
 
 ---
 
 ## Running unattended
 
-Requirements belong to the operator. An unattended run drafts phase 1 with every question
-held, writes `00_initial.md`, runs the checklist and the review, and stops at gate G1 with
-the approval asked as a `decision N:` line on the item (or in the Report). It never approves
-a gate itself.
+The build decision and the requirements belong to the operator. An unattended run runs
+discovery with every question held, writes `00_initial.md`, runs gate G0's checklist and
+review, and stops at gate G0 with the approval asked as a `decision N:` line on the item
+(or in the Report), never drafting requirements past it. It never approves a gate itself.
 
 ## Running under an orchestrator
 
@@ -207,6 +254,8 @@ says, with these changes:
   plan review is the gate's review).
 - Ask nothing. Each question you would ask is an Open Question marked blocking or not;
   the prompt list still runs, its unanswered prompts held.
+- Discovery's spikes run as § Step 1 says under an orchestrator: quick unless the brief
+  cites the operator's recorded answer for their intensity.
 - From the second phase on, the brief carries the previous gate's verdict, its `CLEAR`
   round, and whether it was approved (with the answer and its decision ref) or reported;
   record them in the serial's Confirmed Assumptions and in that gate's row of the
@@ -228,7 +277,7 @@ Return `STATUS`, `SERIES` (absolute path), `OPEN QUESTIONS` (each blocking or no
 builds each feature; the `operator-interaction:decisions` skill, when loaded, shapes every
 question and gate decision; the `work-items` skill carries the item, holds and features.
 Each is used by pointer, nothing copied. The `ownership:claim-md` skill, when listed,
-writes or proposes the scope and answers who owns what (§ Step 1); gate G2 checks the
+writes or proposes the scope and answers who owns what (§ Step 2); gate G2 checks the
 contracts against the claim's `## Boundaries` and `## Interfaces`.
 
 **Without claim-md.** No claim skill is required: `CLAIM.md` is read and proposed as a
@@ -240,6 +289,21 @@ gives this line once per session, never in a sub-agent or under an orchestrator'
 
 ```text
 dev-flow: the claim is proposed in the series, unchecked. ownership adds a shape-checked claim and who-owns-what answers from it: /plugin install ownership@kmacmcfarlane (one-time tip; KMACMCFARLANE_NO_PEER_HINTS=1 hides these)
+```
+
+No marker is kept.
+
+**Without research.** No research plugin is required: discovery's spikes, and any phase's
+fact, are looked up in-session per the `investigate` skill's
+`references/external-research.md`, each finding marked `unverified (research not run)`.
+When a run did that, its result says so in one clause: "research not run: no research
+plugin". In place of that clause, a top-level run gives this line once per session, never
+in a sub-agent or under an orchestrator's brief (there, the clause alone, in
+`DEVIATIONS`), and never when `echo "${KMACMCFARLANE_NO_PEER_HINTS-}"` prints `1` or a
+comma list naming `research`:
+
+```text
+dev-flow: prior art was looked up in-session, unverified. research adds sourced findings checked by a verifier: /plugin install research@kmacmcfarlane (one-time tip; KMACMCFARLANE_NO_PEER_HINTS=1 hides these)
 ```
 
 No marker is kept.

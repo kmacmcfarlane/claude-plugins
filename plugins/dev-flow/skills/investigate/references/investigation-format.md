@@ -251,13 +251,15 @@ A series written by the `foundation` skill (dev-flow) follows every rule above, 
 names and one index block; it amends nothing.
 
 - **Serial names.** `00_initial.md` is the first pass as always: the frame and the
-  requirements (in a lite run, all three phases). Then `NN_architecture.md`, `NN_plan.md`,
-  `NN_reopen-<what>.md` for a reopen, and `NN_retrofit.md` for a retrofit, each at the next
-  free serial. A gate's fix round is an ordinary next serial with its `Supersedes` block.
+  discovery (in a lite run, all phases). Then `NN_charter.md` (the requirements, as the
+  charter draft), `NN_architecture.md`, `NN_plan.md`, `NN_reopen-<what>.md` for a reopen,
+  and `NN_retrofit.md` for a retrofit, each at the next free serial. A gate's fix round is
+  an ordinary next serial with its `Supersedes` block.
 - **The Foundation block.** `INDEX.md` carries a `## Foundation` section after the TOC: the
-  size, the mode and the item; a phase table (phase, serial, gate status, whether the
-  operator approves or it is reported, the approved date); the gates passed, one line each
-  with its date and decision ref, so a moved series still knows them (carried forward whole
+  size, the mode and the item; a phase table (discovery first, then requirements,
+  architecture and plan: phase, serial, gate status, whether the operator approves or it
+  is reported, the approved date); the gates passed, one line each with its date and
+  decision ref (gate G0's ending with its build, extend or adopt answer), so a moved series still knows them (carried forward whole
   on every regeneration, the move's included); the held questions; the factored-out
   aspects. Its shape is the `foundation` skill's `references/state.md`
   § The Foundation block. Its presence is what marks a foundation series.

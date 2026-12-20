@@ -10,6 +10,20 @@ operator's approval where the gate is theirs. A gate after a reopen runs on the 
 Run by the session itself, before any reviewer is dispatched. A failed line is fixed in the
 draft, or recorded as a hold the checklist allows, before the review.
 
+**Gate G0 — discovery**
+
+- Every spike the Frame named has a result, or the operator's recorded waiver.
+- The prior-art spike names where it searched, and each candidate's fit against the stated
+  wants, its licence and its maintenance, with sources.
+- Every finding is sourced: a research report, or marked `unverified (research not run)`
+  when research did not run.
+- Each spike records the intensity it ran at, and whether that was the operator's answer
+  or the default.
+- A build, extend or adopt recommendation with its reason, naming the candidate for extend
+  or adopt.
+- Every question a spike raised is triaged: verified, asked, or held for requirements.
+- Nothing here decides a requirement or a mechanism.
+
 **Gate G1 — requirements**
 
 - Every goal has a requirement or a quality scenario.
@@ -54,7 +68,7 @@ draft, or recorded as a hold the checklist allows, before the review.
 - The plan serial carries `Implementation Approach`, holding the Features table.
 
 **The lite size** runs one gate: G3's checklist, plus G1's lines for requirements, quality
-scenarios and inferred lines.
+scenarios and inferred lines, and G0's lines when discovery ran.
 
 ## 2. The fresh review
 
@@ -77,10 +91,12 @@ theirs: the skill writes the phase and returns, and the orchestrator reviews it.
 
 ## 3. The operator's approval
 
-Who approves which gate (operator decision 195, answered (a) on 2026-10-09):
+Who approves which gate (operator decision 195, answered (a) on 2026-10-09; gate G0 added
+with all three parts on the operator's answer of 2026-12-18):
 
 | Gate | The operator approves | Reported only |
 |---|---|---|
+| G0 discovery | always: build, extend or adopt | — |
 | G1 requirements | always | — |
 | G2 architecture | each one-way ADR, the terms of an interface the claim names, drafted or changed at this gate, and any other change to the repo's `CLAIM.md` (a substance change, as the `ownership:claim-md` skill's substance rule defines it) | everything else in the phase |
 | G3 the plan | always, since it files work | — |
@@ -94,7 +110,7 @@ built on it.
 **The decision**, one per gate, put to the operator per the `operator-interaction:decisions`
 skill when the session lists it, else as a plain lettered list in prose:
 
-- (a) approve;
+- (a) approve; at gate G0, approve: build | extend <what> | adopt <what>;
 - (b) approve with holds — name the held rows; the gate passes when nothing it approves
   depends on one (the reviewer checked this);
 - (c) revise — the operator's words go into a new serial and the gate re-runs on it;
@@ -106,7 +122,9 @@ The approval is recorded where the next writer reads it: in the next serial's Co
 Assumptions ("Gate G1 approved by the operator <YYYY-MM-DD>"), and in `INDEX.md`'s
 Foundation block, as the gate's row and its line under Gates passed,
 `G<n> passed <date> (<repo>#<N> | reported | in session)`, ending ` after <reopen serial>`
-for a gate a reopen re-ran (`references/state.md` § The Foundation block). A reported G2
+for a gate a reopen re-ran (`references/state.md` § The Foundation block). G0's line ends
+with its answer, `— <build | extend <what> | adopt <what>>`, and an adopt ends the run
+(`references/state.md` § The work item, After an adopt). A reported G2
 gets its line too, with the ref `reported`. The line is the series' own record, so a series
 moved to another repo still knows which gates passed; the item's `answer N:` line stays
 behind in the old repo's store, a second source when a session can see it. G3 has no next
@@ -117,5 +135,6 @@ gate's `CLEAR`) and before any next dispatch, or with none to follow, as for a r
 last re-run gate — its only writes in the series; the planner fills the gate's row. G3's
 line comes before any filing (`references/state.md` § The work item).
 
-**Unattended runs.** Requirements belong to the operator, so an unattended run drafts phase 1
-with every question held and stops at gate G1. It never approves a gate itself.
+**Unattended runs.** The build decision and the requirements belong to the operator, so an
+unattended run runs discovery with every question held and stops at gate G0. It never
+approves a gate itself.

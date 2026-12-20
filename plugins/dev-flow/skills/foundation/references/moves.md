@@ -27,6 +27,12 @@ artifacts (features, roadmap, factored out) are revised inside the plan phase, o
 gate G3's re-run. The tier is set by the artifact the answer touches, never by a judgement
 of how big the change feels.
 
+**Discovery is evidence, not an artifact.** Discovery's findings are never revised as
+artifacts. The G0 answer (build, extend <what> or adopt <what>) enters phase 1 as a
+constraint `C<n>` with source `gate G0`, so an answer that changes it reopens requirements
+by the partition above. A discovery question raised after gate G0 is a Raise, answered by a
+Probe-ahead spike.
+
 **An interface's terms are a phase-2 artifact.** The claim's `## Interfaces` is split between
 two phases: phase 1 names each contract the repo defines, its location and its defining
 side; its terms (what the contract guarantees: everything the `ownership:claim-md` skill's
