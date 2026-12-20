@@ -1056,6 +1056,45 @@ class Item:
         lines.insert(last + 1, line + self.eol)
         self.body = "".join(lines)
 
+    def set_desc(self, desc):
+        """Replace the description: every body byte before the first `## `
+        heading. That heading and every byte after it stay as they are (the
+        front matter is the caller's: save_item rewrites it as every `set`
+        does). The text is checked first (_desc_arg). Refused with exit 3,
+        the item unchanged, an old description holding:
+        - a `## ` line inside a fenced code block. It may be a closed
+          example, or an unclosed fence pairing with one in a later section
+          and hiding the headings between (_fence_hides_section's case);
+          replacing the description would then drop those sections, and the
+          two cannot be told apart;
+        - a decision-record line (record_lines): a record the replacement
+          would drop.
+        Both are left to a hand edit."""
+        lines = _raw_lines(self.body)
+        flags = _heading_flags(lines)
+        first = next((i for i, h in enumerate(flags) if h), len(lines))
+        if any(line.startswith("## ") for line in lines[:first]):
+            raise WiError(3, f"{self.path or self.id}: the description holds "
+                             "a '## ' line inside a fenced code block, which "
+                             "may hide sections; close any unclosed ``` or "
+                             "~~~ above it, or replace the description by "
+                             "hand")
+        fenced = set()
+        for i, j in _fence_spans(lines):
+            fenced.update(range(i, j + 1))
+        for i, kind in record_lines([_content(ln) for ln in lines], fenced):
+            if i < first:
+                raise WiError(3, f"{self.path or self.id}: the description "
+                                 f"holds a decision-record line ({kind}, "
+                                 f"line {i + 1} of the body), which "
+                                 "replacing it would drop; replace the "
+                                 "description by hand, keeping the record")
+        eol = self.eol
+        head = eol + desc.replace("\n", eol) + eol
+        if first < len(lines):
+            head += eol
+        self.body = head + "".join(lines[first:])
+
     def summary(self):
         return self.desc.split("\n\n")[0].replace("\n", " ").strip()
 
@@ -5178,9 +5217,96 @@ def cmd_repair_escapes(args):
     return 0
 
 
+def _record_line_kinds():
+    """(kind, pattern) for every line kind wi's readers take as part of a
+    decision record (format.md § Decision line kinds): needs-input and
+    estate read the headline, answer, raised, shown and seen lines, and
+    (their --json views, through decision_links) the group and depends
+    lines; lint reads all of those, the card lines and the stray decision
+    lines it notes. LINK_CANDIDATE_RE is lint's net for group and depends
+    lines, so it covers GROUP_ENTITY_RE, GROUP_MEMBER_RE and DEPENDS_RE;
+    _STRAY_DECISION_RE covers DECISION_RE and _note_decision_refusal's
+    rule. A function, so it reads the patterns defined further down."""
+    return (("decision", _STRAY_DECISION_RE), ("answer", ANSWER_RE),
+            ("raised", RAISED_RE), ("card", _CARD_OPEN_RE),
+            ("shown", SHOWN_RE), ("seen", SEEN_RE),
+            ("group or depends", LINK_CANDIDATE_RE))
+
+
+def record_lines(lines, fenced):
+    """[(index, kind)] of each line, outside the `fenced` indices, that is
+    a decision-record line. `lines` hold no line endings."""
+    kinds = _record_line_kinds()
+    out = []
+    for i, line in enumerate(lines):
+        if i in fenced:
+            continue
+        for kind, rx in kinds:
+            if rx.match(line):
+                out.append((i, kind))
+                break
+    return out
+
+
+def _desc_arg(value, iid="<id>"):
+    """The text for `wi set <id> desc`: `-` reads stdin. Line endings become
+    `\n` and the text is stripped, as `add --desc` strips it. Refused (exit
+    1, before anything is written; a reason never quotes the text): empty
+    text, and `—` or `--clear`, which clear other fields but never the
+    description; a line starting `## ` (it would start a section); a ``` or
+    ~~~ fence left open (it could pair with a fence below and hide a
+    heading); a decision-record line (record_lines), which wi's readers
+    would count (only `wi raise` and `wi note` write those); a line lint
+    would flag as a secret."""
+    text = sys.stdin.read() if value == "-" else value
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        raise WiError(1, "desc must not be empty")
+    if text in ("—", "--clear"):
+        raise WiError(1, "desc cannot be cleared; use real text")
+    lines = text.split("\n")
+    for n, line in enumerate(lines, 1):
+        if line.startswith("## "):
+            raise WiError(1, f"desc line {n} starts with '## ', which would "
+                             "start a section; nothing written")
+    fenced = set()
+    for i, j in _fence_spans(lines):
+        fenced.update(range(i, j + 1))
+    for n, line in enumerate(lines):
+        if n not in fenced and _fence_open(line):
+            raise WiError(1, f"desc line {n + 1} opens a fence that the "
+                             "description does not close; nothing written")
+    for n, kind in record_lines(lines, fenced):
+        raise WiError(1, f"desc line {n + 1} is a decision-record line "
+                         f"({kind}), which wi's readers would count; a "
+                         f"decision is raised with `wi raise {iid} -- "
+                         "'<question>'` and its record lines written with "
+                         f"`wi note {iid} --raw`; nothing written")
+    for n, why in secret_findings(text):
+        raise WiError(1, f"desc line {n}: {why}; nothing written")
+    return text
+
+
+def _set_desc(args, root):
+    desc = _desc_arg(args.value, args.id)
+    with Lock(root):
+        item = resolve_id(load_all(root, archived=True), args.id)
+        item.set_desc(desc)
+        errs = item.validate()
+        if errs:
+            raise WiError(3, "; ".join(errs))
+        item.touch()
+        save_item(root, item)
+    print(f"set {item.id} desc")
+    return 0
+
+
 def cmd_set(args):
     root = resolve_root(args.root)
     field, value = args.field, args.value
+    if field == "desc":
+        # the description is body text, not a front-matter field
+        return _set_desc(args, root)
     _one_line("value", value)
     if field in ("id", "created"):
         raise WiError(1, f"'{field}' is immutable")
@@ -8189,7 +8315,8 @@ def build_parser():
         ("ls", cmd_ls, "list items"): [
             ("--status", {}), ("--type", {}), ("--tag", {}), ("--owner", {}),
             ("--dep", {}), ("--ready",), ("--json",), ("--plain",)],
-        ("set", cmd_set, "set one front-matter field"): [
+        ("set", cmd_set, "set one front-matter field, or desc (the "
+         "description; - reads stdin)"): [
             ("id", {}), ("field", {}), ("value", {}), ("--force",)],
         ("import-todo", cmd_import_todo, "import a TODO.md"): [
             ("path", {}), ("--dry-run",)],

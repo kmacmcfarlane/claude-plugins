@@ -741,6 +741,40 @@ Sets exactly one front-matter field. `id` and `created` are immutable (exit 1).
   over 40 characters exits 1 before anything is written (§ Short display
   name and tag).
 
+## Replacing the description: `wi set <id> desc -`
+
+`desc` is not a front-matter field; `wi set <id> desc` replaces the item's
+description, the body text before its first `## ` heading (§ Body sections).
+`-` reads the text from stdin (as `add --desc -` does); any other value is
+the text itself, line breaks allowed. Line endings become the item's own
+(LF or CRLF) and the text is stripped. The write goes under the store's lock
+and through the same atomic write as every other `set`.
+
+- **What stays.** Every byte from the first `## ` heading on — Handoff,
+  Notes, every other section, the spacing between them, unheaded trailing
+  text — stays byte for byte. An item with no section is all description,
+  and the whole body is replaced.
+- **The front matter** is rewritten the way every `set` writes it: its
+  values unchanged, `updated` set to today. It is byte for byte the same
+  (but `updated`) only when `wi` wrote it; a hand-written one comes back in
+  `wi`'s own form.
+- **Refused** (exit 1, the file unchanged, before the lock is taken; the
+  message never quotes the text): an empty or whitespace-only text, and `—`
+  or `--clear`, which clear other fields but never the description; a line
+  starting `## `, even inside a fence, which would start a section; a ```
+  or ~~~ fence the text opens and does not close, which could pair with a
+  fence below and hide a heading; a decision-record line (§ Decision line
+  kinds; a decision is `wi raise`, its record lines `wi note --raw`); a
+  line `lint` would flag as a secret.
+- **Refused, exit 3, nothing written: an old description** holding a `## `
+  line inside a fence (it may be an unclosed fence pairing with one in a
+  later section and hiding the headings between, which a replacement would
+  drop), or a decision-record line (§ Decision line kinds), which the
+  replacement would drop. Replace that item's description by hand, keeping
+  the record.
+- **The summary** (`ls --json`'s `summary`, `show --brief`, `prime`) is the
+  new text's first paragraph.
+
 ## Short display name and tag
 
 `short_display_name` is optional: the name agents give the item when they
@@ -1628,6 +1662,13 @@ kind's rules; this table is where a reader finds them all.
   legacy, read by the decisions skill's legacy reference; any other contract with no stamp
   is its version 1. Event lines are never versioned: they grow by optional tokens or ` · `
   fields, and a change that breaks a reader takes a new keyword.
+- **Decision-record lines.** A line of a kind whose `wi parses` cell names a pattern, in
+  a form that pattern reads, is a decision-record line; so is a `decision N:` opening a line
+  after whitespace, a bullet or a date (the stray line `lint` notes), and any column-0
+  `group …:` or `depends N:` line `lint` checks against the group and depends grammar. A
+  line inside a fenced code block, or prose naming a record mid-line, is not one.
+  `wi set <id> desc` refuses one in a new description (exit 1) and in the description it
+  would replace (exit 3) (§ Replacing the description).
 - **Not decision lines.** Item-level log lines a decision may cause (`dispatch:`,
   `agent:`, `result:`) carry no N and are not decision lines.
 - **`card:` in two places.** It is a line kind here, under a headline in an item, and a key
