@@ -78,8 +78,11 @@ The rules:
   (`<config>/statusline/sensor/*.json`, written by statusline-hub; soft — with
   none, Opus-equivalent tokens are shown). Spend counts up to the reading's
   time. No rate is read below 10% used (too coarse), from a stale reading (its
-  window already reset), with no local spend, or when an unknown Claude model
-  has tokens in the window. `--per-percent` gives the rate outright.
+  window already reset), or with no local spend. A Claude model the price
+  table does not know is skipped from the rate, never fatal: the rate measures
+  the known models, and the week line names each skipped one with its tokens
+  (`unpriced: <model> (<N> tok)`; JSON `week.unpriced`). `--per-percent` gives
+  the rate outright.
 
 The JSON keeps `phases.plan` and `phases.build` as sums, each with `usd` (the
 relative weight) and `reading`, plus `share_of_week_percent`, `segments`,
@@ -328,6 +331,7 @@ def is_claude(model):
 
 
 def price_tokens(prices, tokens, write_5m, write_1h):
+    prices = ur.PriceTable.tier(prices, ur.prompt_tokens(tokens, write_5m, write_1h))
     return (tokens["input"] * prices["input"] + tokens["output"] * prices["output"]
             + write_5m * prices["cache_write_5m"] + write_1h * prices["cache_write_1h"]
             + tokens["cache_read"] * prices["cache_read"]) / 1_000_000.0
@@ -335,6 +339,7 @@ def price_tokens(prices, tokens, write_5m, write_1h):
 
 def opus_tokens(table, prices, tokens, write_5m, write_1h):
     """Opus-equivalent tokens, weighed as usage_report.Record.price weighs them."""
+    prices = ur.PriceTable.tier(prices, ur.prompt_tokens(tokens, write_5m, write_1h))
     return (tokens["input"] * table.weight("input", prices)
             + tokens["output"] * table.weight("output", prices)
             + write_5m * table.weight("cache_write_5m", prices)
@@ -809,16 +814,27 @@ def week_rate(args, table, root, now=None):
     start = resets - WEEK
     end = min(resets, read_at)
     spend, unknown = week_spend(root, start, end, table)
-    if unknown:
-        return dict(per_percent=None, why="unknown Claude model(s) with tokens since %s: %s; "
-                                          "the week's spend cannot be priced"
-                    % (start.isoformat(), ", ".join("%s %d" % kv
-                                                    for kv in sorted(unknown.items()))))
+    # A Claude model the price table does not know is skipped from the rate,
+    # never fatal: the rate measures the known models, and the skipped ones
+    # are named on the week line (`unpriced:`).
     if spend <= 0:
-        return dict(per_percent=None, why="no local Claude spend since %s" % start.isoformat())
-    return dict(per_percent=spend / used, week_usd=round(spend, 2),
-                basis="local Claude spend from %s to %s over %g%% used (%s)"
-                % (start.isoformat(), end.isoformat(), used, source))
+        return dict(per_percent=None, unpriced=unknown,
+                    why="no local Claude spend since %s%s"
+                    % (start.isoformat(), unpriced_note(unknown)))
+    return dict(per_percent=spend / used, week_usd=round(spend, 2), unpriced=unknown,
+                basis="local Claude spend from %s to %s over %g%% used (%s)%s"
+                % (start.isoformat(), end.isoformat(), used, source,
+                   unpriced_note(unknown)))
+
+
+def unpriced_note(unknown):
+    """The week line's flag for Claude models skipped from the rate, or ''."""
+    if not unknown:
+        return ""
+    return ("; unpriced: %s, skipped from the rate, which reads low by their share "
+            "(add them to prices.json)"
+            % ", ".join("%s (%s tok)" % (model, ur._fmt_tokens(count))
+                        for model, count in sorted(unknown.items())))
 
 
 # --------------------------------------------------------------------------

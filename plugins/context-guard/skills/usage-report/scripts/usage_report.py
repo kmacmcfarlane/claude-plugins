@@ -36,7 +36,8 @@ Constraints this file lives under:
   `message.model` on each assistant line gives the model actually served.
 - Prices are data, not constants: scripts/prices.json, versioned, with a
   `retrieved` date. An unknown model warns once to stderr and falls back to a
-  configurable default — it never raises.
+  configurable default — it never raises. A model priced by prompt length
+  (a `long_context` block) is weighed per request at its own tier.
 - Opus-equivalent tokens: per token class, tokens * (price(model, class) /
   price(opus, class)), summed over classes. It answers "how many tokens of the
   same kind would have cost this much on Opus", which is the honest unit for
@@ -205,6 +206,17 @@ class PriceTable:
             return None, {c: 0.0 for c in PRICE_CLASSES}, False
         return fallback, self.models[fallback], False
 
+    @staticmethod
+    def tier(prices, prompt):
+        """The prices one request pays. A model priced by prompt length carries
+        a `long_context` block with its `above_prompt_tokens` threshold; a
+        request whose prompt (input, cache reads and cache writes together) is
+        over it pays that block's prices."""
+        long_context = prices.get("long_context")
+        if long_context and prompt > long_context.get("above_prompt_tokens", float("inf")):
+            return long_context
+        return prices
+
     def weight(self, price_class, prices):
         """price(model, class) / price(opus, class) — the Opus-equivalent weight."""
         base = self.models.get(self.base) or {}
@@ -261,6 +273,8 @@ class Record:
         key, prices, known = table.prices_for(self.model)
         self.price_key = key
         self.model_known = known
+        prices = table.tier(prices, prompt_tokens(self.tokens, self.cache_write_5m,
+                                                  self.cache_write_1h))
         priced = (("input", self.tokens["input"]),
                   ("output", self.tokens["output"]),
                   ("cache_read", self.tokens["cache_read"]),
@@ -276,6 +290,11 @@ class Record:
         self.cost_usd = cost
         self.opus_equivalent_tokens = equivalent
         return self
+
+
+def prompt_tokens(tokens, write_5m, write_1h):
+    """A request's prompt length: every input class, cache reads and writes included."""
+    return tokens["input"] + tokens["cache_read"] + write_5m + write_1h
 
 
 def usage_tokens(usage):

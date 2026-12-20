@@ -821,6 +821,7 @@ class ShippedPriceTableTests(unittest.TestCase):
         # aliases the meta files use
         for model in ("claude-opus-5-5", "claude-sonnet-5-5",
                       "claude-opus-5", "claude-sonnet-5", "claude-fable-5-1",
+                      "claude-fable-5-2", "claude-haiku-5-5",
                       "claude-fable-5", "claude-opus-4-7", "claude-opus-4-8",
                       "claude-haiku-4-5-20251001", "opus", "sonnet", "fable",
                       "haiku"):
@@ -838,7 +839,13 @@ CITED_PRICES = {
     "claude-sonnet-5-5": (2.0, 10.0, 2.5, 4.0, 0.2),
     "claude-fable-5-1": (10.0, 50.0, 12.5, 20.0, 0.25),
     "claude-fable-5": (10.0, 50.0, 12.5, 20.0, 1.0),
+    # added from the same page, fetched 2026-12-20; Haiku 5.5 at its tier for
+    # prompts up to 100,000 tokens (the test records' prompts are 13,000)
+    "claude-fable-5-2": (8.0, 40.0, 10.0, 16.0, 0.2),
+    "claude-haiku-5-5": (0.1, 0.5, 0.125, 0.2, 0.01),
 }
+# Haiku 5.5's prices for a prompt over 100,000 tokens, from the same page.
+HAIKU_5_5_LONG = (0.5, 2.5, 0.625, 1.0, 0.05)
 
 
 class ShippedPriceRatesTests(unittest.TestCase):
@@ -877,6 +884,30 @@ class ShippedPriceRatesTests(unittest.TestCase):
         data = usage_report.summarize([session], self.table)
         self.assertEqual(sorted(data["by_model"]), sorted(CITED_PRICES))
         self.assertEqual(data["warnings"], [])
+
+    def test_haiku_5_5_over_100k_prompt_tokens_pays_the_long_context_prices(self):
+        # prompt = input + cache reads + cache writes = 100,001: over the line
+        lines = [assistant_line("msg_long", "claude-haiku-5-5", "2026-10-01T00:00:01.000Z",
+                                input_tokens=1, output_tokens=2000, cache_5m=30000,
+                                cache_1h=20000, cache_read=50000),
+                 assistant_line("msg_short", "claude-haiku-5-5", "2026-10-01T00:00:02.000Z",
+                                input_tokens=0, output_tokens=2000, cache_5m=30000,
+                                cache_1h=20000, cache_read=50000)]
+        session = usage_report.read_session(self.fixture.session("sess", lines),
+                                            table=self.table)
+        by_id = {r.message_id: r for r in session.all_records()}
+        inp, out, w5m, w1h, read = HAIKU_5_5_LONG
+        self.assertAlmostEqual(by_id["msg_long"].cost_usd,
+                               (1 * inp + 2000 * out + 30000 * w5m + 20000 * w1h
+                                + 50000 * read) / 1e6)
+        inp, out, w5m, w1h, read = CITED_PRICES["claude-haiku-5-5"]
+        self.assertAlmostEqual(by_id["msg_short"].cost_usd,
+                               (2000 * out + 30000 * w5m + 20000 * w1h + 50000 * read) / 1e6)
+        # Opus-equivalent tokens follow the same tier
+        self.assertAlmostEqual(by_id["msg_long"].opus_equivalent_tokens,
+                               1 * 0.5 / 5.0 + 2000 * 2.5 / 25.0 + 30000 * 0.625 / 6.25
+                               + 20000 * 1.0 / 10.0 + 50000 * 0.05 / 0.5)
+        self.assertEqual(self.warnings, [])
 
     def test_unknown_model_is_flagged_not_priced_as_a_known_one(self):
         path = self.fixture.session("sess", [
