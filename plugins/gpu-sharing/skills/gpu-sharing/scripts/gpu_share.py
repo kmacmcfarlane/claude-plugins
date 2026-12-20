@@ -1267,10 +1267,35 @@ def behind_count(tickets, t):
     return behind
 
 
-def behind_line(tickets, t):
-    """The "behind N higher-priority tickets" line, or None when N is 0."""
-    n = behind_count(tickets, t)
-    return f"behind {n} higher-priority ticket{'' if n == 1 else 's'}" if n else None
+def gating_holds(holds):
+    """The holds the priority gate reads: every hold, server holds included, idle or not
+    (decision 431 (a)). The one flip point: (b) would drop a server hold whose last probe
+    was idle, (c) every server hold."""
+    return list(holds)  # check: gate-servers
+
+
+def gate_count(holds, t):
+    """How many holds the gate reads run at a strictly higher priority than t (a hold with
+    no stored priority, from a state written before priority was stored, counts as 0)."""
+    return sum(1 for h in gating_holds(holds) if h.get("priority", 0) > t["priority"])
+
+
+def gate_reason(holds):
+    """The gate's sentence, naming the highest-priority hold the gate reads (the first such
+    one on a tie)."""
+    h = max(gating_holds(holds), key=lambda x: x.get("priority", 0))
+    return f"a higher-priority hold is running ({h['id']}, {h['holder']}): starts when it ends"
+
+
+def behind_line(tickets, t, holds=()):
+    """The "behind N higher-priority tickets" line, which gains "and M higher-priority holds
+    running" when M > 0 (holds alone: "behind M higher-priority holds running"); None when
+    both are 0."""
+    n, m = behind_count(tickets, t), gate_count(holds, t)
+    parts = [f"{n} higher-priority ticket{'' if n == 1 else 's'}"] if n else []
+    if m:
+        parts.append(f"{m} higher-priority hold{'' if m == 1 else 's'} running")
+    return "behind " + " and ".join(parts) if parts else None
 
 
 def idle_card(reading, cfg):
@@ -1325,6 +1350,8 @@ def why_not(t, holds, U, passed, reading, cfg, use):
                 return f"clean: waits until the card is idle ({why})"
     elif any(h["mode"] == "exclusive" for h in holds):
         return "an exclusive hold is in place"
+    if any(h.get("priority", 0) > t["priority"] for h in gating_holds(holds)):  # check: priority-gate
+        return gate_reason(holds)
     cap = cap_of(reading, cfg)
     held = sum(charge(h, use, reading["sighted"]) for h in holds)
     if held + U + t["vram_mib"] > cap:
@@ -1531,10 +1558,12 @@ def reading_line(reading, U):
             f"unaccounted {U} MiB")
 
 
-def queue_lines(st, now, mine=None, under=None, behind=None, charges=None):
+def queue_lines(st, now, mine=None, under=None, behind=None, charges=None, gate=()):
     """Each hold (with the lines under(h) gives, indented), then the queue in order; with
-    behind (the whole queue's tickets), each ticket's "behind N" line under it; with
-    charges ({hold id: MiB}), each hold's charge when it is above its budget."""
+    behind (the whole queue's tickets), each ticket's "behind N" line under it, counting
+    the higher-priority holds in gate (the whole state's holds) too, and under a ticket the
+    gate holds back the gate's sentence; with charges ({hold id: MiB}), each hold's charge
+    when it is above its budget."""
     lines = []
     for h in st["holds"]:
         lines.append(hold_line(h, now, (charges or {}).get(h["id"])))
@@ -1542,9 +1571,11 @@ def queue_lines(st, now, mine=None, under=None, behind=None, charges=None):
     lines = lines or ["no holds"]
     for pos, t in enumerate(queue_order(st["tickets"]), 1):
         lines.append(ticket_line(t, pos, now) + (" (yours)" if t["id"] == mine else ""))
-        ln = behind_line(behind, t) if behind is not None else None
+        ln = behind_line(behind, t, gate) if behind is not None else None
         if ln:
             lines.append("  " + ln)
+        if gate_count(gate, t):
+            lines.append("  gated: " + gate_reason(gate))
     return lines
 
 
@@ -1689,8 +1720,9 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
                                     memory_view(reading, st["holds"], cfg)[0]
                                     if reading["ok"] else 0, 0, reading, cfg,
                                     hold_use(reading, st["holds"], cfg)),
-                     "behind": behind_line(st["tickets"], t),
-                     "behind_n": behind_count(st["tickets"], t)}
+                     "behind": behind_line(st["tickets"], t, st["holds"]),
+                     "behind_n": behind_count(st["tickets"], t),
+                     "behind_holds": gate_count(st["holds"], t)}
             if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:
                 st["tickets"].remove(t)
                 return "max-wait", t, extra
@@ -1713,7 +1745,8 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
             return 4, lines + extra["lines"], {"ticket": x}
         if kind == "timeout":
             return 3, queued_out(x, extra, cancelled=cancel, timeout=True), {
-                "ticket": x, "cancelled": cancel, "behind": extra["behind_n"]}
+                "ticket": x, "cancelled": cancel, "behind": extra["behind_n"],
+                "behind_holds": extra["behind_holds"]}
         left = deadline - HOST.boottime()
         nap = max(POLL_MIN_S, min(poll_s, nap_cap(extra["ttl_s"]), left))
         while nap > 0 and not _SIGNALS:
@@ -2031,7 +2064,7 @@ def cmd_status(d, cfg, args):
         pid_view[h["id"]] = views = pid_views(d, h, procs)
         return [v["line"] for v in views]
     lines = head_lines(d, st) + [reading_line(reading, U)] + queue_lines(
-        shown, now, under=under, behind=st["tickets"], charges=charges)
+        shown, now, under=under, behind=st["tickets"], charges=charges, gate=st["holds"])
     for kind, i, holder, why in ev:
         if kind != "granted":
             lines.append(f"next command would mark {i} ({holder}) {kind}: {why}")
@@ -2042,6 +2075,7 @@ def cmd_status(d, cfg, args):
             "holds": [dict(h, charge_mib=charges[h["id"]]) for h in holds],
             "queue": queue_order(tickets), "pids": pid_view,
             "behind": {t["id"]: behind_count(st["tickets"], t) for t in tickets},
+            "behind_holds": {t["id"]: gate_count(st["holds"], t) for t in tickets},
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
     return 0, lines, data
 

@@ -115,12 +115,26 @@ the first ticket that cannot be granted: nothing passes the head, so nothing sta
 a priority. Across priorities, a wait is the operator's design, not a bound. A lower-priority
 ticket never runs while a higher-priority one waits, even when it would fit, and nothing ages
 it upward: nothing but its own waiter (its `--timeout`, `--max-wait` or TTL) or a release
-ends its wait. A ticket's `behind N higher-priority tickets` line (in `status` and a
-timed-out wait) counts the tickets ahead of it with a strictly higher priority.
+ends its wait.
+
+**The priority gate.** A job never starts beside a running job of higher priority; a
+higher-priority job may start beside lower-priority ones when memory fits. A ticket is not
+granted while any hold the gate reads has a strictly higher priority (a hold with no stored
+priority counts as 0); the gate reads every hold, server holds included, idle or not. Equal
+priority shares when memory fits. A gated ticket at the head stops the walk like any head,
+and the head's reason names the gating hold: `a higher-priority hold is running (<id>,
+<holder>): starts when it ends`.
+
+A ticket's `behind N higher-priority tickets` line (in `status` and a timed-out wait)
+counts the tickets ahead of it with a strictly higher priority, and gains `and M
+higher-priority holds running` when M holds of a strictly higher priority run (`behind M
+higher-priority holds running` alone when N is 0); `status` also prints, under each gated
+ticket, `gated:` and the gate's sentence.
 
 - an *exclusive* ticket needs no hold at all, and a *clean* one (`--clean`) also a card that
   passes `inspect`'s idle test (§ Clean slots);
 - a *shared* ticket needs no exclusive hold;
+- after those, the gate: no hold of a strictly higher priority (above);
 - both need the accounting: `Σ(holds' charges) + U + vram_T ≤ total − reserve`, where a
   hold's charge is `max(vram, its attributed use)` on a sighted reading and its `vram` on a
   blind or unmeasured one (blind, `U` already counts every hold's use); and the
@@ -157,6 +171,7 @@ reading: the waiters' next polls do.
 exclusive request blocks every shared request behind it and the shared holders drain; and a
 holder never waits while holding (one entry per holder). So holders wait on nothing,
 tickets wait only on holds and tickets ahead of them, and the wait-for graph has no cycle.
+The gate keeps it acyclic: a gated ticket waits on a hold, and holders never wait.
 Every wait is bounded by its `--timeout` and `--max-wait`.
 
 ## Readings
@@ -416,7 +431,7 @@ target nested below the recorder's namespace ends in its innermost PID, not the 
 recorder saw.
 
 **Attribution** (§ Readings) uses the PID each live record resolves to, so a job started
-inside a container on the GPU host counts against its hold when a host-side caller decides.
+inside a container on the GPU host counts as its hold's when a host-side caller decides.
 
 **`run`.** Without `--id`, it acquires, starts the command in a new session with stdin from
 `/dev/null` and its output to its log, attaches its own PID and the command's, forwards TERM,

@@ -70,7 +70,7 @@ reading (its wait exits 5), so it never holds the queue.
 | `attach --id H \| --holder S --pid P…` | records each PID on your hold (start time, a digest of its command line, its namespaces); a hold with a live PID never expires by lease |
 | `detach --id H \| --holder S --pid P…` | removes those PIDs and renews the lease; `--holder` with no hold exits 0 |
 | `extend --id H \| --holder S --est-min M` | moves your expected end to M minutes from now |
-| `shrink --id H \| --holder S --vram MIB` | lowers your hold's budget (a raise exits 7) and grants what now fits; prints the new budget and what the hold counts |
+| `shrink --id H \| --holder S --vram MIB` | lowers your hold's budget (a raise exits 7), renews its lease, and grants what now fits; prints the new budget and what the hold counts |
 | `run <acquire options> [--detach] -- CMD…` | acquires, starts CMD with its output in the state dir's `runs/`, attaches itself and CMD, and releases on any exit (an `EXIT <code>` line ends the log); `--detach` returns once CMD runs and is attached, printing the hold, the wrapper PID and the log |
 | `run --id H [--detach] -- CMD…` | the same under a hold you already have: it detaches its PIDs at the end and never releases H |
 | `run … --tag T -- CMD…` | also makes the state dir's `out/T/` (owner-only) before taking any hold, and gives CMD its path in `GPU_SHARING_OUT`, for the job's outputs |
@@ -141,8 +141,9 @@ never permission.
 
 A timed-out wait prints each holder, its purpose and mode, its expected end in host time
 and minutes from now, the queue and your place in it, and `behind N higher-priority
-tickets` when tickets of a higher priority wait ahead of yours (`status` prints the same line
-under each such ticket).
+tickets` when tickets of a higher priority wait ahead of yours, with `and M higher-priority
+holds running` when holds of a higher priority run (`status` prints the same line under each
+such ticket, and names the hold that gates it).
 
 Priority is strict: a lower-priority ticket never runs while a higher-priority one waits,
 even when it would fit. Nothing ages it upward: your `--timeout` (each call) and `--max-wait`
@@ -202,6 +203,11 @@ launcher, the one-lock rule) are in `references/integration.md`.
 
 ## Sharing beside a loaded job
 
+A job never starts beside a running job of higher priority; a higher-priority job may start
+beside lower-priority ones when memory fits. Jobs of equal priority share when memory fits.
+A ticket held back this way waits until that hold ends, even when it would fit (`status`
+names the hold).
+
 Co-running beside a loaded holder needs every caller in the host's PID namespace: run the
 script on the host itself (the ssh stream form in `references/remote.md`, or the host copy),
 never from a container on the GPU host. A blind reading (inside a
@@ -210,8 +216,8 @@ loaded holder is refused. A caller in a container can still take an exclusive sl
 shared one on a quiet card.
 
 On the host itself (a sighted reading), a shared request beside a loaded holder works when
-that holder attached its job's PID (or used `run`): the job's memory then counts against its
-own hold, not as unattributed. A hold with no PIDs attributes nothing, so its job's memory
+that holder attached its job's PID (or used `run`): the job's memory then counts as its own
+hold's (at the larger of its budget and its measured use), not as unattributed. A hold with no PIDs attributes nothing, so its job's memory
 counts twice (its budget and the unattributed memory), and a shared request beside it can be
 refused.
 
