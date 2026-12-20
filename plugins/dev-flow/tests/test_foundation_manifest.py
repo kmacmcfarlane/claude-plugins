@@ -79,6 +79,7 @@ SCOPES = {
     "cutshort": ("- **A filing cut short.**", "- **A moved series past G3.**"),
     "moved": ("- **A moved series past G3.**", "- **Factored-out aspects**"),
     "nostore": ("record, and the Report lists the features", "## Landing\n"),
+    "approved": ("- **The approved table**", "- **How a row's item is found**"),
     "found": ("- **How a row's item is found**", "- **After gate G3 is approved**"),
     "freport": ("## Step 6 — Report", "## The gates"),
     "later": ("- **After a later reopen**", "With no store, the Foundation block"),
@@ -144,6 +145,21 @@ PRESENT = [
      "`F<n>`, Title, Name, Type, Priority and Deps", None),
     ("§ 3: the exact items", GATES, "sec3",
      "so the operator approves the exact items the filing files", None),
+    # state: the approved table, the one definition
+    ("approved: the one definition", STATE, "approved",
+     "- **The approved table** — the one definition every filing reads", None),
+    ("approved: composed through the latest approved serial", STATE, "approved",
+     "the Features table as the series' `Supersedes` blocks compose it, through the latest "
+     "serial that the G3 decision, or its re-run after a reopen, approved",
+     (", through the latest serial that the G3 decision, or its re-run after a reopen, "
+      "approved", "")),
+    ("approved: a fix round supersedes the plan serial", STATE, "approved",
+     "a serial a G3 fix round wrote supersedes rows of the plan serial", None),
+    ("cut short: the approved table", STATE, "cutshort",
+     "filing only the approved table's rows with no item", None),
+    ("foundation Step 5: the approved table", F_SKILL, "fstep5",
+     "file exactly the approved table's rows (`references/state.md` § The work item, The "
+     "approved table)", None),
     # state: how a row's item is found, the one rule
     ("found: the one rule", STATE, "found",
      "- **How a row's item is found** — the one rule for every reader that looks up the item "
@@ -167,8 +183,8 @@ PRESENT = [
      "filed.", None),
     # state: the filing
     ("step 2: exactly the rows", STATE, "filing",
-     "2. File exactly the rows of the plan serial's Features table, in the table's order, "
-     "each from its filing columns", None),
+     "2. File exactly the rows of the approved table (§ The work item, The approved table), "
+     "in the table's order, each from its filing columns", None),
     ("step 2: title and name single-quoted", STATE, "filing",
      "$WI add '<Title>' -t <Type> -p <Priority> --parent <id> --short-display-name "
      "'<Name>'", ("'<Title>'", "\"<Title>\"")),
@@ -189,7 +205,8 @@ PRESENT = [
      "a change to the set after the approval is a new serial and a G3 re-run on its delta",
      None),
     ("step 5: one item per row, by the rule", STATE, "filing",
-     "5. **The filing check**: each row has exactly one item (§ The work item, How a row's item is found)",
+     "5. **The filing check**: each row of the approved table has exactly one item (§ The "
+     "work item, How a row's item is found)",
      None),
     ("step 5: its deps", STATE, "filing",
      "depending on the item each entry in its Deps names", None),
@@ -205,7 +222,7 @@ PRESENT = [
     ("step 6: the close", STATE, "filing",
      "6. `$WI done <plan item> --note <series path>`", None),
     ("cut short: by row, by the rule", STATE, "cutshort",
-     "filing only the rows with no item (§ The work item, How a row's item is found)", None),
+     "table's rows with no item (§ The work item, How a row's item is found)", None),
     ("cut short: groom, check and close", STATE, "cutshort", "then steps 3–6.", None),
     ("moved: steps 2–6", STATE, "moved", "run steps 2–6 above under the new item", None),
     ("no store: the rows' filing columns", STATE, "nostore",
@@ -220,23 +237,27 @@ PRESENT = [
     ("older: its items found by the rule", STATE, "older",
      "its items are found as § The work item, How a row's item is found, says", None),
     ("older: a late row after a cut short or a reopen", STATE, "older",
-     "a row it files late, after a cut short filing or a reopen, goes through step 2's "
-     "command with Title its Feature cell", (", after a cut short filing or a reopen", "")),
+     "A row it files late, after a cut short filing or a reopen, goes through step 2's "
+     "command", (", after a cut short filing or a reopen", "")),
     ("older: a long Feature cell gets a short title", STATE, "older",
      "a short title of at most 120 characters when the cell is longer", None),
+    ("older: filing columns first", STATE, "older",
+     "goes through step 2's command: from its filing columns when it has them",
+     (": from its filing columns when it has them", ":")),
+    ("older: the defaults otherwise", STATE, "older",
+     "else with Title its Feature cell", None),
     ("older: the defaults", STATE, "older",
-     "Name that title's first 40 characters, Type `feature` and Priority 2, so its summary "
-     "carries the `§ Features, F<n>` suffix", None),
+     "Name that title's first 40 characters, Type `feature` and Priority 2. Either way its "
+     "summary carries the `§ Features, F<n>` suffix", None),
     # a reopen after G3: filed from the approved table, found by the rule
     ("R3: the approved table and the rule", STATE, "reopens",
-     "the approved table (§ The work item, After a later reopen) holds a row with a new "
+     "the approved table (§ The work item, The approved table) holds a row with a new "
      "`F<n>` and no item (§ The work item, How a row's item is found)", None),
     ("R3: until its new rows are groomed", STATE, "reopens",
      "or a new row it filed that a hold blocks and that is not yet groomed", None),
-    ("later reopen: the approved table", STATE, "later",
-     "from **the approved table**: the Features table of the latest serial the G3 re-run "
-     "approved, read as the series as its `Supersedes` blocks compose it, the item set its "
-     "G3 decision showed", None),
+    ("later reopen: points at the approved table", STATE, "later",
+     "from the approved table its G3 re-run gives (§ The work item, The approved table)",
+     None),
     ("later reopen: its items by the rule", STATE, "later",
      "Each row's item is found as § The work item, How a row's item is found, says.", None),
     ("later reopen: a new row by step 2, groomed", STATE, "later",
@@ -267,7 +288,10 @@ PRESENT = [
      "the revised and removed ones in its Report", None),
     ("Report: the pending line", F_SKILL, "freport",
      "**Pending:** <each `revised, reshape pending` and `removed, drop pending (item <id>)` "
-     "row a reopen left | none>", None),
+     "row a reopen left, store-less `removed, drop pending` | none>", None),
+    ("store-less: removed rows without an id", STATE, "reopens",
+     "each row of the table before the reopen that the approved table no longer holds "
+     "`removed, drop pending`, with no item id", None),
     # the review brief's G3 listing
     ("review brief: the G3 listing", REVIEW, "planrev",
      "<at gate G3:> The store's open items, for the duplicate check (`$WI ls --status "
@@ -281,8 +305,6 @@ PRESENT = [
     # the SKILL.md pointers
     ("foundation Step 4: the item set", F_SKILL, "fstep4",
      "its filing columns make it the item set gate G3 reviews and the filing files", None),
-    ("foundation Step 5: exactly the rows", F_SKILL, "fstep5",
-     "file exactly the Features table's rows", None),
     ("foundation Step 5: the filing check", F_SKILL, "fstep5", "run the filing check", None),
     ("foundation gates: G3 shows the item set", F_SKILL, "fgates",
      "gate G3 always, showing the item set it files", None),
@@ -318,6 +340,13 @@ ABSENT = [
     ("no suffix-only lookup outside the rule", STATE, "filing",
      "whose `summary` ends with `§ Features, F<n>`"),
     ("no filed-id dep outside the rule", STATE, "filing", "an earlier row's filed id"),
+    ("no plan-serial-only filing", STATE, "filing", "the plan serial's Features table"),
+    ("no second definition in a later reopen", STATE, "later",
+     "the Features table of the latest serial"),
+    ("no plain Features-table filing in Step 5", F_SKILL, "fstep5",
+     "exactly the Features table's rows"),
+    ("no defaults over filing columns", STATE, "older",
+     "goes through step 2's command with Title its Feature cell"),
 ]
 
 # The open statuses of a work-item store: every status but done and dropped (parked is open).

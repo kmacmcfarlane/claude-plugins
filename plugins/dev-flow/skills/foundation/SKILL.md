@@ -226,9 +226,10 @@ it the item set gate G3 reviews and the filing files (`references/artifacts.md`
 
 After the operator approves gate G3, record its `G3 passed` line in the Foundation block;
 a lite run then lands its docs (`references/state.md` § Landing); then, with a store, file
-exactly the Features table's rows, groom the ones a hold blocks, file the factored-out
-aspects still unfiled, run the filing check, and close the foundation item, exactly as
-`references/state.md` § The work item says. Without a store, or with `no wi found`, the
+exactly the approved table's rows (`references/state.md` § The work item, The approved
+table), groom the ones a hold blocks, file the factored-out aspects still unfiled, run the
+filing check, and close the foundation item, exactly as `references/state.md` § The work
+item says. Without a store, or with `no wi found`, the
 Report lists the features to file.
 
 ## Step 6 — Report
@@ -243,7 +244,7 @@ Report lists the features to file.
 **Items:** <U> (umbrella) · <each phase item, its kind and status> | none (no store)
 **Landed:** <each Landed line: charter, architecture, docs or reopen <what>, with its merge sha; or deferred or carried> | none yet
 **Filed:** <F1 … Fn as items | listed for filing>
-**Pending:** <each `revised, reshape pending` and `removed, drop pending (item <id>)` row a reopen left | none>
+**Pending:** <each `revised, reshape pending` and `removed, drop pending (item <id>)` row a reopen left, store-less `removed, drop pending` | none>
 
 Next:
 - /dev-flow:dev-cycle <the walking skeleton's item>
