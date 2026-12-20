@@ -741,6 +741,31 @@ Sets exactly one front-matter field. `id` and `created` are immutable (exit 1).
   over 40 characters exits 1 before anything is written (§ Short display
   name and tag).
 
+## Replacing the description: `wi set <id> desc -`
+
+`desc` is not a front-matter field; `wi set <id> desc` replaces the item's
+description, the body text before its first `## ` heading (§ Body sections).
+`-` reads the text from stdin (as `add --desc -` does); any other value is
+the text itself, line breaks allowed. Line endings become the item's own
+(LF or CRLF) and the text is stripped. The write goes under the store's lock
+and through the same atomic write as every other `set`, and `updated` is set
+to today.
+
+- **What stays.** The front matter (but `updated`) and every byte from the
+  first `## ` heading on — Handoff, Notes, every other section, the spacing
+  between them, unheaded trailing text — stay byte for byte. An item with no
+  section is all description, and the whole body is replaced.
+- **Refused** (exit 1, the file unchanged, before the lock is taken): an
+  empty or whitespace-only text; a line starting `## `, even inside a fence,
+  which would start a section; a ``` or ~~~ fence the text opens and does
+  not close, which could pair with a fence below and hide a heading.
+- **An old description holding a `## ` line inside a fence** exits 3 and
+  writes nothing: it may be an unclosed fence pairing with one in a later
+  section and hiding the headings between, which a replacement would drop.
+  Edit that item by hand.
+- **The summary** (`ls --json`'s `summary`, `show --brief`, `prime`) is the
+  new text's first paragraph.
+
 ## Short display name and tag
 
 `short_display_name` is optional: the name agents give the item when they

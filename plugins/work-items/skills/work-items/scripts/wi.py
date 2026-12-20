@@ -1056,6 +1056,29 @@ class Item:
         lines.insert(last + 1, line + self.eol)
         self.body = "".join(lines)
 
+    def set_desc(self, desc):
+        """Replace the description: every body byte before the first `## `
+        heading. That heading and every byte after it stay as they are. The
+        text is checked first (_desc_arg). Refused, the item unchanged: an
+        old description holding a `## ` line inside a fenced code block. It
+        may be a closed example, or an unclosed fence pairing with one in a
+        later section and hiding the headings between (_fence_hides_section's
+        case); replacing the description would then drop those sections, and
+        the two cannot be told apart, so both are left to a hand edit."""
+        lines = _raw_lines(self.body)
+        flags = _heading_flags(lines)
+        first = next((i for i, h in enumerate(flags) if h), len(lines))
+        if any(line.startswith("## ") for line in lines[:first]):
+            raise WiError(3, f"{self.path or self.id}: the description holds "
+                             "a '## ' line inside a fenced code block, which "
+                             "may hide sections; edit it by hand (close any "
+                             "unclosed ``` or ~~~ above it)")
+        eol = self.eol
+        head = eol + desc.replace("\n", eol) + eol
+        if first < len(lines):
+            head += eol
+        self.body = head + "".join(lines[first:])
+
     def summary(self):
         return self.desc.split("\n\n")[0].replace("\n", " ").strip()
 
@@ -5178,9 +5201,51 @@ def cmd_repair_escapes(args):
     return 0
 
 
+def _desc_arg(value):
+    """The text for `wi set <id> desc`: `-` reads stdin. Line endings become
+    `\n` and the text is stripped, as `add --desc` strips it. Refused (exit
+    1, before anything is written): empty text, a line starting `## ` (it
+    would start a section), and a ``` or ~~~ fence left open (it could pair
+    with a fence below and hide a heading)."""
+    text = sys.stdin.read() if value == "-" else value
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        raise WiError(1, "desc must not be empty")
+    lines = text.split("\n")
+    for n, line in enumerate(lines, 1):
+        if line.startswith("## "):
+            raise WiError(1, f"desc line {n} starts with '## ', which would "
+                             "start a section; nothing written")
+    fenced = set()
+    for i, j in _fence_spans(lines):
+        fenced.update(range(i, j + 1))
+    for n, line in enumerate(lines):
+        if n not in fenced and _fence_open(line):
+            raise WiError(1, f"desc line {n + 1} opens a fence that the "
+                             "description does not close; nothing written")
+    return text
+
+
+def _set_desc(args, root):
+    desc = _desc_arg(args.value)
+    with Lock(root):
+        item = resolve_id(load_all(root, archived=True), args.id)
+        item.set_desc(desc)
+        errs = item.validate()
+        if errs:
+            raise WiError(3, "; ".join(errs))
+        item.touch()
+        save_item(root, item)
+    print(f"set {item.id} desc")
+    return 0
+
+
 def cmd_set(args):
     root = resolve_root(args.root)
     field, value = args.field, args.value
+    if field == "desc":
+        # the description is body text, not a front-matter field
+        return _set_desc(args, root)
     _one_line("value", value)
     if field in ("id", "created"):
         raise WiError(1, f"'{field}' is immutable")
@@ -8189,7 +8254,8 @@ def build_parser():
         ("ls", cmd_ls, "list items"): [
             ("--status", {}), ("--type", {}), ("--tag", {}), ("--owner", {}),
             ("--dep", {}), ("--ready",), ("--json",), ("--plain",)],
-        ("set", cmd_set, "set one front-matter field"): [
+        ("set", cmd_set, "set one front-matter field, or desc (the "
+         "description; - reads stdin)"): [
             ("id", {}), ("field", {}), ("value", {}), ("--force",)],
         ("import-todo", cmd_import_todo, "import a TODO.md"): [
             ("path", {}), ("--dry-run",)],
