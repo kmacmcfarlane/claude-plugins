@@ -86,7 +86,13 @@ DEPS_MAX = 16  # --after and --after-ok ids on one ticket, in all
 OUTCOMES_MAX = 512  # unreferenced outcomes kept, the newest first
 OUTCOME_KEEP_S = 24 * 60 * 60  # an outcome no ticket names is kept this long
 FOREIGN_KEEP_S = 24 * 60 * 60  # how long an older writer's last write is remembered
-ID_RE = re.compile(r"g-(?:[0-9a-f]{8}|[0-9a-f]{16})")  # an entry id, the only form a dependency takes
+# an entry id: g- and 16 hex digits for every entry this script makes; g- and 8 for an entry an
+# older script made, still accepted wherever an id is named
+ENTRY_ID_RE = re.compile(r"g-[0-9a-f]{8}(?:[0-9a-f]{8})?")
+LONG_ID_RE, SHORT_ID_RE = re.compile(r"g-[0-9a-f]{16}"), re.compile(r"g-[0-9a-f]{8}")
+ID_RE = ENTRY_ID_RE  # the only form a dependency takes
+TICKETS_MAX = 256  # tickets in the queue; a request past it is refused (7)
+HOLDS_MAX = 256  # holds at once; no grant is made past it
 FOREIGN_WARN = ("an older gpu-sharing script has written this state; it will be locked out "
                 "while this ticket waits: update every session and the host copy first")
 NOT_IDLE = ("the card is not idle with no holds: free the resident app (see inspect); a "
@@ -198,6 +204,14 @@ class Host:
         """Run one inspect probe: no shell, stdin from /dev/null, its own session, a hard
         timeout, at most PROBE_READ_CAP bytes of output kept. (exit code or None on a
         timeout or a failed start, the output kept, why when there is no exit code)."""
+        p, why = self.probe_start(argv, executable)
+        if p is None:
+            return None, b"", why
+        return self.probe_collect(p, timeout)
+
+    def probe_start(self, argv, executable=None):
+        """Start one probe and return at once: (the process, None), or (None, why) when it
+        could not start. A caller that waits on many (the daemon) collects each later."""
         if LOCK_HELD:
             raise RuntimeError("a probe was started inside a locked section")
         try:
@@ -205,7 +219,12 @@ class Host:
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  start_new_session=True)
         except (OSError, ValueError) as e:
-            return None, b"", f"could not start ({e})"
+            return None, f"could not start ({e})"
+        return p, None
+
+    def probe_collect(self, p, timeout):
+        """Read a started probe's output and exit within timeout seconds, killing its group
+        past it: (exit code or None, the output kept, why when there is no exit code)."""
         deadline, buf, why = time.monotonic() + timeout, b"", None
         fd = p.stdout.fileno()
         try:
@@ -265,7 +284,7 @@ def clock():
     return {"bt": HOST.boottime(), "wall": HOST.walltime()}
 
 
-def new_id(prefix):
+def new_id(prefix):  # an older script's 8-hex form: no new entry is made with it
     return prefix + secrets.token_hex(4)
 
 
@@ -746,6 +765,10 @@ def shape_problem(st):
                  ("tickets", list)):
         if not _is(st.get(k), t):
             return k
+    if len(st["tickets"]) > TICKETS_MAX:
+        return "tickets"
+    if len(st["holds"]) > HOLDS_MAX:
+        return "holds"
     for k, t in (("freed_bt", NUM), ("foreign_bt", NUM), ("written_ino", int),
                  ("written_mtime_ns", int), ("gen", int)):
         if k in st and not _is(st[k], t):
@@ -893,9 +916,9 @@ def boot_id():
         raise Fail(8, f"the host's boot id cannot be read ({e}); fail closed")
 
 
-def own_pidns():
+def own_pidns(root=None):
     try:
-        return os.readlink(os.path.join(HOST.proc, "self", "ns", "pid"))
+        return os.readlink(os.path.join(root or HOST.proc, "self", "ns", "pid"))
     except OSError:
         return None
 
@@ -967,9 +990,10 @@ class Unreadable(Fail):
 GONE = (FileNotFoundError, ProcessLookupError)  # only these prove a process gone
 
 
-def _read(pid, name):
+def _read(pid, name, root=None):
+    """/proc/<pid>/<name> under root (default HOST.proc); None when the process is gone."""
     try:
-        with open(os.path.join(HOST.proc, str(pid), name)) as f:
+        with open(os.path.join(root or HOST.proc, str(pid), name)) as f:
             return f.read()
     except GONE:
         return None
@@ -977,10 +1001,10 @@ def _read(pid, name):
         raise Unreadable(pid, name, e)
 
 
-def _stat(pid):
+def _stat(pid, root=None):
     """(state, start) from /proc/<pid>/stat: field 3 and field 22, the start time, which is
     fixed for a process's life. None when there is no such process."""
-    s = _read(pid, "stat")
+    s = _read(pid, "stat", root)
     if not s or ")" not in s:
         return None
     try:
@@ -990,17 +1014,17 @@ def _stat(pid):
         return None
 
 
-def start_ticks(pid):
+def start_ticks(pid, root=None):
     """For ancestry only: an unreadable entry ends the chain (unattributed: conservative)."""
     try:
-        st = _stat(pid)
+        st = _stat(pid, root)
     except Unreadable:
         return None
     return st[1] if st else None
 
 
-def threads(pid):
-    for line in (_read(pid, "status") or "").splitlines():
+def threads(pid, root=None):
+    for line in (_read(pid, "status", root) or "").splitlines():
         if line.startswith("Threads:"):
             try:
                 return int(line.split()[1])
@@ -1009,21 +1033,21 @@ def threads(pid):
     return 0
 
 
-def live_start(pid):
+def live_start(pid, root=None):
     """The start time of a process that still runs, None when it is gone. A zombie whose
     last thread has exited is gone (it holds no memory and runs nothing); one whose main
     thread exited while other threads still run shows Z too, and is alive. Raises
     Unreadable when that cannot be told."""
-    st = _stat(pid)
-    if st is None or st[0] == "X" or (st[0] == "Z" and threads(pid) <= 1):
+    st = _stat(pid, root)
+    if st is None or st[0] == "X" or (st[0] == "Z" and threads(pid, root) <= 1):
         return None
     return st[1]
 
 
-def nspid_of(pid):
+def nspid_of(pid, root=None):
     """The NSpid line of /proc/<pid>/status: its PID in the reader's namespace, then in each
     namespace nested below, down to its own."""
-    for line in (_read(pid, "status") or "").splitlines():
+    for line in (_read(pid, "status", root) or "").splitlines():
         if line.startswith("NSpid:"):
             try:
                 ns = [int(x) for x in line.split()[1:]]
@@ -1033,10 +1057,10 @@ def nspid_of(pid):
     return None
 
 
-def hidepid():
+def hidepid(root=None):
     """True when /proc may hide processes (mounted with hidepid), or that is not known."""
     try:
-        with open(os.path.join(HOST.proc, "self", "mountinfo")) as f:
+        with open(os.path.join(root or HOST.proc, "self", "mountinfo")) as f:
             lines = f.read().splitlines()
     except OSError:
         return True
@@ -1054,13 +1078,24 @@ def hidepid():
 
 class Procs:
     """One look at the processes for one decision: is a recorded PID alive, dead, or not
-    knowable from here, and at which PID does the checker see it."""
+    knowable from here, and at which PID does the checker see it. proc is the /proc it reads
+    (default HOST.proc): every read for the decision goes through this view, so a caller
+    that holds another view (the daemon) passes it in."""
 
-    def __init__(self):
-        self.own = own_pidns()
+    def __init__(self, proc=None):
+        self.proc = proc or HOST.proc
+        self.own = own_pidns(self.proc)
         self.initial = self.own == INIT_PIDNS
-        self.hidden = hidepid()
+        self.hidden = hidepid(self.proc)
         self._index, self.unreadable = None, None
+
+    def start(self, pid):
+        """pid's start time in this view, None when it is gone or unreadable."""
+        return start_ticks(pid, self.proc)
+
+    def name(self, pid):
+        """pid's first command-line word's base name in this view, for a line."""
+        return app_name(pid, self.proc)
 
     def index(self):
         """Every visible process's NSpid list, by its innermost PID (read once, lazily).
@@ -1068,14 +1103,14 @@ class Procs:
         if self._index is None:
             self._index, self.unreadable = {}, None
             try:
-                names = os.listdir(HOST.proc)
+                names = os.listdir(self.proc)
             except OSError as e:
                 names = []  # nothing seen proves nothing: no match is then unknown
-                self.unreadable = f"{HOST.proc} cannot be listed ({e.strerror})"
+                self.unreadable = f"{self.proc} cannot be listed ({e.strerror})"
             for n in names:
                 if n.isdigit():
                     try:
-                        ns = nspid_of(int(n))
+                        ns = nspid_of(int(n), self.proc)
                     except Unreadable as e:
                         self.unreadable = e.msg
                         continue
@@ -1093,7 +1128,7 @@ class Procs:
     def _state(self, rec):
         pid, start = rec.get("pid"), rec.get("start_ticks")
         if rec.get("pidns") in (None, self.own):
-            got = live_start(pid)
+            got = live_start(pid, self.proc)
             if got == start:
                 return "alive", pid
             if got is None and self.hidden:
@@ -1108,7 +1143,7 @@ class Procs:
         if not tail:
             return "unknown", "recorded with no NSpid list"
         for host_pid, ns in self.index().get(tail[-1], []):
-            if ns[-len(tail):] == tail and live_start(host_pid) == start:
+            if ns[-len(tail):] == tail and live_start(host_pid, self.proc) == start:
                 return "alive", host_pid
         if self.unreadable:
             return "unknown", self.unreadable
@@ -1123,14 +1158,26 @@ def argv_digest(pid):
     return None if raw is None else hashlib.sha256(raw).hexdigest()
 
 
-def _read_bytes(pid, name):
+def _read_bytes(pid, name, root=None):
     try:
-        with open(os.path.join(HOST.proc, str(pid), name), "rb") as f:
+        with open(os.path.join(root or HOST.proc, str(pid), name), "rb") as f:
             return f.read(1 << 20)
     except GONE:
         return None
     except OSError as e:
         raise Unreadable(pid, name, e)
+
+
+def real_uid(pid):
+    """The real uid of a process (the first field of /proc/<pid>/status's Uid: line), None
+    when it is gone or the line is missing; Unreadable when it cannot be read."""
+    for line in (_read(pid, "status") or "").splitlines():
+        if line.startswith("Uid:"):
+            try:
+                return int(line.split()[1])
+            except (ValueError, IndexError):
+                return None
+    return None
 
 
 def pid_record(pid, role=None, log=None):
@@ -1151,6 +1198,13 @@ def pid_record(pid, role=None, log=None):
     if start is None or raw is None or live_start(pid) != start:
         raise Fail(7, f"PID {pid} is not running here (no /proc/{pid}, or it exited): nothing "
                       "attached; attach the PID as the GPU host sees it, while it runs")
+    try:
+        uid = real_uid(pid)
+    except Unreadable:
+        uid = None
+    # a process is attached only by its own account: a hold never vouches for another's
+    if uid != os.geteuid():  # check: target-uid
+        raise Fail(7, f"PID {pid} belongs to another account: nothing attached")
     if nspid is not None and nspid[0] != pid:
         nspid = None
     first = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
@@ -1164,9 +1218,9 @@ def pid_record(pid, role=None, log=None):
     return rec
 
 
-def parent_of(pid):
+def parent_of(pid, root=None):
     try:
-        s = _read(pid, "status")
+        s = _read(pid, "status", root)
     except Unreadable:
         return None
     for line in (s or "").splitlines():
@@ -1178,17 +1232,17 @@ def parent_of(pid):
     return None
 
 
-def ancestry(pid):
+def ancestry(pid, root=None):
     """(pid, start) of the process and its ancestors, nearest first."""
     chain, p = [], pid
     for _ in range(ANCESTRY_STEPS):
-        st = start_ticks(p)
+        st = start_ticks(p, root)
         if st is None:
             break
         chain.append((p, st))
         if p <= 1:
             break
-        p = parent_of(p)
+        p = parent_of(p, root)
         if p is None or p <= 0:
             break
     return chain
@@ -1207,25 +1261,27 @@ def attribution_keys(holds, procs):
     return keys
 
 
-def attributed(app_pid, keys):
+def attributed(app_pid, keys, root=None):
     """The hold an app belongs to: the app or an ancestor is one of the hold's attached
     PIDs, by PID and start time."""
-    for link in ancestry(app_pid):
+    for link in ancestry(app_pid, root):
         if link in keys:
             return keys[link]
     return None
 
 
-def memory_view(reading, holds, cfg):
-    """(U, unattributed apps, unlisted MiB): the memory no hold accounts for."""
+def memory_view(reading, holds, cfg, procs=None):
+    """(U, unattributed apps, unlisted MiB): the memory no hold accounts for, attributed
+    through procs (default: a fresh look at HOST.proc)."""
     if not reading["measured"]:
         return 0, [], 0
     floor = cfg["idle_floor_mib"]
     if not reading["sighted"]:
         return max(0, reading["used"] - floor), [], 0
     apps = reading["apps"]
-    keys = attribution_keys(holds, Procs())
-    un = [(pid, mib) for pid, mib in apps if attributed(pid, keys) is None]
+    procs = procs or Procs()
+    keys = attribution_keys(holds, procs)
+    un = [(pid, mib) for pid, mib in apps if attributed(pid, keys, procs.proc) is None]
     unlisted = max(0, reading["used"] - floor - sum(m for _, m in apps))
     return sum(m for _, m in un) + unlisted, un, unlisted
 
@@ -1594,6 +1650,8 @@ def grant_pass(st, reading, cfg, now):
     use = hold_use(reading, st["holds"], cfg)  # once per pass, from this pass's reading
     passed = 0
     for t in queue_order(st["tickets"]):
+        # at HOLDS_MAX nothing more is granted (the holds-cap stop); tickets keep waiting
+        if len(st["holds"]) >= HOLDS_MAX: break  # check: hold-cap
         if t["vram_mib"] > cap_of(reading, cfg):
             st["tickets"].remove(t)
             record_outcome(st, t["id"], "cancelled", now)
@@ -1750,8 +1808,13 @@ def cost_notes(st, h):
 
 
 class Ctx:
-    def __init__(self, st, now, reading, cfg):
+    """What a command's body (<cmd>_body(ctx, args)) is given: the loaded and swept state,
+    the clock, the reading taken before the lock, the config and the state dir. A body takes
+    no reading, runs nothing and never sleeps: every reading and wait is outside it."""
+
+    def __init__(self, st, now, reading, cfg, d=None):
         self.st, self.now, self.reading, self.cfg, self.events = st, now, reading, cfg, []
+        self.d = d
         self.start_ids = {h["id"] for h in st["holds"]}
 
     def mark_freed(self):
@@ -1779,7 +1842,7 @@ def transact(d, cfg, reading, body):
         now = clock()
         note_foreign(st, seen[0], now)
         loaded = json.dumps(st, sort_keys=True)  # snapshots for a refusal, below
-        ctx = Ctx(st, now, reading, cfg)
+        ctx = Ctx(st, now, reading, cfg, d)
         ctx.events += sweep(st, reading, cfg, ctx.now, boot_id())
         ctx.mark_freed()
         swept = json.dumps(st, sort_keys=True)
@@ -1795,6 +1858,24 @@ def transact(d, cfg, reading, body):
     return out, ctx.events
 
 
+class Transport:
+    """How a command's body reaches the state: run(d, cfg, reading, body) applies body to the
+    state in one locked section and returns (body's result, the section's events)."""
+
+    def run(self, d, cfg, reading, body):
+        raise NotImplementedError
+
+
+class DirectTransport(Transport):
+    """This process, under the lock (transact): the only transport before the daemon."""
+
+    def run(self, d, cfg, reading, body):
+        return transact(d, cfg, reading, body)
+
+
+TRANSPORT = DirectTransport()
+
+
 def find(items, key, value):
     for x in items:
         if x[key] == value:
@@ -1804,7 +1885,20 @@ def find(items, key, value):
 
 def check_one_entry(st, holder, t):
     """One entry per holder, relaxed once: a holder with holds may file one ticket that
-    names every hold it has with --after or --after-ok (it is not placed until they end)."""
+    names every hold it has with --after or --after-ok (it is not placed until they end).
+
+    The new entry's id first: the same id filed again by the same holder returns that live
+    entry (its current answer, nothing new filed); by another holder it is refused (7); an id
+    that has already ended is refused (5). Returns the live entry so named, else None."""
+    existing = find(st["holds"], "id", t["id"]) or find(st["tickets"], "id", t["id"])
+    if existing is not None and existing["holder"] == holder:  # check: id-idempotent
+        return existing
+    if existing is not None:
+        raise Fail(7, f"entry {t['id']} is another holder's: an entry id names one entry")
+    ended = st.get("outcomes", {}).get(t["id"])
+    if ended is not None:
+        raise Fail(5, f"entry {t['id']} has already ended ({ended['end']}): read `status --id "
+                      f"{t['id']}`; file again under a new id if wanted")
     own_hold_ids = [h["id"] for h in st["holds"] if h["holder"] == holder]
     if own_hold_ids:
         if not set(own_hold_ids) <= set(t["after"]) | set(t["after_ok"]):  # check: own-hold-after
@@ -1998,12 +2092,17 @@ def ticket_from(args, cfg, st, now):
             raise Fail(7, "--clean needs a VRAM reading to see the card at its idle floor, and "
                           "measure is false on this host")
     after, after_ok = dep_args(args)
-    st["seq"] += 1
-    t = {"id": new_id("g-"), "holder": holder, "purpose": clean(args.purpose),
+    if args.entry_id is not None:  # the caller's own id for the entry (a client's resend)
+        if not ENTRY_ID_RE.fullmatch(args.entry_id):  # check: id-form
+            raise Fail(2, f"--entry-id takes g- and 16 hex digits (8 for an older script's "
+                          f"entry): {clean(args.entry_id)!r}")
+    # the seq is taken only when the ticket is filed (request_body), so a resend changes none
+    t = {"id": args.entry_id or ("g-" + secrets.token_hex(8)),  # check: long-ids
+         "holder": holder, "purpose": clean(args.purpose),
          "job": clean(args.job or ""), "mode": args.mode, "vram_mib": args.vram,
          "priority": args.priority, "est_min": args.est_min,
          "lease_s": cfg["lease_s"] if args.lease is None else args.lease,
-         "ttl_s": ttl, "max_wait_s": max_wait * 60, "seq": st["seq"],
+         "ttl_s": ttl, "max_wait_s": max_wait * 60, "seq": st["seq"] + 1,
          "requested_bt": now["bt"], "requested_wall": now["wall"], "polled_bt": now["bt"],
          "clean": bool(getattr(args, "clean", False)), "after": after, "after_ok": after_ok}
     # the yield options (protocol.md § Yield), stored only when given
@@ -2017,39 +2116,49 @@ def ticket_from(args, cfg, st, now):
     return t
 
 
-def do_request(d, cfg, args, reading):
-    def body(ctx):
-        st, now = ctx.st, ctx.now
-        t = ticket_from(args, cfg, st, now)
+def request_body(ctx, args):
+    """request's locked section (acquire's and run's too): file the ticket, or find the live
+    entry its --entry-id already names, and run the grant pass. (code, entry, extra)."""
+    st, now, reading, cfg = ctx.st, ctx.now, ctx.reading, ctx.cfg
+    t = ticket_from(args, cfg, st, now)
+    existing = check_one_entry(st, t["holder"], t)
+    if existing is not None:
+        t = existing  # the same entry filed again: its current answer, nothing new
+    else:
         check_deps(st, t)
-        check_one_entry(st, t["holder"], t)
         if reading["ok"] and reading["total"] is not None and args.vram > cap_of(reading, cfg):
             raise Fail(7, f"--vram {args.vram} MiB is above what the card can ever grant "
                           f"({cap_of(reading, cfg)} MiB: total less the reserve)")
+        if len(st["tickets"]) >= TICKETS_MAX:  # check: ticket-cap
+            raise Fail(7, f"the queue is full ({TICKETS_MAX} tickets): wait and try again")
+        st["seq"] = t["seq"]
         st["tickets"].append(t)
-        ctx.grant()
-        granted = find(st["holds"], "id", t["id"])
-        if granted is not None:
-            granted["claimed"] = True
-            return 0, granted, {"beside": cost_notes(st, granted)}
-        if ended_why(st, t["id"]):
-            return ended_code(st, t["id"]), t, {"ended": ended_why(st, t["id"])}
-        foreign = bool(t.get("after") or t.get("after_ok")) and foreign_recent(st, now)
-        warn = None
-        est = clear_estimate(st, now, t)
-        if t["max_wait_s"] < est:
-            warn = (f"--max-wait ends before the queue ahead is expected to clear (about "
-                    f"{round(est / 60)} min); for a long gap use a --max-wait above that "
-                    "plus your margin (SKILL.md, Waiting long)")
-        U = memory_view(reading, st["holds"], cfg)[0] if reading["ok"] else 0
-        head = head_ticket(st)
-        why = why_not(head, st["holds"], U, 0, reading, cfg,
-                      hold_use(reading, st["holds"], cfg)) if head else None
-        return 3, t, {"warning": warn, "why": why, "foreign": foreign,
-                      "unservable": unservable(st, reading, cfg, head),
-                      "lines": queue_lines(st, now, t["id"], deps=st),
-                      "head": head_lines(d, st)}
-    return transact(d, cfg, reading, body)[0]
+    ctx.grant()
+    granted = find(st["holds"], "id", t["id"])
+    if granted is not None:
+        granted["claimed"] = True
+        return 0, granted, {"beside": cost_notes(st, granted)}
+    if ended_why(st, t["id"]):
+        return ended_code(st, t["id"]), t, {"ended": ended_why(st, t["id"])}
+    foreign = bool(t.get("after") or t.get("after_ok")) and foreign_recent(st, now)
+    warn = None
+    est = clear_estimate(st, now, t)
+    if t["max_wait_s"] < est:
+        warn = (f"--max-wait ends before the queue ahead is expected to clear (about "
+                f"{round(est / 60)} min); for a long gap use a --max-wait above that "
+                "plus your margin (SKILL.md, Waiting long)")
+    U = memory_view(reading, st["holds"], cfg)[0] if reading["ok"] else 0
+    head = head_ticket(st)
+    why = why_not(head, st["holds"], U, 0, reading, cfg,
+                  hold_use(reading, st["holds"], cfg)) if head else None
+    return 3, t, {"warning": warn, "why": why, "foreign": foreign,
+                  "unservable": unservable(st, reading, cfg, head),
+                  "lines": queue_lines(st, now, t["id"], deps=st),
+                  "head": head_lines(ctx.d, st)}
+
+
+def do_request(d, cfg, args, reading):
+    return TRANSPORT.run(d, cfg, reading, lambda ctx: request_body(ctx, args))[0]
 
 
 def granted_out(d, h, reading, prefix="GRANTED", beside=()):
@@ -2100,61 +2209,68 @@ def check_wait(timeout_s, poll_s, ttl_s=None):
         bounded("--ttl", ttl_s, TTL_MIN_S, TTL_MAX_S)
 
 
+def wait_step(ctx, tid, deadline, ttl_s, cancel):
+    """One poll of a wait on ticket tid, in one locked section: the grant pass, then where
+    tid stands. (kind, entry, extra), kind one of granted (extra: fresh, whether this poll
+    claimed it, and beside, the cost notes shown with it), ended (entry: its exit code,
+    extra: why), holding (extra: the own hold it names), max-wait, timeout (extra: the
+    lines), waiting (extra: its ttl_s); exit 5 when tid is gone. deadline is on the boot-time
+    clock. A caller that waits (wait_loop, the daemon) sleeps between steps, never inside."""
+    st, now, reading, cfg = ctx.st, ctx.now, ctx.reading, ctx.cfg
+    ctx.grant()
+    h = find(st["holds"], "id", tid)
+    if h is not None:
+        fresh = not h["claimed"]
+        h["claimed"] = True
+        return "granted", h, {"fresh": fresh, "beside": cost_notes(st, h)}
+    t = find(st["tickets"], "id", tid)
+    if t is None and ended_why(st, tid):
+        return "ended", ended_code(st, tid), ended_why(st, tid)
+    if t is None:
+        raise Fail(5, f"no ticket or hold {tid}: it expired, was reclaimed, released "
+                      "or cancelled; do not start GPU work under it")
+    held = {h["id"] for h in st["holds"] if h["holder"] == t["holder"]}
+    named = set(t.get("after", [])) | set(t.get("after_ok", []))  # check: stored-deps
+    if held & named:  # check: wait-while-holding
+        if cancel:
+            st["tickets"].remove(t)
+            record_outcome(st, tid, "cancelled", now)
+        return "holding", t, sorted(held & named)[0]
+    t["polled_bt"] = now["bt"]
+    if ttl_s is not None:
+        t["ttl_s"] = ttl_s
+    head = head_ticket(st)
+    extra = {"head": head_lines(ctx.d, st), "lines": queue_lines(st, now, tid, deps=st),
+             "why": why_not(head, st["holds"],
+                            memory_view(reading, st["holds"], cfg)[0]
+                            if reading["ok"] else 0, 0, reading, cfg,
+                            hold_use(reading, st["holds"], cfg)) if head else None,
+             "behind": behind_line(placed(st, t), t, st["holds"]),
+             "behind_n": behind_count(placed(st, t), t),
+             "behind_holds": gate_count(st["holds"], t)}
+    if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:
+        st["tickets"].remove(t)
+        record_outcome(st, tid, "cancelled", now)
+        return "max-wait", t, extra
+    if now["bt"] >= deadline:
+        if cancel:
+            st["tickets"].remove(t)
+            record_outcome(st, tid, "cancelled", now)
+        return "timeout", t, extra
+    return "waiting", t, {"ttl_s": t["ttl_s"]}
+
+
 def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
-    """Poll until granted, timed out or past max-wait; every decision in one locked section."""
+    """Poll until granted, timed out or past max-wait; every decision in one locked section
+    (wait_step), every reading and sleep outside it."""
     check_wait(timeout_s, poll_s, ttl_s)
     deadline = HOST.boottime() + timeout_s
     while True:
         if _SIGNALS:
             return on_signal(d, cfg, tid)
-        reading, beside = take_reading(cfg), []
-
-        def body(ctx):
-            st, now = ctx.st, ctx.now
-            ctx.grant()
-            h = find(st["holds"], "id", tid)
-            if h is not None:
-                fresh = not h["claimed"]
-                h["claimed"] = True
-                beside[:] = cost_notes(st, h)  # shown with the grant
-                return "granted", h, fresh
-            t = find(st["tickets"], "id", tid)
-            if t is None and ended_why(st, tid):
-                return "ended", ended_code(st, tid), ended_why(st, tid)
-            if t is None:
-                raise Fail(5, f"no ticket or hold {tid}: it expired, was reclaimed, released "
-                              "or cancelled; do not start GPU work under it")
-            held = {h["id"] for h in st["holds"] if h["holder"] == t["holder"]}
-            named = set(t.get("after", [])) | set(t.get("after_ok", []))  # check: stored-deps
-            if held & named:  # check: wait-while-holding
-                if cancel:
-                    st["tickets"].remove(t)
-                    record_outcome(st, tid, "cancelled", now)
-                return "holding", t, sorted(held & named)[0]
-            t["polled_bt"] = now["bt"]
-            if ttl_s is not None:
-                t["ttl_s"] = ttl_s
-            head = head_ticket(st)
-            extra = {"head": head_lines(d, st), "lines": queue_lines(st, now, tid, deps=st),
-                     "why": why_not(head, st["holds"],
-                                    memory_view(reading, st["holds"], cfg)[0]
-                                    if reading["ok"] else 0, 0, reading, cfg,
-                                    hold_use(reading, st["holds"], cfg)) if head else None,
-                     "behind": behind_line(placed(st, t), t, st["holds"]),
-                     "behind_n": behind_count(placed(st, t), t),
-                     "behind_holds": gate_count(st["holds"], t)}
-            if now["bt"] - t["requested_bt"] >= t["max_wait_s"]:
-                st["tickets"].remove(t)
-                record_outcome(st, tid, "cancelled", now)
-                return "max-wait", t, extra
-            if now["bt"] >= deadline:
-                if cancel:
-                    st["tickets"].remove(t)
-                    record_outcome(st, tid, "cancelled", now)
-                return "timeout", t, extra
-            return "waiting", t, {"ttl_s": t["ttl_s"]}
-
-        (kind, x, extra), _ = transact(d, cfg, reading, body)
+        reading = take_reading(cfg)
+        (kind, x, extra), _ = TRANSPORT.run(
+            d, cfg, reading, lambda ctx: wait_step(ctx, tid, deadline, ttl_s, cancel))
         if kind == "ended":
             return x, [f"ticket {tid} ended: {extra}"], {"ticket": tid, "ended": extra}
         if kind == "holding":
@@ -2163,6 +2279,7 @@ def wait_loop(d, cfg, tid, timeout_s, poll_s, ttl_s, cancel):
                        + ("; ticket cancelled" if cancel else "")], {
                 "ticket": x, "holding": extra, "cancelled": cancel}
         if kind == "granted":
+            beside, extra = extra["beside"], extra["fresh"]
             if _SIGNALS:
                 return on_signal(d, cfg, tid, ours=extra)
             return granted_out(d, x, reading, beside=beside)
@@ -2274,6 +2391,11 @@ def cmd_request(d, cfg, args):
         code, x, extra = do_request(d, cfg, args, reading)
         if _SIGNALS:  # the caller never saw this answer: undo it
             return on_signal(d, cfg, x["id"], ours=(code == 0))
+    return request_out(d, reading, code, x, extra)
+
+
+def request_out(d, reading, code, x, extra):
+    """request's output from request_body's answer."""
     if code == 0:
         return granted_out(d, x, reading, beside=extra["beside"])
     if code != 3:
@@ -2325,55 +2447,75 @@ def cmd_wait(d, cfg, args):
                          cancel=False)
 
 
-def cmd_release(d, cfg, args):
+def release_body(ctx, args):
+    """release's locked section: end the hold (its outcome as given) or cancel the ticket.
+    An id that has already ended answers 0 with its outcome (a resend finds its own end).
+    ((code, lines, data), the hold set before the release for verification, or None)."""
+    st = ctx.st
+    if args.holder is not None:
+        kind, x = entry_by_holder(st, clean(args.holder))
+        if kind is None:
+            return (0, [f"no entry for {clean(args.holder)}; nothing to release"], {}), None
+    else:
+        key = args.id or args.ticket
+        kind, x = "hold", find(st["holds"], "id", key)
+        if x is None and args.ticket:
+            kind, x = "ticket", find(st["tickets"], "id", key)
+        if x is None:
+            oid = key
+            if oid in st.get("outcomes", {}):  # check: release-outcome
+                end = st["outcomes"][oid]["end"]
+                return (0, [f"{oid} has already ended ({end}); nothing to release"],
+                        {"id": oid, "outcome": end, "already_ended": True}), None
+            raise Fail(5, f"no {'hold' if args.id else 'ticket or hold'} {key}: it "
+                          "expired, was reclaimed, released or cancelled")
+    if kind == "ticket" and args.outcome:
+        raise Fail(2, "--outcome applies to a hold; a ticket that never ran records "
+                      "cancelled")
+    # the hold set as it was, for verification after the lock is closed
+    before = copy.deepcopy(st["holds"]) if kind == "hold" else None
+    (st["holds"] if kind == "hold" else st["tickets"]).remove(x)
+    # a hold ends as the caller says (ok, failed) or plainly released; a ticket never ran
+    end = (args.outcome or "released") if kind == "hold" else "cancelled"
+    record_outcome(st, x["id"], end, ctx.now)
+    ctx.grant()
+    verb = "released" if kind == "hold" else "cancelled"
+    line = f"{verb} {x['id']} ({x['holder']})" + (
+        f", outcome {end}" if kind == "hold" and args.outcome else "")
+    return (0, [line], {kind: x, "outcome": end}), before
+
+
+def release_timeout(cfg, args):
     timeout_s = cfg["verify_timeout_s"] if args.verify_timeout is None else args.verify_timeout
     bounded("--verify-timeout", timeout_s, 0, VERIFY_MAX_S)
-    reading = take_reading(cfg)  # the reading before the release: verification's baseline
+    return timeout_s
 
-    def body(ctx):
-        st = ctx.st
-        if args.holder is not None:
-            kind, x = entry_by_holder(st, clean(args.holder))
-            if kind is None:
-                return (0, [f"no entry for {clean(args.holder)}; nothing to release"], {}), None
-        else:
-            key = args.id or args.ticket
-            kind, x = "hold", find(st["holds"], "id", key)
-            if x is None and args.ticket:
-                kind, x = "ticket", find(st["tickets"], "id", key)
-            if x is None:
-                raise Fail(5, f"no {'hold' if args.id else 'ticket or hold'} {key}: it "
-                              "expired, was reclaimed, released or cancelled")
-        if kind == "ticket" and args.outcome:
-            raise Fail(2, "--outcome applies to a hold; a ticket that never ran records "
-                          "cancelled")
-        # the hold set as it was, for verification after the lock is closed
-        before = copy.deepcopy(st["holds"]) if kind == "hold" else None
-        (st["holds"] if kind == "hold" else st["tickets"]).remove(x)
-        # a hold ends as the caller says (ok, failed) or plainly released; a ticket never ran
-        end = (args.outcome or "released") if kind == "hold" else "cancelled"
-        record_outcome(st, x["id"], end, ctx.now)
-        ctx.grant()
-        verb = "released" if kind == "hold" else "cancelled"
-        line = f"{verb} {x['id']} ({x['holder']})" + (
-            f", outcome {end}" if kind == "hold" and args.outcome else "")
-        return (0, [line], {kind: x, "outcome": end}), before
-    (out, before), _ = transact(d, cfg, reading, body)
+
+def release_out(d, cfg, reading, result, timeout_s):
+    """release's output: the body's answer, then (for a hold) the verification, outside the
+    lock: every reading and poll below runs after the section is closed."""
+    out, before = result
     if before is None:
         return out
-    # the lock is closed: every reading and poll below runs outside it
     code, lines, data = out
     ok, more, info = verify_release(d, cfg, reading, data["hold"]["id"], before, timeout_s)
     return (0 if ok else 6), lines + more, dict(data, verify=info)
+
+
+def cmd_release(d, cfg, args):
+    timeout_s = release_timeout(cfg, args)
+    reading = take_reading(cfg)  # the reading before the release: verification's baseline
+    result, _ = TRANSPORT.run(d, cfg, reading, lambda ctx: release_body(ctx, args))
+    return release_out(d, cfg, reading, result, timeout_s)
 
 
 def slack_hold(vram):
     return max(SLACK_MIN_MIB, vram * 5 // 100)
 
 
-def app_name(pid):
+def app_name(pid, root=None):
     try:
-        raw = _read_bytes(pid, "cmdline")
+        raw = _read_bytes(pid, "cmdline", root)
     except Unreadable:
         return "?"
     first = (raw or b"").split(b"\0", 1)[0].decode("utf-8", "replace")
@@ -2402,34 +2544,52 @@ def verify_plan(cfg, before, hid, holds):
     return "blind", min(h["vram_mib"], max(0, before["used"] - others - cfg["idle_floor_mib"]))
 
 
-def freed_now(cfg, before, branch, arg, slack, known, now):
-    """(freed, what is still seen) for one poll's reading, now."""
+def verify_step(plan, reading, procs, st, now):
+    """One poll of a release verification: (freed, what is still seen). plan is (cfg, branch,
+    arg, slack, known) from verify_plan; reading the one taken just before the release; procs
+    the /proc view and st the state as the caller read them for this poll (st None when it
+    could not be read); now this poll's reading. Reads nothing itself: the CLI loops over it
+    (verify_release), and a caller with another view of /proc passes that view."""
+    cfg, branch, arg, slack, known = plan
+    before = reading
     if not now["ok"]:
         return False, [f"reading: {now['error']}"]
     if branch == "per-pid":
         if now["apps"] is None:
             return False, ["the apps list cannot be read now"]
         listed = dict((p, m) for p, m in now["apps"])
-        left = [(p, listed[p]) for p, _, start in arg
-                if listed.get(p, 0) > slack and start is not None and start_ticks(p) == start]
-        return not left, [f"pid {p} {app_name(p)} still lists {m} MiB" for p, m in left]
-    try:
-        holds = load_state(known["dir"])["holds"]  # read-only: a rename is atomic
-    except Fail:
-        holds = None
+        left = []
+        for pid, _, rec_start in arg:
+            alive = procs.start(pid) == rec_start  # check: verify-injected
+            if listed.get(pid, 0) > slack and rec_start is not None and alive:
+                left.append((pid, listed[pid]))
+        return not left, [f"pid {p} {procs.name(p)} still lists {m} MiB" for p, m in left]
+    holds = st["holds"] if st is not None else None
     # holds granted after the release may have loaded since (with no PIDs attached yet,
     # unattributed): allow for their budgets in both tests below
     new = sum(o["vram_mib"] for o in holds or [] if o["id"] not in known["ids"])
     if branch == "unaccounted":
         if not now["sighted"] or holds is None:
             return False, ["this reading is not sighted, or the state cannot be read"]
-        U, un, _ = memory_view(now, holds, cfg)
-        lines = [f"pid {p} {app_name(p)} lists {m} MiB, unattributed" for p, m in un]
+        U, un, _ = memory_view(now, holds, cfg, procs)
+        lines = [f"pid {p} {procs.name(p)} lists {m} MiB, unattributed" for p, m in un]
         return U <= arg + slack + new, [f"unaccounted {U} MiB > {arg} MiB at grant + {slack} "
                                         f"MiB + {new} MiB granted since"] + lines
     target = before["used"] - 0.9 * arg + new
     return now["used"] <= target, [f"{now['used']} MiB used > {round(target)} MiB expected "
                                    f"after the release ({before['used']} before)"]
+
+
+def verify_reads(d, plan):
+    """What one poll of a verification reads, outside the lock: (the /proc view, the state
+    or None). The per-PID test needs no state; the others read it (a rename is atomic)."""
+    st = None
+    if plan[1] != "per-pid":
+        try:
+            st = load_state(d)  # read-only: a rename is atomic
+        except Fail:
+            st = None
+    return Procs(), st
 
 
 def verify_release(d, cfg, before, hid, holds, timeout_s):
@@ -2441,11 +2601,12 @@ def verify_release(d, cfg, before, hid, holds, timeout_s):
         return True, [f"not verified: {arg}"], {"result": "unverified", "why": arg}
     h = find(holds, "id", hid)
     slack = slack_hold(h["vram_mib"])
-    known = {"dir": d, "ids": {o["id"] for o in holds}}
+    plan = (cfg, branch, arg, slack, {"ids": {o["id"] for o in holds}})
     deadline = HOST.boottime() + timeout_s
     while True:
         now = take_reading(cfg)
-        ok, seen = freed_now(cfg, before, branch, arg, slack, known, now)
+        procs, st = verify_reads(d, plan)
+        ok, seen = verify_step(plan, before, procs, st, now)
         if ok:
             return True, [f"verified: its memory has left the card ({branch})"], {
                 "result": "freed", "branch": branch}
@@ -2460,51 +2621,117 @@ def verify_release(d, cfg, before, hid, holds, timeout_s):
         "result": "not-freed", "branch": branch, "seen": seen}
 
 
+def renew_body(ctx, args):
+    """renew's locked section: a fresh lease, the overtime warning and the yield code."""
+    st, now = ctx.st, ctx.now
+    if args.holder is not None:
+        kind, hold = entry_by_holder(st, clean(args.holder))
+        hold = hold if kind == "hold" else None
+    else:
+        hold = find(st["holds"], "id", args.id)
+    if hold is None:
+        raise Fail(12, "your hold is gone: stop starting GPU work under it; it was "
+                       "reclaimed or released")
+    hold.update(renewed_bt=now["bt"], renewed_wall=now["wall"], stale=False)
+    hold["claimed"] = True
+    until = host_time(now, now["bt"] + hold["lease_s"])
+    lines, data = [f"renewed {hold['id']}; lease until {until}"], {"hold": hold}
+    ot = overtime(hold, now)
+    if ot is not None:
+        data["overtime_min"] = round(ot[0] / 60)
+        data["break_threshold_min"] = round(ot[1] / 60)
+        lines.append(f"warning: hold {hold['id']} is {round(ot[0] / 60)} min past its "
+                     f"expected end; the operator may break it from {round(ot[1] / 60)} "
+                     "min over: finish, or move the end with `extend`")
+    # the yield signal (protocol.md § Yield): computed now, from the live queue
+    head, codes = asked_to_yield(st, ctx.reading, ctx.cfg)
+    code = codes.get(hold["id"], 0)
+    if code:
+        data.update(head=head["id"], head_holder=head["holder"])
+        if code == 11:
+            lines.append(f"yield: ticket {head['id']} ({head['holder']}, priority "
+                         f"{head['priority']}, --preempt) asks you to yield, and your hold "
+                         "is preemptible: release at your next safe break")
+        else:
+            lines.append(f"yield: ticket {head['id']} ({head['holder']}) waits at the head "
+                         "of the queue and could run if you released: release at your "
+                         "next safe break if your run allows")
+    data["yield"] = code
+    return code, lines, data
+
+
 def cmd_renew(d, cfg, args):
     reading = take_reading(cfg)
+    return TRANSPORT.run(d, cfg, reading, lambda ctx: renew_body(ctx, args))[0]
 
-    def body(ctx):
-        st, now = ctx.st, ctx.now
-        if args.holder is not None:
-            kind, hold = entry_by_holder(st, clean(args.holder))
-            hold = hold if kind == "hold" else None
-        else:
-            hold = find(st["holds"], "id", args.id)
-        if hold is None:
-            raise Fail(12, "your hold is gone: stop starting GPU work under it; it was "
-                           "reclaimed or released")
-        hold.update(renewed_bt=now["bt"], renewed_wall=now["wall"], stale=False)
-        hold["claimed"] = True
-        until = host_time(now, now["bt"] + hold["lease_s"])
-        lines, data = [f"renewed {hold['id']}; lease until {until}"], {"hold": hold}
-        ot = overtime(hold, now)
-        if ot is not None:
-            data["overtime_min"] = round(ot[0] / 60)
-            data["break_threshold_min"] = round(ot[1] / 60)
-            lines.append(f"warning: hold {hold['id']} is {round(ot[0] / 60)} min past its "
-                         f"expected end; the operator may break it from {round(ot[1] / 60)} "
-                         "min over: finish, or move the end with `extend`")
-        # the yield signal (protocol.md § Yield): computed now, from the live queue
-        head, codes = asked_to_yield(st, ctx.reading, ctx.cfg)
-        code = codes.get(hold["id"], 0)
-        if code:
-            data.update(head=head["id"], head_holder=head["holder"])
-            if code == 11:
-                lines.append(f"yield: ticket {head['id']} ({head['holder']}, priority "
-                             f"{head['priority']}, --preempt) asks you to yield, and your hold "
-                             "is preemptible: release at your next safe break")
-            else:
-                lines.append(f"yield: ticket {head['id']} ({head['holder']}) waits at the head "
-                             "of the queue and could run if you released: release at your "
-                             "next safe break if your run allows")
-        data["yield"] = code
-        return code, lines, data
-    out, _ = transact(d, cfg, reading, body)
-    return out
+
+def cancel_body(ctx, args):
+    """cancel's locked section: a ticket is cancelled; a hold whose grant was never reported
+    to its caller is released (an unclaimed one always; a claimed one only with
+    --unreported, the caller's word that it never reported it); a reported hold is refused
+    (7: release it). An id that has already ended answers 0 with its outcome."""
+    st, oid = ctx.st, args.entry
+    t = find(st["tickets"], "id", oid)
+    if t is not None:
+        st["tickets"].remove(t)
+        record_outcome(st, oid, "cancelled", ctx.now)
+        ctx.grant()
+        return 0, [f"cancelled {oid} ({t['holder']})"], {"ticket": t, "outcome": "cancelled"}
+    h = find(st["holds"], "id", oid)
+    if h is not None:
+        if h["claimed"] and not args.unreported:  # check: cancel-reported
+            raise Fail(7, f"the hold was reported: release it with `release --id {oid}`")
+        st["holds"].remove(h)
+        record_outcome(st, oid, "cancelled", ctx.now)
+        ctx.grant()
+        return 0, [f"released {oid} ({h['holder']}) before it was used"], {
+            "hold": h, "outcome": "cancelled"}
+    o = st.get("outcomes", {}).get(oid)
+    if o is not None:
+        return 0, [f"{oid} has already ended ({o['end']}); nothing to cancel"], {
+            "id": oid, "outcome": o["end"], "already_ended": True}
+    raise Fail(5, f"no ticket or hold {oid}: it expired, was reclaimed, released or cancelled")
+
+
+def check_entry_id(v, what):
+    """An id named on the command line: g- and 16 hex digits, or 8 for an older script's."""
+    if not ENTRY_ID_RE.fullmatch(v):
+        raise Fail(2, f"{what} takes an entry id (g- and 16 hex digits, or 8 for an entry an "
+                      f"older script made): {clean(v)!r}")
+    return v
+
+
+def cmd_cancel(d, cfg, args):
+    check_entry_id(args.entry, "cancel")
+    reading = take_reading(cfg)
+    return TRANSPORT.run(d, cfg, reading, lambda ctx: cancel_body(ctx, args))[0]
+
+
+def status_of_id(d, st, seen, oid):
+    """status --id for an id no live entry has: its outcome, why it ended, or absent (5).
+    Also whether the state file is the one this script wrote last (id_match) and when an
+    older writer last wrote it (foreign_bt): a client that lost its answer reads these."""
+    info = seen[0]
+    o = st.get("outcomes", {}).get(oid)
+    why = ended_why(st, oid)
+    data = {"dir": d, "instance": st.get("instance"), "id": oid, "entry": None,
+            "outcome": o, "ended": why, "absent": o is None and why is None,
+            "id_match": (info.st_ino, info.st_mtime_ns)
+            == (st.get("written_ino"), st.get("written_mtime_ns")),
+            "foreign_bt": st.get("foreign_bt")}
+    if data["absent"]:
+        raise Fail(5, f"absent: no ticket, hold or recorded outcome {oid}", data)
+    line = f"{oid} ended {o['end'] if o else 'cancelled'}" + (f": {why}" if why else "")
+    return 0, head_lines(d, st) + [line], data
 
 
 def cmd_status(d, cfg, args):
-    st = load_state(d)  # read-only: a rename is atomic, so no lock is needed
+    if args.id:
+        check_entry_id(args.id, "status --id")
+    seen = []
+    st = load_state(d, seen)  # read-only: a rename is atomic, so no lock is needed
+    if args.id and not any(x["id"] == args.id for x in st["holds"] + st["tickets"]):
+        return status_of_id(d, st, seen, args.id)
     reading = take_reading(cfg)
     now = clock()
     probe = copy.deepcopy(st)
@@ -2516,8 +2743,6 @@ def cmd_status(d, cfg, args):
     if args.id:
         holds = [h for h in holds if h["id"] == args.id]
         tickets = [t for t in tickets if t["id"] == args.id]
-        if not holds and not tickets:
-            raise Fail(5, f"no ticket or hold {args.id}")
     shown = dict(st, holds=holds, tickets=tickets)
     procs, pid_view = Procs(), {}
 
@@ -2567,6 +2792,12 @@ def cmd_status(d, cfg, args):
             "preemption_ignored": [h["id"] for h in probe["holds"]
                                    if preempt_ignored(h, now, cfg)],
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
+    if args.id:
+        info = seen[0]
+        data.update(id=args.id, entry=(holds + tickets)[0], outcome=None, ended=None,
+                    absent=False, id_match=(info.st_ino, info.st_mtime_ns)
+                    == (st.get("written_ino"), st.get("written_mtime_ns")),
+                    foreign_bt=st.get("foreign_bt"))
     return 0, lines, data
 
 
@@ -2907,49 +3138,55 @@ def detach_records(h, pids, now):
     return sorted({r["pid"] for r in gone})
 
 
-def cmd_attach(d, cfg, args):
-    recs = [pid_record(p) for p in check_pids(args.pid)]
-    reading = take_reading(cfg)
+def attach_body(ctx, args):
+    """attach's locked section: args.records are the PID records validation made (outside
+    the lock, from /proc)."""
+    h = hold_for(ctx.st, args)
+    add = attach_records(ctx.st, h, args.records, ctx.now)
+    return 0, [f"attached {', '.join(str(r['pid']) for r in add) or 'nothing new'} to "
+               f"{h['id']} ({h['holder']})"], {"hold": h}
 
-    def body(ctx):
-        h = hold_for(ctx.st, args)
-        add = attach_records(ctx.st, h, recs, ctx.now)
-        return 0, [f"attached {', '.join(str(r['pid']) for r in add) or 'nothing new'} to "
-                   f"{h['id']} ({h['holder']})"], {"hold": h}
-    return transact(d, cfg, reading, body)[0]
+
+def cmd_attach(d, cfg, args):
+    args.records = [pid_record(p) for p in check_pids(args.pid)]
+    reading = take_reading(cfg)
+    return TRANSPORT.run(d, cfg, reading, lambda ctx: attach_body(ctx, args))[0]
+
+
+def detach_body(ctx, args):
+    pids = set(args.pid)
+    if args.holder is not None and entry_by_holder(ctx.st, clean(args.holder))[0] != "hold":
+        return 0, [f"no hold for {clean(args.holder)}; nothing to detach"], {}
+    h = hold_for(ctx.st, args)
+    done = detach_records(h, pids, ctx.now)
+    lines = [f"detached {', '.join(map(str, done)) or 'nothing'} from {h['id']} "
+             f"({h['holder']})"]
+    missing = sorted(pids - set(done))
+    if missing:
+        lines.append(f"not attached here: {', '.join(map(str, missing))}")
+    if not h["pids"]:
+        lines.append("no PIDs left: renew within each lease, or release")
+    return 0, lines, {"hold": h, "detached": done, "not_attached": missing}
 
 
 def cmd_detach(d, cfg, args):
-    pids = set(check_pids(args.pid))
+    args.pid = check_pids(args.pid)
     reading = take_reading(cfg)
+    return TRANSPORT.run(d, cfg, reading, lambda ctx: detach_body(ctx, args))[0]
 
-    def body(ctx):
-        if args.holder is not None and entry_by_holder(ctx.st, clean(args.holder))[0] != "hold":
-            return 0, [f"no hold for {clean(args.holder)}; nothing to detach"], {}
-        h = hold_for(ctx.st, args)
-        done = detach_records(h, pids, ctx.now)
-        lines = [f"detached {', '.join(map(str, done)) or 'nothing'} from {h['id']} "
-                 f"({h['holder']})"]
-        missing = sorted(pids - set(done))
-        if missing:
-            lines.append(f"not attached here: {', '.join(map(str, missing))}")
-        if not h["pids"]:
-            lines.append("no PIDs left: renew within each lease, or release")
-        return 0, lines, {"hold": h, "detached": done, "not_attached": missing}
-    return transact(d, cfg, reading, body)[0]
+
+def extend_body(ctx, args):
+    h, now = hold_for(ctx.st, args), ctx.now
+    h["est_min"] = (now["bt"] - h["granted_bt"]) / 60 + args.est_min
+    touch(h, now)
+    return 0, [f"extended {h['id']}: expected end "
+               f"{host_time(now, now['bt'] + args.est_min * 60)}"], {"hold": h}
 
 
 def cmd_extend(d, cfg, args):
     bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)
     reading = take_reading(cfg)
-
-    def body(ctx):
-        h, now = hold_for(ctx.st, args), ctx.now
-        h["est_min"] = (now["bt"] - h["granted_bt"]) / 60 + args.est_min
-        touch(h, now)
-        return 0, [f"extended {h['id']}: expected end "
-                   f"{host_time(now, now['bt'] + args.est_min * 60)}"], {"hold": h}
-    return transact(d, cfg, reading, body)[0]
+    return TRANSPORT.run(d, cfg, reading, lambda ctx: extend_body(ctx, args))[0]
 
 
 def log_path(d, rec):
@@ -3586,28 +3823,29 @@ def cmd_fetch(d, cfg, args):
 
 # ---------------------------------------------------------------- the command line
 
+def shrink_body(ctx, args):
+    h, now = hold_for(ctx.st, args), ctx.now
+    if args.vram > h["vram_mib"]:  # check: shrink-only
+        raise Fail(7, f"shrink only lowers a budget: {h['id']} has {h['vram_mib']} MiB; "
+                      "for more, release and request again")
+    same = args.vram == h["vram_mib"]
+    if not same:
+        h["vram_mib"] = args.vram
+        touch(h, now)
+        ctx.grant()  # check: shrink-grant
+    c = charge(h, hold_use(ctx.reading, ctx.st["holds"], ctx.cfg), ctx.reading["sighted"])
+    line = (f"budget of {h['id']} ({h['holder']}) unchanged at {h['vram_mib']} MiB" if same
+            else f"shrunk {h['id']} ({h['holder']}) to a budget of {h['vram_mib']} MiB")
+    line += f"; counts {c} MiB"
+    if c > h["vram_mib"]:
+        line += ", measured above its budget"
+    return 0, [line], {"hold": h, "charge_mib": c, "unchanged": same}
+
+
 def cmd_shrink(d, cfg, args):
     bounded("--vram", args.vram, 0, MAX_MIB)
     reading = take_reading(cfg)
-
-    def body(ctx):
-        h, now = hold_for(ctx.st, args), ctx.now
-        if args.vram > h["vram_mib"]:  # check: shrink-only
-            raise Fail(7, f"shrink only lowers a budget: {h['id']} has {h['vram_mib']} MiB; "
-                          "for more, release and request again")
-        same = args.vram == h["vram_mib"]
-        if not same:
-            h["vram_mib"] = args.vram
-            touch(h, now)
-            ctx.grant()  # check: shrink-grant
-        c = charge(h, hold_use(ctx.reading, ctx.st["holds"], ctx.cfg), ctx.reading["sighted"])
-        line = (f"budget of {h['id']} ({h['holder']}) unchanged at {h['vram_mib']} MiB" if same
-                else f"shrunk {h['id']} ({h['holder']}) to a budget of {h['vram_mib']} MiB")
-        line += f"; counts {c} MiB"
-        if c > h["vram_mib"]:
-            line += ", measured above its budget"
-        return 0, [line], {"hold": h, "charge_mib": c, "unchanged": same}
-    return transact(d, cfg, reading, body)[0]
+    return TRANSPORT.run(d, cfg, reading, lambda ctx: shrink_body(ctx, args))[0]
 
 
 def parser():
@@ -3644,6 +3882,8 @@ def parser():
                         help="ask preemptible lower-priority holds in your way to yield")
         sp.add_argument("--cost-note", help="shown on every shared grant made beside your "
                         "hold, e.g. what co-running costs your job")
+        # a client's own id for the entry, so a resend finds it (hidden: for clients)
+        sp.add_argument("--entry-id", help=argparse.SUPPRESS)
 
     req(sub.add_parser("request", parents=[common], help="queue a ticket"))
     a = sub.add_parser("acquire", parents=[common], help="request, then wait")
@@ -3703,7 +3943,12 @@ def parser():
                    "as GPU_SHARING_OUT")
     r.add_argument("command", nargs=argparse.REMAINDER)
     s = sub.add_parser("status", parents=[common])
-    s.add_argument("--id")
+    s.add_argument("--id", help="one entry: live, its outcome, why it ended, or absent (5)")
+    c = sub.add_parser("cancel", parents=[common],
+                       help="cancel a ticket, or release a hold whose grant was never reported")
+    c.add_argument("entry", metavar="ID")
+    c.add_argument("--unreported", action="store_true",
+                   help="the hold's grant was claimed but never reported to the caller")
     i = sub.add_parser("inspect", parents=[common],
                        help="what is on the card and whether it is idle; read-only")
     i.add_argument("--no-probe", action="store_true", help="run no probe from config.json")
@@ -3735,7 +3980,7 @@ def run(argv):
         fn = {"request": cmd_request, "acquire": cmd_acquire, "wait": cmd_wait,
               "release": cmd_release, "renew": cmd_renew, "status": cmd_status,
               "attach": cmd_attach, "detach": cmd_detach, "extend": cmd_extend,
-              "shrink": cmd_shrink,
+              "shrink": cmd_shrink, "cancel": cmd_cancel,
               "break": cmd_break, "kill": cmd_kill, "run": cmd_run,
               "fetch": cmd_fetch}[args.cmd]
         return (*fn(d, cfg, args), js)

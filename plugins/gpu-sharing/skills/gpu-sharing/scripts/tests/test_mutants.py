@@ -190,8 +190,8 @@ mutant("an ended ticket's reason kept only in ended",
        ('record_outcome(st, t["id"], "cancelled", now, why, code)  # check: ended-in-outcome',
         'record_outcome(st, t["id"], "cancelled", now)  # check: ended-in-outcome'))
 mutant("--outcome on a ticket ignored", DP + "Outcomes.test_release_outcome_flag", PY,
-       ('        if kind == "ticket" and args.outcome:\n            raise Fail(2,',
-        '        if False:\n            raise Fail(2,'))
+       ('    if kind == "ticket" and args.outcome:\n        raise Fail(2,',
+        '    if False:\n        raise Fail(2,'))
 mutant("the write's mtime not chosen", DP + "Foreign.test_inode_reuse_with_same_coarse_mtime_detected",
        PY, ("os.utime(fd, ns=(chosen, chosen))  # check: foreign-mtime",
             "pass  # check: foreign-mtime"))
@@ -233,6 +233,36 @@ mutant("no cost note on a shared grant", PE + "CostNote.test_shared_grant_prints
 mutant("preemption never flagged ignored", PE + "Preempt.test_ignored_after_grace", PY,
        ('if now["bt"] - h["preempt_since_bt"] > cfg["preempt_grace_min"] * 60:  '
         '# check: preempt-ignored', "if False:  # check: preempt-ignored"))
+# --- the command seam, ids, cancel, steppable verification, uid parity (08ad D4)
+SE = "test_seam."
+mutant("an entry id filed again makes a second entry", SE + "Ids.test_same_id_same_holder_returns_same_ticket",
+       PY, ('if existing is not None and existing["holder"] == holder:  # check: id-idempotent',
+            "if False:  # check: id-idempotent"))
+mutant("an entry id of any form taken", SE + "Ids.test_bad_id_form_refused_2", PY,
+       ("if not ENTRY_ID_RE.fullmatch(args.entry_id):  # check: id-form",
+        "if False:  # check: id-form"))
+mutant("a release of an ended id refused", SE + "Ids.test_release_of_ended_id_is_0", PY,
+       ('if oid in st.get("outcomes", {}):  # check: release-outcome',
+        "if False:  # check: release-outcome"))
+mutant("a reported hold cancelled", SE + "Cancel.test_cancel_claimed_without_unreported_refused", PY,
+       ('if h["claimed"] and not args.unreported:  # check: cancel-reported',
+        "if False:  # check: cancel-reported"))
+mutant("another account's PID attached", SE + "Uid.test_other_account_pid_refused", PY,
+       ("if uid != os.geteuid():  # check: target-uid", "if False:  # check: target-uid"))
+mutant("a body takes a reading", SE + "Seam.test_no_body_reads_or_sleeps", PY,
+       ("def renew_body(ctx, args):", "def renew_body(ctx, args):\n    take_reading(ctx.cfg)"))
+mutant("verification reads the local /proc", SE + "Verify.test_step_uses_injected_proc_view", PY,
+       ("alive = procs.start(pid) == rec_start  # check: verify-injected",
+        "alive = start_ticks(pid) == rec_start  # check: verify-injected"))
+mutant("the queue uncapped", SE + "Caps.test_ticket_cap_refused_7", PY,
+       ('if len(st["tickets"]) >= TICKETS_MAX:  # check: ticket-cap', "if False:  # check: ticket-cap"))
+mutant("holds uncapped", SE + "Caps.test_hold_cap_stops_grants", PY,
+       ('if len(st["holds"]) >= HOLDS_MAX: break  # check: hold-cap', "if False: break  # check: hold-cap"))
+mutant("controls kept in printed strings", SE + "Clean.test_status_strips_controls", PY,
+       ('s = "".join(ch for ch in str(s) if ch.isprintable())', "s = str(s)"))
+mutant("new ids 8 hex", SE + "Ids.test_new_ids_are_16_hex", PY,
+       ('"id": args.entry_id or ("g-" + secrets.token_hex(8)),  # check: long-ids',
+        '"id": args.entry_id or new_id("g-"),  # check: long-ids'))
 mutant("no reserve", E + "FitsBeside.test_fits_beside", PY,
        ('return reading["total"] - cfg["reserve_mib"]', 'return reading["total"]'))
 mutant("vram above the cap queued", E + "FitsBeside.test_vram_above_cap_refused", PY,
@@ -292,11 +322,11 @@ mutant("signal in an immediate grant ignored",
        ('    if code == 0:\n        if _SIGNALS:\n            return on_signal(d, cfg, x["id"], ours=True)',
         '    if code == 0:\n        if False:\n            return on_signal(d, cfg, x["id"], ours=True)'))
 mutant("timeout before grant", E + "Timeouts.test_wait_claims_grant_and_is_idempotent", PY,
-       ('            ctx.grant()\n            h = find(st["holds"], "id", tid)',
-        '            if now["bt"] >= deadline:\n'
-        '                return "timeout", find(st["holds"], "id", tid), '
+       ('    ctx.grant()\n    h = find(st["holds"], "id", tid)',
+        '    if now["bt"] >= deadline:\n'
+        '        return "timeout", find(st["holds"], "id", tid), '
         '{"head": [], "lines": [], "why": None}\n'
-        '            ctx.grant()\n            h = find(st["holds"], "id", tid)'))
+        '    ctx.grant()\n    h = find(st["holds"], "id", tid)'))
 mutant("sleep past the ticket's TTL", E + "Timeouts.test_poll_longer_than_ttl_keeps_the_ticket",
        PY, ('min(poll_s, nap_cap(extra["ttl_s"]), left)', "min(poll_s, left)"))
 mutant("unlisted memory not counted", E + "Accounting.test_unlisted_memory_counted", PY,
@@ -383,10 +413,10 @@ R = "test_run."
 mutant("liveness ignores start time", P + "Sweep2.test_reused_pid_is_dead", PY,
        ("            if got == start:", "            if got is not None:"))
 mutant("a zombie counts as alive", P + "Sweep2.test_zombie_is_dead", PY,
-       ('st[0] == "X" or (st[0] == "Z" and threads(pid) <= 1)', 'st[0] == "X"'))
+       ('st[0] == "X" or (st[0] == "Z" and threads(pid, root) <= 1)', 'st[0] == "X"'))
 mutant("a zombie with running threads counted dead",
        P + "Sweep2.test_zombie_with_running_threads_is_alive", PY,
-       ('(st[0] == "Z" and threads(pid) <= 1)', '(st[0] == "Z")'))
+       ('(st[0] == "Z" and threads(pid, root) <= 1)', '(st[0] == "Z")'))
 mutant("an unreadable entry read as gone", P + "Sweep2.test_unreadable_entry_is_unknown", PY,
        ("            return f.read()\n    except GONE:", "            return f.read()\n    except OSError:"))
 mutant("an unreadable command line read as gone",
@@ -405,7 +435,7 @@ mutant("break reads run logs under the lock", P + "RunLogs.test_break_reads_no_l
        PY, ("pid_views(d, h, Procs(), logs=False)", "pid_views(d, h, Procs())"))
 mutant("an unlistable /proc proves death",
        P + "Namespaces.test_unlistable_proc_makes_no_match_unknown", PY,
-       ('                self.unreadable = f"{HOST.proc} cannot be listed ({e.strerror})"',
+       ('                self.unreadable = f"{self.proc} cannot be listed ({e.strerror})"',
         "                pass"))
 mutant("the wrapper's log opened blocking", R + "RunLog.test_fifo_at_the_log_path", PY,
        ("os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK", "os.O_CREAT | os.O_NOFOLLOW"))
@@ -425,7 +455,7 @@ mutant("a foreign record checked as own", P + "Namespaces.test_nested_target_ali
 mutant("last-entry match", P + "Namespaces.test_nested_target_alive_by_its_tail", PY,
        ('tail = rec.get("nspid")', 'tail = [rec.get("pid")]'))
 mutant("resolution ignores start time", P + "Namespaces.test_tail_with_other_start_is_dead", PY,
-       ("if ns[-len(tail):] == tail and live_start(host_pid) == start:",
+       ("if ns[-len(tail):] == tail and live_start(host_pid, self.proc) == start:",
         "if ns[-len(tail):] == tail:"))
 mutant("resolved outside the initial namespace",
        P + "Namespaces.test_checker_outside_the_initial_namespace_is_unknown", PY,
@@ -455,7 +485,7 @@ mutant("no quarter of the estimate",
        P + "Overtime.test_threshold_is_a_quarter_of_a_long_estimate", PY,
        ("threshold = max(OVERTIME_MIN_S, 0.25 * est)", "threshold = OVERTIME_MIN_S"))
 mutant("renew does not warn", P + "Overtime.test_renew_warns_and_still_renews", PY,
-       ("        ot = overtime(hold, now)\n", "        ot = None\n"))
+       ("    ot = overtime(hold, now)\n", "    ot = None\n"))
 mutant("extend unbounded", P + "Overtime.test_extend_moves_the_end", PY,
        ('    bounded("--est-min", args.est_min, 0, WEEK_MIN, lo_open=True)\n    reading',
         "    reading"))
@@ -526,7 +556,7 @@ mutant("clean ended with no settle time",
         ""))
 mutant("an ended clean waiter told unknown",
        MS + "Clean.test_clean_head_that_cannot_clear_ends_and_frees_the_queue", PY,
-       ("            if t is None and ended_why(st, tid):", "            if False:"))
+       ("    if t is None and ended_why(st, tid):", "    if False:"))
 mutant("state kept at its old format", MS + "Format.test_state_is_written_as_this_format", PY,
        ('st["format"] = 3 if any(t.get("after") or t.get("after_ok") for t in st["tickets"]) else 2  # check: computed-format',
         "pass  # check: computed-format"))

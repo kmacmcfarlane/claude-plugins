@@ -322,12 +322,9 @@ class Refs(DepCase):
     def test_own_or_future_id_refused(self):
         """The new ticket's own id does not exist when it is filed, nor does any later one."""
         own = "g-00000000deadbeef"
-        real = GS.new_id
-        GS.new_id = lambda prefix: own
-        self.addCleanup(setattr, GS, "new_id", real)
-        code, data = self.req("b", "shared", 1000, 30, "--after", own)
+        # the new ticket's id given by --entry-id (08ad D4: new ids no longer come from new_id)
+        code, data = self.req("b", "shared", 1000, 30, "--after", own, "--entry-id", own)
         self.assertEqual(code, 7, data)
-        GS.new_id = real
         code, data = self.req("c", "shared", 1000, 30, "--after-ok", "g-ffffffff")
         self.assertEqual(code, 7, data)
         self.assertEqual(self.tickets(), {})
