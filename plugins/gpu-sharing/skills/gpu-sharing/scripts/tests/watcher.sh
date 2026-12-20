@@ -24,10 +24,14 @@ if [ "${1-}" = job ]; then
     if held $$; then seen=yes; break; fi
     sleep 0.1
   done
+  # ran.<job> is the test's readiness mark: with WATCH_SLOW the TERM trap is set before it
+  # is written, so a signal sent once the mark is seen always finds the trap in place
+  if [ -n "${WATCH_SLOW-}" ]; then
+    trap 'sleep 0.5; if held $$; then r=held; else r=free; fi; echo "$r" > "$WATCH_DIR/end.$job"; exit 143' TERM
+  fi
   echo "attached=$seen pid=$$" > "$WATCH_DIR/ran.$job"
   sed -i 1d "$pending"
   if [ -n "${WATCH_SLOW-}" ]; then
-    trap 'sleep 0.5; if held $$; then r=held; else r=free; fi; echo "$r" > "$WATCH_DIR/end.$job"; exit 143' TERM
     for _ in $(seq 600); do sleep 0.1; done
   fi
   exit 0

@@ -11,7 +11,6 @@ import shlex
 import signal
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -121,8 +120,9 @@ class SeriesDriver(HostCase):
     def driver(self, root=None, slow=False):
         # each run waits (bounded) until its wrapper has attached it, then keeps the state;
         # a slow one then runs until signalled, and records whether the hold was still
-        # there when it ended
-        tail = f"""trap 'sleep 0.5; if python3 {self.script} status --json | grep -q series; then echo held; else echo free; fi > {self.tmp}/end.$1; exit 143' TERM
+        # there when it ended. Its marks: up.<n> once its TERM trap is set, term.<n> when
+        # the trap starts (so the driver's EXIT trap is waiting for the run)
+        tail = f"""trap ': > {self.tmp}/term.$1; sleep 0.5; if python3 {self.script} status --json | grep -q series; then echo held; else echo free; fi > {self.tmp}/end.$1; exit 143' TERM
 echo up > {self.tmp}/up.$1
 for i in $(seq 600); do sleep 0.1; done
 """ if slow else ""
@@ -178,7 +178,7 @@ os.execv(sys.executable, [sys.executable, {self.script!r}] + sys.argv[1:])
 
     def test_signal_to_the_driver_alone_ends_the_job_before_the_release(self):
         p = self.start_bash(self.driver(slow=True))
-        self.until(lambda: (self.tmp / "up.1").exists(), within=20, what="the first run up")
+        self.until(lambda: (self.tmp / "up.1").exists(), what="the first run up")
         p.send_signal(signal.SIGTERM)  # the driver's PID only, not its group
         self.assertEqual(p.wait(timeout=60), 143)
         self.until(lambda: (self.tmp / "end.1").exists(), within=10, what="the job ended")
@@ -214,7 +214,7 @@ open({str(paused)!r}, "w").close()
 time.sleep(30)  # still running when the driver is signalled: H is not set yet
 """)
         p = self.start_bash(self.driver(str(self.tmp / "shim")))
-        self.until(paused.exists, within=20, what="the grant printed")
+        self.until(paused.exists, what="the grant printed")
         self.assertIn("series", self.holds())
         p.send_signal(signal.SIGTERM)  # the driver's PID only
         self.assertEqual(p.wait(timeout=30), 143)
@@ -222,9 +222,11 @@ time.sleep(30)  # still running when the driver is signalled: H is not set yet
 
     def test_a_second_signal_does_not_cut_the_exit_trap_short(self):
         p = self.start_bash(self.driver(slow=True))
-        self.until(lambda: (self.tmp / "up.1").exists(), within=20, what="the first run up")
+        self.until(lambda: (self.tmp / "up.1").exists(), what="the first run up")
         p.send_signal(signal.SIGTERM)
-        time.sleep(0.2)  # the job's own trap takes 0.5 s: the EXIT trap is still waiting
+        # the job's trap has started: the EXIT trap has signalled the run and waits for it,
+        # and the job's trap takes 0.5 s more
+        self.until(lambda: (self.tmp / "term.1").exists(), what="the job signalled")
         p.send_signal(signal.SIGTERM)  # a second signal while the EXIT trap waits for the run
         self.assertEqual(p.wait(timeout=60), 143)
         self.until(lambda: (self.tmp / "end.1").exists(), within=10, what="the job ended")
@@ -233,7 +235,7 @@ time.sleep(30)  # still running when the driver is signalled: H is not set yet
 
     def test_an_untrapped_fatal_signal_ends_the_job_before_the_release(self):
         p = self.start_bash(self.driver(slow=True))
-        self.until(lambda: (self.tmp / "up.1").exists(), within=20, what="the first run up")
+        self.until(lambda: (self.tmp / "up.1").exists(), what="the first run up")
         p.send_signal(signal.SIGUSR1)  # no trap names it: bash dies, its EXIT trap runs
         self.assertEqual(p.wait(timeout=60), -signal.SIGUSR1)
         self.until(lambda: (self.tmp / "end.1").exists(), within=10, what="the job ended")
@@ -282,7 +284,7 @@ class Watcher(HostCase):
         with open(self.tmp / "watcher.out", "wb") as out:
             p = subprocess.Popen(argv, env=env, stdout=out, stderr=subprocess.STDOUT)
         self.procs.append(p)
-        self.until(lambda: (wd / "ran.a").exists(), within=20, what="the job up")
+        self.until(lambda: (wd / "ran.a").exists(), what="the job up")
         p.send_signal(signal.SIGTERM)  # the watcher's PID only, not its group
         self.assertEqual(p.wait(timeout=60), 143)
         self.until(lambda: (wd / "end.a").exists(), within=10, what="the job ended")

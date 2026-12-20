@@ -70,7 +70,9 @@ class Real(unittest.TestCase):
         self.procs.append(p)
         return p
 
-    def wait_attached(self, n, within=10):
+    def wait_attached(self, n, within=60):
+        """The hold once n PIDs are attached: the readiness mark of a run, whose handlers
+        are set before its acquire. The bound is spent only on a failure."""
         end = time.monotonic() + within
         while time.monotonic() < end:
             holds = self.state()["holds"]
@@ -98,7 +100,7 @@ class Run(Real):
         roles = {r["role"]: r["pid"] for r in h["pids"]}
         self.assertEqual(roles["wrapper"], p.pid)
         p.send_signal(signal.SIGTERM)
-        p.communicate(timeout=10)
+        p.communicate(timeout=60)
         self.assertEqual(p.returncode, 143)
         self.assertTrue(gone(roles["job"]))
         self.assertEqual(self.state()["holds"], [])

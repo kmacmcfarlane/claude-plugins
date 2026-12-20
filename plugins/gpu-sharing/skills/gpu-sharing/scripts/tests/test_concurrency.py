@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -115,17 +116,17 @@ class Signals(Tmp):
                 marker = self.tmp / f"in-{sig.name}"
                 p = driver(["wait", "--dir", d, "--ticket", tid, "--timeout", 30, "--poll", 30],
                            GS_SAVE_DELAY=0.5, GS_SAVE_MARKER=marker)
-                end = time.monotonic() + 10
+                end = time.monotonic() + 60
                 while not marker.exists() and time.monotonic() < end:
                     time.sleep(0.01)
                 self.assertTrue(marker.exists())
                 p.send_signal(sig)
                 try:
-                    p.communicate(timeout=5)
+                    p.communicate(timeout=30)
                 except Exception:
                     p.kill()
                     p.communicate()
-                    self.fail("the waiter did not exit within 5 s of the signal")
+                    self.fail("the waiter did not exit within 30 s of the signal")
                 self.assertEqual(p.returncode, 128 + sig)
                 self.assertEqual(self.state(d)["tickets"], [])
 
@@ -133,12 +134,12 @@ class Signals(Tmp):
         """Run args through the driver, signal it inside its first locked save."""
         marker = self.tmp / f"in-{time.monotonic_ns()}"
         p = driver(args, GS_SAVE_DELAY=0.5, GS_SAVE_MARKER=marker)
-        end = time.monotonic() + 10
+        end = time.monotonic() + 60
         while not marker.exists() and time.monotonic() < end:
             time.sleep(0.01)
         self.assertTrue(marker.exists())
         p.send_signal(sig)
-        out, err = p.communicate(timeout=10)
+        out, err = p.communicate(timeout=30)
         return p.returncode, out + err
 
     def test_signal_on_a_claimed_hold_keeps_it(self):
@@ -188,16 +189,36 @@ class Signals(Tmp):
         self.assertEqual(self.state(d)["holds"], [])
 
     def test_signal_latency_while_sleeping(self):
+        """Signalled in a 30 s nap between polls, the waiter acts within seconds. The signal
+        goes once the ticket shows a poll after its request: the handlers were set before
+        the request, and the waiter is in (or entering) its nap, never still starting."""
         d = real_dir(self.tmp / "lat")
         self.run1(d, "request", "--holder", "a", "--purpose", "p", "--mode", "exclusive",
                   "--vram", 1000, "--est-min", 5)
         p = driver(["acquire", "--dir", d, "--holder", "b", "--purpose", "p", "--mode",
                     "exclusive", "--vram", 1000, "--est-min", 5, "--timeout", 60, "--poll", 30])
-        time.sleep(1.0)
+        self.addCleanup(p.wait, 5)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+
+        def polled():
+            try:
+                tickets = self.state(d)["tickets"]
+            except (OSError, ValueError):  # mid-replace: read again
+                return False
+            return any(t["holder"] == "b" and t["polled_bt"] != t["requested_bt"]
+                       for t in tickets)
+        end = time.monotonic() + 60
+        while not polled() and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertTrue(polled(), "the waiter never polled after its request")
         t0 = time.monotonic()
         p.send_signal(signal.SIGTERM)
-        p.communicate(timeout=4)
-        self.assertLess(time.monotonic() - t0, 1.5)
+        try:
+            p.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail("the waiter slept through the signal")
+        # well under the 30 s nap, with room for a loaded host
+        self.assertLess(time.monotonic() - t0, 10)
         self.assertEqual(p.returncode, 143)
         self.assertEqual(self.state(d)["tickets"], [])
 
