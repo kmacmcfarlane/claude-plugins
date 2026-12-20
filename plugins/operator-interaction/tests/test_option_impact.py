@@ -321,6 +321,145 @@ class Gallery(unittest.TestCase):
         self.assertIsNone(BARE_UNDO.search(imp))
 
 
+# Cost in time and quota (answer 416, item 3afc F5): agent work on a subscription is costed
+# in time and quota, so no round ask in the gallery (a card or block with an **A round costs:**
+# line or a review-cap tag) puts a dollar amount in its costs, and the review-cap example (§ 5)
+# names no dollars at all; Cost keeps real money (a bill, a purchase, a paid service) for other
+# decisions, so other cards are not read.
+DOLLAR = re.compile(r"\$[0-9]")
+DOLLAR_WORD = re.compile(r"\bdollars?\b")
+ROUND_SLOT = re.compile(r"\ba round: ([^*]*)")
+
+
+def cost_texts(body):
+    """A card's or block's cost texts: its **A round costs:** line, the Impact line's cost, each
+    option's cost facet and each Impact-table row's Cost cell."""
+    out = []
+    rows = impact_rows(body)
+    for line in body:
+        if line.startswith("**A round costs:**"):
+            out.append(line)
+        if line.startswith("**Impact:**") and " · cost: " in line:
+            out.append(line.split(" · cost: ", 1)[1])
+        fs = facets(line)
+        if fs:
+            out += [text for lab, text in fs if lab == "cost"]
+        if line in rows:
+            out.append(line.split("|")[5])
+    return out
+
+
+def is_round_ask(body):
+    """A card or block that asks for another round: it has an **A round costs:** line or a
+    review-cap tag."""
+    return any(x.startswith("**A round costs:**") or "template: review cap" in x for x in body)
+
+
+def section_5(text):
+    """The gallery's § 5, from its heading to the next heading."""
+    lines = text.splitlines()
+    k = next(i for i, x in enumerate(lines) if x.startswith("## 5. "))
+    end = next((i for i in range(k + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "\n".join(lines[k:end])
+
+
+def check_section_5(test, text):
+    """§ 5, the review-cap example, holds no dollar amount and no word dollar."""
+    sec = section_5(text)
+    test.assertIsNone(DOLLAR.search(sec), "gallery.md § 5: a $ amount")
+    test.assertIsNone(DOLLAR_WORD.search(sec), "gallery.md § 5: the word dollar")
+
+
+def check_no_dollar_cost(test, where, body):
+    """No cost text in a round ask holds a dollar amount; any other card is not read (real
+    money stays allowed there). Returns the number of texts read."""
+    if not is_round_ask(body):
+        return 0
+    texts = cost_texts(body)
+    for text in texts:
+        test.assertIsNone(DOLLAR.search(text), f"{where}: a $ amount in a cost: {text[:60]}")
+    return len(texts)
+
+
+class CostInTimeAndQuota(unittest.TestCase):
+
+    def test_no_gallery_cost_holds_a_dollar_amount(self):
+        seen = 0
+        for n, kind, body in views(GALLERY):
+            seen += check_no_dollar_cost(self, f"gallery.md:{n}", body)
+        self.assertGreaterEqual(seen, 3)
+        # the round slot of a review-cap list line too
+        slots = [m.group(1) for line in GALLERY.read_text().splitlines() if LIST_LINE.match(line)
+                 for m in ROUND_SLOT.finditer(line)]
+        self.assertGreaterEqual(len(slots), 1)
+        for s in slots:
+            self.assertIsNone(DOLLAR.search(s), s)
+
+    def test_the_review_cap_card_costs_a_round_in_time_and_quota(self):
+        n, kind, body = next(v for v in views(GALLERY) if v[2][0].startswith("**48 — "))
+        self.assertIn("*template: review cap*", body[0])
+        rc = next(x for x in body if x.startswith("**A round costs:**"))
+        self.assertIn("about 20 minutes a round here", rc)
+        self.assertIn("weekly quota is 62% used", rc)
+
+    def test_the_facet_and_the_ruling_are_stated(self):
+        flat = " ".join(RENDERING.read_text().split())
+        self.assertIn("build time, quota, real money (a bill, a purchase, a paid service)", flat)
+        self.assertIn("Agent work on a subscription is costed in time and quota, not in list-price dollars.", flat)
+        flat_w = " ".join(WORKSHEET.read_text().split())
+        self.assertIn("build time, quota, real money (a bill, a purchase, a paid service)", flat_w)
+        self.assertIn("the caller's quota reading, when it has one", flat_w)
+        self.assertNotIn("the caller's budget", flat_w)
+        rulings = " ".join((REFS / "rulings.md").read_text().split())
+        self.assertIn("- **Cost in time and quota** (2026-12-20, answer 416, item 3afc; that Cost keeps real money "
+                      "is OQ7 (a), decided by the librarian, not the operator's) — ", rulings)
+        self.assertIn("Not taken: money dropped from the facet altogether (OQ7 (b)).", rulings)
+
+    def test_the_review_cap_example_names_no_dollars(self):
+        text = GALLERY.read_text()
+        check_section_5(self, text)
+        self.assertIn("**48 — ", section_5(text))
+        # mutants: card 48's old cons line restored, and the word dollar back in the situation
+        good = "  *cons: about 20 minutes more, and the change lands a round later*"
+        self.assertEqual(text.count(good), 1)
+        for old, new in ((good, "  *cons: up to $9 more, and the change lands a round later*"),
+                         ("has had four counted reviews", "has spent the dollar amount set for it")):
+            with self.subTest(mutant=new):
+                self.assertIn(old, text)
+                with self.assertRaises(AssertionError):
+                    check_section_5(self, text.replace(old, new))
+        # a dollar after § 5 is outside it
+        check_section_5(self, text.replace("## 6. A preference", "## 6. A preference\n\n$5 a dollar"))
+
+    def test_real_money_outside_a_round_ask_is_not_read(self):
+        bill = ["**60 — Buy the bigger runner?**", "**Impact:** later: w · reach: r · cost: (a) $40 a month",
+                "- **(a) Buy it**", "  *→ builds finish sooner · cost: $40 a month*"]
+        self.assertEqual(check_no_dollar_cost(self, "bill", bill), 0)
+        # the same card tagged as a review cap is read, and caught
+        with self.assertRaises(AssertionError):
+            check_no_dollar_cost(self, "mutant", [bill[0] + " · *template: review cap*"] + bill[1:])
+
+    def test_the_old_dollar_card_is_caught(self):
+        # mutant: card 48's old dollar cost restored, on its option and on its round line
+        n, kind, body = next(v for v in views(GALLERY) if v[2][0].startswith("**48 — "))
+        self.assertGreaterEqual(check_no_dollar_cost(self, "good", body), 3)
+        k = next(i for i, x in enumerate(body) if x.startswith("- **(a) "))
+        for i, old in ((k + 1, "  *→ the counter is saved with the job, so a failing job stops after five tries "
+                               "even across a restart · cost: about $4 a round, up to $9 more*"),
+                       (next(i for i, x in enumerate(body) if x.startswith("**A round costs:**")),
+                        "**A round costs:** *spent $21 of $20, about 4% of a week's quota. The next round "
+                        "costs about $4 and 20 minutes.*")):
+            mutant = list(body)
+            mutant[i] = old
+            with self.assertRaises(AssertionError):
+                check_no_dollar_cost(self, "mutant", mutant)
+        # and a round-ask block's Cost cell
+        with self.assertRaises(AssertionError):
+            check_no_dollar_cost(self, "mutant", ["| Impact | Effect | Reach | Undo | Cost |", "|---|---|---|---|---|",
+                                                  "| (a) X | y | — | — | $4 a round |",
+                                                  "**A round costs:** *about 20 minutes a round*"])
+
+
 # Impact names the system (answer 259), the mechanism (268), and label echoes (269)
 REPLIES = REFS / "replies.md"
 PROCESS = re.compile(r"(?i)\b(review|comment|round|your attention)\b")

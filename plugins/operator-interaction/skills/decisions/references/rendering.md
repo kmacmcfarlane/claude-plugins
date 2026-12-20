@@ -24,7 +24,9 @@ order:
 | **Wait** | what waiting costs, and what it blocks; the only facet for effects on the process (a review comment held, a round, a session blocked) | `later: …` |
 | **Reach** | who or what in and around that system is affected: users, consumers, deploys, which repos, the public | `reach: …` |
 | **Undo** | shown only for an option that is one-way or costly to undo: how it is reversed and at what cost, or that it cannot be and why | `⚠ undo: …` |
-| **Cost** | build time, money, quota; the operator's time where an option asks them to act; their attention only on a round ask | `cost: …` |
+| **Cost** | build time, quota, real money (a bill, a purchase, a paid service); the operator's time where an option asks them to act; their attention only on a round ask | `cost: …` |
+
+Agent work on a subscription is costed in time and quota, not in list-price dollars.
 
 The smallest view shows the recommended option's effect; each larger view adds facets in
 that order:
