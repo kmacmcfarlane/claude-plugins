@@ -13,7 +13,10 @@ whole set before anything is filed.
 This test holds the text that says so: artifacts' Features template and its filing
 columns, gates' G3 lines and § 3, state's filing list (step 2's command, step 5's check,
 the close renumbered to step 6), a filing cut short, a moved series past G3 and § Older
-series, the review brief's G3 listing, and the foundation and dev-cycle SKILL.md pointers.
+series, a reopen's G3 re-run filing (R3 and After a later reopen: new rows by step 2,
+revised rows never re-filed but named for a reshape, their own items no duplicates) and
+moves' matching sentence, the review brief's G3 listing of every open status, and the
+foundation and dev-cycle SKILL.md pointers.
 Every check is proved by a mutant applied to an in-memory copy of the text. Standard
 library only. Run from plugins/dev-flow:
 
@@ -32,7 +35,8 @@ F_SKILL = "foundation/SKILL.md"
 STATE = "foundation/references/state.md"
 GATES = "foundation/references/gates.md"
 ARTS = "foundation/references/artifacts.md"
-FILES = [DC, REVIEW, F_SKILL, STATE, GATES, ARTS]
+MOVES = "foundation/references/moves.md"
+FILES = [DC, REVIEW, F_SKILL, STATE, GATES, ARTS, MOVES]
 
 
 def load():
@@ -71,7 +75,10 @@ SCOPES = {
     "filing": ("- **After gate G3 is approved**", "- **After an adopt**"),
     "cutshort": ("- **A filing cut short.**", "- **A moved series past G3.**"),
     "moved": ("- **A moved series past G3.**", "- **Factored-out aspects**"),
-    "nostore": ("- **After a later reopen**", "## Landing\n"),
+    "nostore": ("record, and the Report lists the features", "## Landing\n"),
+    "later": ("- **After a later reopen**", "With no store, the Foundation block"),
+    "reopens": ("## Reopens", "## The work item"),
+    "moves_after": ("A reopen after gate G3, once features are filed", "A reopen found inside"),
     "older": ("## Older series", "**Adoption.**"),
     "planrev": ("**A foundation series** (its", "A `NEEDS_CHANGES` goes back to the plan"),
     "fstep4": ("## Step 4 — Phased plan", "## Step 5 — File the work"),
@@ -135,14 +142,17 @@ PRESENT = [
     ("step 2: exactly the rows", STATE, "filing",
      "2. File exactly the rows of the plan serial's Features table, in the table's order, "
      "each from its filing columns", None),
-    ("step 2: title, type, priority", STATE, "filing",
-     "$WI add \"<Title>\" -t <Type> -p <Priority> --parent <id> --short-display-name "
-     "\"<Name>\"", None),
-    ("step 2: the description", STATE, "filing",
-     "--desc \"<Acceptance, with its ids>. " + POINTER + "\"", None),
+    ("step 2: title and name single-quoted", STATE, "filing",
+     "$WI add '<Title>' -t <Type> -p <Priority> --parent <id> --short-display-name "
+     "'<Name>'", ("'<Title>'", "\"<Title>\"")),
     ("step 2: deps from the filed rows", STATE, "filing",
-     "--dep <each entry in Deps: an earlier row's filed id, or the existing id> --json",
-     None),
+     "--dep <each entry in Deps: an earlier row's filed id, or the existing id>", None),
+    ("step 2: the description on stdin", STATE, "filing",
+     "--desc - --json <<'DESC'", ("<<'DESC'", "<<DESC")),
+    ("step 2: the description line", STATE, "filing",
+     "<Acceptance, with its ids>. " + POINTER + "\n     DESC", None),
+    ("step 2: nothing in a cell is run", STATE, "filing",
+     "so a backtick or `$` in a cell is never run", None),
     ("step 2: nothing outside the table", STATE, "filing",
      "Nothing is filed that the table does not hold", None),
     ("step 2: a change is a new serial and a G3 re-run", STATE, "filing",
@@ -157,6 +167,8 @@ PRESENT = [
      "depending on the item each entry in its Deps names", None),
     ("step 5: a gap filed", STATE, "filing",
      "A row with none is filed now, by step 2's command", None),
+    ("step 5: a late row groomed", STATE, "filing",
+     "and groomed by step 3 when a hold blocks it", None),
     ("step 5: a missing dep added", STATE, "filing",
      "a missing dep is added with `$WI set <item> deps <its deps>,<dep>`", None),
     ("step 5: two items reported", STATE, "filing",
@@ -166,7 +178,7 @@ PRESENT = [
      "6. `$WI done <plan item> --note <series path>`", None),
     ("cut short: by row", STATE, "cutshort",
      "filing only the rows step 5's check finds with no item", None),
-    ("cut short: the check and the close", STATE, "cutshort", "then steps 5 and 6.", None),
+    ("cut short: groom, check and close", STATE, "cutshort", "then steps 3–6.", None),
     ("moved: steps 2–6", STATE, "moved", "run steps 2–6 above under the new item", None),
     ("no store: the rows' filing columns", STATE, "nostore",
      "the Report lists the features to file by hand, each with its row's filing columns",
@@ -178,10 +190,35 @@ PRESENT = [
      None),
     ("older: past G3 left as it is", STATE, "older",
      "One past G3 is left as it is", None),
+    ("older: matched by title, else by reading", STATE, "older",
+     "by its Feature cell as the title, else by reading those items (`$WI show <id>`)",
+     (", else by reading those items (`$WI show <id>`)", "")),
+    ("older: an unsettled row reported, not filed", STATE, "older",
+     "a row it cannot settle either way is named in the Report and not filed", None),
+    ("older: a long Feature cell gets a short title", STATE, "older",
+     "a short title of at most 120 characters when the cell is longer", None),
+    # a reopen after G3: its filing agrees with steps 2 and 5
+    ("R3: step 5's check on the named rows", STATE, "reopens",
+     "step 5's check (§ The work item, After gate G3 is approved), limited to the rows the "
+     "impact list names, finds a row with a new `F<n>` and no item", None),
+    ("later reopen: the named rows", STATE, "later",
+     "on the rows of the reopen serial's Features table that the impact list names", None),
+    ("later reopen: a new row by step 2", STATE, "later",
+     "A row with a new `F<n>` and no item is filed by step 2's command", None),
+    ("later reopen: a revised row never re-filed", STATE, "later",
+     "A revised row whose `F<n>` already has an item is never filed again", None),
+    ("later reopen: reshape pending", STATE, "later",
+     "the Report names it `revised, reshape pending`", None),
+    ("G3 re-run: a revised row's own item exempt", GATES, "g3",
+     "at a G3 re-run, a revised row's own item (the one its `F<n>` already has) is not a "
+     "duplicate", None),
+    ("moves: new filed, revised for a reshape", MOVES, "moves_after",
+     "its own record files the new ones after its landing and names the revised ones for a "
+     "reshape", None),
     # the review brief's G3 listing
     ("review brief: the G3 listing", REVIEW, "planrev",
-     "<at gate G3:> The store's open items, for the duplicate check (`$WI ls --json`: each "
-     "item's id, title and status):", None),
+     "<at gate G3:> The store's open items, for the duplicate check (`$WI ls --status "
+     "todo,doing,blocked,grooming,parked --json`: each item's id, title and status):", None),
     ("review brief: the no-store line", REVIEW, "planrev",
      "<the listing | no store: the duplicate check is skipped>", None),
     ("review brief: G3 alone", REVIEW, "planrev",
@@ -209,7 +246,22 @@ ABSENT = [
     ("no separate manifest", ARTS, None, "## Filing manifest"),
     ("no separate manifest (state)", STATE, None, "manifest"),
     ("no separate manifest (gates)", GATES, None, "manifest"),
+    ("the old R3 found", STATE, "reopens", "the revised features are not all filed"),
+    ("the old later-reopen filing", STATE, "later",
+     "files the revised features the impact list names"),
+    ("no double-quoted title", STATE, "filing", "$WI add \"<Title>\""),
+    ("no description in an argument", STATE, "filing", "--desc \"<Acceptance"),
+    ("the old cut-short steps", STATE, "cutshort", "then steps 5 and 6"),
 ]
+
+# The open statuses of a work-item store: every status but done and dropped (parked is open).
+OPEN = {"todo", "doing", "blocked", "grooming", "parked"}
+
+
+def listed_statuses(texts):
+    m = re.search(r"`\$WI ls --status\s+([a-z,]+) --json`", scoped(texts, REVIEW, "planrev"))
+    return set(m.group(1).split(",")) if m else set()
+
 
 FILING_ORDER = ["2. File exactly the rows", "4. File each factored-out aspect",
                 "5. **The filing check**", "6. `$WI done <plan item>"]
@@ -236,13 +288,15 @@ def problems(texts):
     for key, f, scope, phrase in ABSENT:
         if flat(phrase) in flat(scoped(texts, f, scope)):
             out.append(key)
+    if listed_statuses(texts) != OPEN:
+        out.append("the open statuses")
     if header(texts) != COLUMNS:
         out.append("the Features header")
     idx = [first(scoped(texts, STATE, "filing"), p) for p in FILING_ORDER]
     if not (all(i >= 0 for i in idx) and idx == sorted(idx)):
         out.append("the filing order")
     # The pointer the filing writes is the one the check reads, and the one artifacts names.
-    cmd = re.search(r'--desc "<Acceptance, with its ids>\. (test plan: [^"]*)"',
+    cmd = re.search(r"<<'DESC'\n\s*<Acceptance, with its ids>\. (test plan: [^\n]*)\n\s*DESC",
                     scoped(texts, STATE, "filing"))
     if not cmd or cmd.group(1) != POINTER or "`" + POINTER + "`" not in scoped(
             texts, ARTS, "features"):
@@ -302,6 +356,20 @@ class TestMutants(unittest.TestCase):
                     line, line.replace(f" {col} |", "", 1), 1))
                 self.assertIn("the Features header", problems(texts))
 
+    def test_each_status_dropped(self):
+        line = "--status\ntodo,doing,blocked,grooming,parked --json"
+        self.assertIn(line, self.texts[REVIEW])
+        for st in sorted(OPEN):
+            with self.subTest(st):
+                kept = ",".join(x for x in "todo,doing,blocked,grooming,parked".split(",")
+                                if x != st)
+                texts = with_file(self.texts, REVIEW, self.texts[REVIEW].replace(
+                    line, "--status\n" + kept + " --json", 1))
+                self.assertIn("the open statuses", problems(texts))
+        texts = with_file(self.texts, REVIEW, self.texts[REVIEW].replace(
+            line, "--status\ntodo,doing,blocked,grooming,parked,done --json", 1))
+        self.assertIn("the open statuses", problems(texts))
+
     def test_check_before_filing(self):
         s = mutate(self.texts[STATE], "5. **The filing check**", "5. **The check**")
         s = mutate(s, "2. File exactly the rows", "2. **The filing check** File exactly the "
@@ -316,8 +384,8 @@ class TestMutants(unittest.TestCase):
 
     def test_pointer_differs(self):
         for f, old, new in (
-            (STATE, "--desc \"<Acceptance, with its ids>. " + POINTER + "\"",
-             "--desc \"<Acceptance, with its ids>. test plan: <series path> F<n>\""),
+            (STATE, "<Acceptance, with its ids>. " + POINTER,
+             "<Acceptance, with its ids>. test plan: <series path> F<n>"),
             (ARTS, "then `" + POINTER + "`", "then `test plan: F<n>`"),
         ):
             with self.subTest(f):

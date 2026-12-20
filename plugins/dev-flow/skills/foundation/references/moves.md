@@ -78,8 +78,9 @@ change to the terms, and its reopen serial revises both.
    (`references/state.md` § Reopens, R2): a reopen re-lands, never a feature.
 
 A reopen after gate G3, once features are filed, is the same procedure; the features its
-impact list names are the ones to revise, filed by its own record after its landing
-(`references/state.md` § Reopens, R3), so the landed docs follow.
+impact list names are the ones to revise: its own record files the new ones after its
+landing and names the revised ones for a reshape (`references/state.md` § The work item,
+After a later reopen), so the landed docs follow.
 A reopen found inside a feature's build is raised by the build: under a foundation,
 `dev-cycle`'s implementer and reviewer briefs report it as a `REOPEN:` line, never a fix,
 and its orchestrator, or a librarian through its channel, raises it to the operator with the

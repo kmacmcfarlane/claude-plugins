@@ -397,8 +397,8 @@ the foundation bullet) is reviewed one gate at a time. Add to What to do:
    After a reopen, review the reopen serial and what its impact list names, not the
    whole phase.
 <the gate's checklist, verbatim>
-<at gate G3:> The store's open items, for the duplicate check (`$WI ls --json`: each
-item's id, title and status):
+<at gate G3:> The store's open items, for the duplicate check (`$WI ls --status
+todo,doing,blocked,grooming,parked --json`: each item's id, title and status):
 <the listing | no store: the duplicate check is skipped>
 ```
 
