@@ -219,7 +219,8 @@ the plan agent revises, by a new serial.
   2. **The loop.** The loop starts wherever the `foundation` skill's `references/state.md`
      § Finding the place puts it, never at the Frame unconditionally, and goes on until
      that table says finished, or awaiting a hand edit (its rows 4a and 14a: nothing
-     runs, and the run ends on U's handoff, which names the item). At each step it reads the table (first match wins); a
+     runs but U's handoff, rewritten to name every item still awaiting, and the run ends
+     there). At each step it reads the table (first match wins); a
      reopen's record reads that file's § Reopens instead, rows R1–R4, and ends at
      R4. Then:
      - **The pair.** Keep the record's last pair when its ref is `<U>:<the step § Finding

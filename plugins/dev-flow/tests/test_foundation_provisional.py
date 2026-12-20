@@ -259,9 +259,19 @@ PRESENT = [
     ("hand edit: the marker", STATE, "handedit",
      "$WI note <id> -- \"awaiting a hand edit: <slug> F<n> reshape[ after <reopen serial>] "
      "(set desc exit 3)\"", None),
-    ("hand edit: the handoff wording", STATE, "handedit",
-     "$WI handoff <U | R> --next \"hand-edit item <id>'s description so its first paragraph "
-     "ends with § Features, F<n>, the record kept below it;", None),
+    ("hand edit: the handoff names every waiting item", STATE, "handedit",
+     "$WI handoff <U | R> --next \"awaiting a hand edit: <for each item still awaiting: <id> "
+     "(F<n>), first paragraph", None),
+    ("hand edit: the exact first paragraph", STATE, "handedit",
+     "first paragraph '<Acceptance, with its ids>. test plan: <series path> § Features, "
+     "F<n>'", None),
+    ("hand edit: the record kept below", STATE, "handedit",
+     "write that first paragraph, the record kept below it", None),
+    ("hand edit: the handoff written from the test", STATE, "handedit",
+     "**The handoff.** `wi handoff --next` replaces the line, so it is written in one place, "
+     "from the test: rows 4a and 14a write it on U, and R4 on R", None),
+    ("hand edit: an exit 3 writes only the marker", STATE, "handedit",
+     "An exit 3 writes the first on the item, and nothing else", None),
     ("hand edit: the one test, its readers", STATE, "handedit",
      "the one test every reader applies: step 2 on a resume, step 5, a filing cut short and "
      "step 6", None),
@@ -292,8 +302,15 @@ PRESENT = [
      "| 14a | full, `G3 passed`, the foundation item not done, and an item awaiting a hand "
      "edit", None),
     ("rows: the run ends on U's handoff", STATE, "rows",
-     "awaiting a hand edit: nothing runs, and the run ends on U's handoff, which names the "
-     "item |\n| 15 |", None),
+     "awaiting a hand edit: nothing runs but U's handoff, rewritten from the test to name "
+     "every item still awaiting (§ Provisional features, Awaiting a hand edit); the run ends "
+     "there |\n| 15 |", None),
+    ("row 4a: the handoff rewritten", STATE, "rows",
+     "the run ends there |\n| 5 |", None),
+    ("R4: R's handoff rewritten", STATE, "reopens",
+     "R's handoff is rewritten from the test to name every item still awaiting", None),
+    ("dev-cycle loop: every waiting item", DC, "dcloop",
+     "runs but U's handoff, rewritten to name every item still awaiting", None),
     ("dev-cycle loop: ends while awaiting", DC, "dcloop",
      "that table says finished, or awaiting a hand edit (its rows 4a and 14a", None),
     ("dev-cycle close: none while awaiting", DC, "dcclose",
@@ -312,9 +329,14 @@ PRESENT = [
     ("R4: removed rows still named", STATE, "reopens",
      "and each removed row `removed, drop pending (item <id>)`", None),
     ("R4: a done item named", STATE, "reopens",
-     "each whose item is done `reshape not run: item <id> is done`", None),
+     "each whose item is closed (done or dropped) `reshape not run: item <id> is <status>`",
+     None),
     ("later: a done item named", STATE, "later",
-     "one whose item is done `reshape not run: item <id> is done`", None),
+     "one whose item is closed (done or dropped) `reshape not run: item <id> is <status>`",
+     None),
+    ("step 3: a hold appended once", STATE, "filing",
+     "An item whose grooming text already holds the hold is left as it is, so a resume "
+     "never appends it twice.", None),
     ("step 3: filed or reshaped, groomed", STATE, "filing",
      "3. Put each row's item that a hold blocks, filed or reshaped, to `$WI groom", None),
     ("R3: groomed, filed or reshaped", STATE, "reopens",
@@ -462,6 +484,11 @@ ABSENT = [
     ("no set desc re-run after the edit", STATE, "handedit", "set desc` runs again"),
     ("no grooming text lost", STATE, "filing",
      "an item already in grooming is groomed again with the hold alone"),
+    ("no hold appended on every resume", STATE, "filing",
+     "each resume appends the hold again"),
+    ("no handoff at the exit 3", STATE, "handedit",
+     "An exit 3 writes the first on the item, and a handoff"),
+    ("no done-only closed rows", STATE, "reopens", "each whose item is done `reshape not run"),
     ("no unpark of any parked item", STATE, "reshape",
      "`$WI unpark` only while the item is parked;"),
     ("no R3 on every reshape row", STATE, "reopens",
