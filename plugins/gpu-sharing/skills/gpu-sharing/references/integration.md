@@ -71,6 +71,16 @@ ExecStopPost=-<host copy path> release --holder unit:%n --verify-timeout 30
   read the line's output in the unit's journal, and `status` shows whether the hold is gone.
   A hold left behind holds only dead PIDs, and the next command that can use the state dir
   reclaims it.
+- **Its outcome:** the plain `release` above records `released`, so a ticket filed
+  `--after-ok` the unit's hold always ends with exit 13 (SKILL.md § Dependencies). A unit
+  whose dependents need its success releases with the job's own result instead: systemd
+  passes `ExecStopPost=` the main process's end in `$EXIT_CODE` and `$EXIT_STATUS`
+  (https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html), and `$$` hands
+  a literal `$` to the shell, so the job exiting 0 records `ok` and any other end `failed`:
+
+  ```ini
+  ExecStopPost=-/bin/sh -c 'o=failed; [ "$$EXIT_CODE" = exited ] && [ "$$EXIT_STATUS" = 0 ] && o=ok; exec <host copy path> release --holder unit:%n --outcome "$$o" --verify-timeout 30'
+  ```
 
 ### A unit that is one run of a series
 
@@ -144,6 +154,7 @@ for run in <runs>; do
   case $? in
     0) ;;
     10) gpu_share release --id "$H" >/dev/null; H=; take || exit 1 ;;  # yield at this break
+    11) gpu_share release --id "$H" >/dev/null; H=; take || exit 1 ;;  # preempted: yield at this break
     12) echo "the series' hold is gone: stopping" >&2; H=; exit 1 ;;
     *) exit 1 ;;
   esac
@@ -151,11 +162,14 @@ done
 ```
 
 **Yielding at a break.** Between two runs the driver calls `renew`. Exit 10 asks it to yield:
-someone waiting at the head of the queue could run if this hold gave way, so the driver
-releases, and its next `acquire` waits its turn behind them. That exit code arrives with a
-later feature of this plugin (the yield signals); until then `renew` never returns 10, a
-waiting ticket is served when the series ends, and the branch above stays idle. Exit 12
-means the hold is gone (reclaimed or broken): stop starting runs under it.
+the ticket at the head of the queue could run if this hold gave way, so the driver releases,
+and its next `acquire` waits its turn behind it. Exit 11 asks the same with more weight: a
+higher-priority ticket filed `--preempt`, and this hold is `--preemptible` (add
+`--preemptible` to the `acquire` line to offer it); the driver yields the same way, and one
+that ran on would be flagged `PREEMPTION IGNORED` in `status` for the operator. A driver
+whose runs must not be split can skip the release on 10; with no ticket waiting, `renew`
+exits 0 and the driver keeps the card (`protocol.md` § Yield). Exit 12 means the hold is
+gone (reclaimed or broken): stop starting runs under it.
 
 **Its outcome.** The EXIT trap releases with `--outcome ok` when the driver exits 0 and every
 run exited 0, and `--outcome failed` otherwise (a signal included), so a ticket filed

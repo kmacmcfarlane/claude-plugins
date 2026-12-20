@@ -52,7 +52,8 @@ control characters, since they are printed to agents. The PIDs attached to a hol
 described in § Processes.
 
 A ticket also carries `after` and `after_ok`, the ids it waits on (§ Dependencies; at most 16
-in all, dropped when it is granted). The state's own fields beside the holds and tickets:
+in all, dropped when it is granted), and the yield fields `preempt`, `preemptible` and
+`cost_note` when given (§ Yield). The state's own fields beside the holds and tickets:
 
 | Field | What it is |
 |---|---|
@@ -235,6 +236,64 @@ its outcome); the `behind` counts and the head's reason leave such tickets out.
 it releases. It still has one ticket at most. `wait` on such a ticket while the holder still
 holds an id the ticket names exits 7, `release <id> first` (`acquire` and `run` cancel the
 ticket as they do at a timeout), so a holder never waits while holding.
+
+## Yield
+
+`renew` asks a hold in the way to give the card up at its next break. Nothing is ever killed
+or released by the scheduler: the holder releases, or it does not and the operator decides.
+Every value is computed under the lock at the call, from the live queue and the reading.
+
+**The head** is the first ticket in queue order whose dependencies are met; a ticket still
+waiting on its dependencies asks no one to yield. When the head can run now (the next grant
+pass grants it), or the reading failed, nobody is asked.
+
+**The head's blockers B:**
+
+- an exclusive head: every hold;
+- a shared head behind an exclusive hold: that hold;
+- a shared head the gate holds back: the holds the gate reads that run at a higher priority
+  than the head;
+- a shared head that does not fit the accounting: every hold;
+- a shared head that fits the accounting and fails only the measured guard: none (the
+  memory no hold accounts for is the operator's matter, shown in `status`).
+
+**The holds in B are asked only if the head would then fit:** `Σ(the other holds' charges) +
+U_whatif + vram_T ≤ total − reserve`, every hold outside B counted at its charge (§ The grant
+pass, strict order). On a sighted reading `U_whatif = min(U, the least u_at_grant among the
+holds in B)`, leaving out a hold granted on a blind reading: the memory no hold accounts for
+as it was before those holds began, so an app server's temporary memory beside them (a
+render it serves for one of them) is not counted as permanent. On a blind reading
+`U_whatif = max(0, U − Σ over B of vram)`, since a blind U counts their use. This what-if
+decides only who is asked to yield; every grant uses the live U.
+
+**The codes** a hold in B gets from `renew`, the lease renewed either way:
+
+- **0** when the hold runs at a higher priority than the head: a lower-priority ticket never
+  asks a higher-priority hold to yield;
+- **11** when the head carries `--preempt`, its priority is strictly higher than the hold's,
+  and the hold is `--preemptible`;
+- **10** otherwise: a ticket waits behind you and could run if you yielded.
+
+A hold outside B gets 0, and so does every hold when B does not let the head fit.
+
+**Unservable.** A head with `vram_T + U_whatif (B = every hold) > total − reserve` could not
+fit even if every hold ended: no hold is asked to yield for it, and `request` (in its
+warning) and `status` (under the ticket) flag it `unservable`. It waits until memory no hold
+accounts for is freed, or until its `--max-wait`.
+
+**Preemption ignored.** Every sweep keeps `preempt_since_bt` on each hold: set when the hold
+first gets 11's condition, dropped when that lapses (the ticket granted, gone, or no longer
+the head); a failed reading changes nothing. Past `preempt_grace_min` (default 15 min)
+`status` flags the hold `PREEMPTION IGNORED`, and the operator decides
+(`references/recovery.md`).
+
+**Cost note.** `--cost-note T` on a ticket stays on its hold, and is printed (`beside
+<holder>: T`) on every shared grant made beside that hold, and in `status`.
+
+A ticket carries `preempt` until it is granted; a ticket and its hold carry `preemptible`
+and `cost_note` when given; a hold carries `preempt_since_bt` while it is asked with 11. An
+older script ignores all four, so they leave the format unchanged (§ Versions): such a
+script grants by the older rules and asks no one to yield.
 
 ## Readings
 
@@ -527,9 +586,10 @@ pattern. A kernel without pidfd refuses.
 `format` in `state.json` is computed at every write: 3 while any ticket carries `after` or
 `after_ok`, else 2. A ticket an older script filed has neither field and counts as having no
 dependency. A script refuses a state of a higher format than its own (exit 9, left
-untouched), and an older script knows no dependencies: it would grant past them. So while a
-dependent ticket waits, every older script on the host (a session's plugin, the host copy) is
-refused, and once none waits it works again, at format 2. The other fields added with
+untouched), and an older script knows no dependencies: it would grant past them. So while any
+queued ticket carries dependencies (one whose dependencies are met but that is still queued
+included), every older script on the host (a session's plugin, the host copy) is refused,
+and once no queued ticket carries any it works again, at format 2. The other fields added with
 dependencies (`outcomes`, the identity fields, `foreign_bt`, `ended`'s codes) are safe for an
 older script to ignore and are passed through by its writes.
 
@@ -574,6 +634,7 @@ number in its range, or every command refuses the config (exit 8).
 | `total_mib` | from the reading | pins the card's size (above `reserve_mib`, up to 16777216) |
 | `device` | 0 | the device index the reading commands query (0 to 1023) |
 | `verify_timeout_s` | 60 | how long `release` watches the memory leave (0 to 3600) |
+| `preempt_grace_min` | 15 | how long a hold asked to yield with 11 runs on before `status` flags it (§ Yield; 1 to 1440) |
 | `probes` | none | `inspect`'s probes (§ Inspect): at most 16, each timeout above 0 and at most 60 s |
 | `smi_cmd`, `apps_cmd` | `nvidia-smi` memory queries | argv lists; `{device}` is filled in; the first word an absolute path or a bare name found on `PATH`, held to the probes' folder rule (§ Readings) |
 

@@ -156,7 +156,9 @@ R="<plugin root>"; case $R in /*) ssh -o BatchMode=yes -o ConnectTimeout=30 <inf
 
 `<host copy path>` is an absolute path with no `'` in it (the host's shell reads it inside
 single quotes), in a folder only the operator's
-account can write. A stale copy is caught by the state's format: when a newer script has
-written the state in a newer format, the old copy refuses with exit 9 (update the plugin),
-and the refresh above is the fix. Between refreshes, a copy and the session's script on the
-same format share the one state dir safely.
+account can write. A stale copy is caught only while the state is in a format newer than its
+own: while any queued ticket carries dependencies (`protocol.md` § Versions), the old copy
+refuses with exit 9 (update the plugin), and the refresh above is the fix. At other times
+nothing refuses it: it shares the one state dir safely, but grants and answers by its own,
+older rules (no priority gate or yield signals, say, if it predates them), so refresh it
+after every plugin update rather than waiting for an exit 9.

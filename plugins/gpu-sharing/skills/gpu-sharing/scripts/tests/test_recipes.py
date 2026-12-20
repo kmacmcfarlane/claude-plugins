@@ -117,7 +117,7 @@ class SeriesUnit(HostCase):
 
 
 class SeriesDriver(HostCase):
-    def driver(self, root=None, slow=False):
+    def driver(self, root=None, slow=False, extra=""):
         # each run waits (bounded) until its wrapper has attached it, then keeps the state;
         # a slow one then runs until signalled, and records whether the hold was still
         # there when it ended. Its marks: up.<n> once its TERM trap is set, term.<n> when
@@ -132,6 +132,7 @@ for i in $(seq 50); do
   grep -q '"role": "job"' {self.tmp}/status.$1.json && break
   sleep 0.1
 done
+{extra}
 {tail}""")
         return fill(recipe("integration.md", "series-driver"),
                     {"<plugin root>": root or str(PLUGIN), "<series name>": "series",
@@ -153,16 +154,41 @@ done
         self.assertEqual(seen[0], seen[1], "one hold across the runs")
         self.assertEqual(self.holds(), {}, "released in the EXIT trap")
 
-    def test_yield_at_a_break(self):
-        """renew exit 10 (a later feature's yield): the driver releases and takes a new hold
-        for the next run. A shim plugin root answers the first renew with 10."""
+    def test_yields_at_break_on_10(self):
+        """The real renew: run 1 files another holder's exclusive ticket, so renew exits 10
+        after it; the driver releases, the other holder gets the card first, and once it has
+        released, the driver's new hold runs run 2."""
+        import json
+        cfg = Path(self.dir, "config.json")
+        cfg.write_text(json.dumps(dict(json.loads(cfg.read_text()), poll_s=0.2)))
+        other = (f'[ "$1" = 1 ] && python3 {self.script} request --holder other --purpose x '
+                 "--mode exclusive --vram 1000 --est-min 1 --ttl 1800 >/dev/null")
+        p = self.start_bash(self.driver(extra=other).replace("--timeout 5", "--timeout 60"))
+        got = self.until(lambda: self.holds().get("other"), what="the other holder granted")
+        self.assertNotIn("series", self.holds(), "the series kept the card past exit 10")
+        self.assertEqual(self.gs("release", "--holder", "other", "--verify-timeout", 0)
+                         .returncode, 0)
+        self.assertEqual(p.wait(timeout=60), 0)
+        ids = []
+        for n in (1, 2):
+            st = json.loads((self.tmp / f"status.{n}.json").read_text())
+            ids.append([h for h in st["holds"] if h["holder"] == "series"][0]["id"])
+        self.assertNotEqual(ids[0], ids[1], "a new hold after the yield")
+        outcomes = self.state()["outcomes"]
+        self.assertEqual(outcomes[ids[0]]["end"], "released")  # the yield: a plain release
+        self.assertEqual(outcomes[got["id"]]["end"], "released")
+        self.assertEqual(self.holds(), {})
+
+    def test_yields_at_break_on_11(self):
+        """The 11 branch: a shim plugin root answers the first renew with 11; the driver
+        releases and takes a new hold for the next run."""
         shim = self.tmp / "shim" / "skills/gpu-sharing/scripts/gpu_share.py"
         shim.parent.mkdir(parents=True)
         flag = self.tmp / "yielded"
         shim.write_text(f"""import os, sys
 if sys.argv[1:2] == ["renew"] and not os.path.exists({str(flag)!r}):
     open({str(flag)!r}, "w").close()
-    sys.exit(10)
+    sys.exit(11)
 os.execv(sys.executable, [sys.executable, {self.script!r}] + sys.argv[1:])
 """)
         import json

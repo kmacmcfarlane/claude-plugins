@@ -202,7 +202,7 @@ class Outcomes(DepCase):
         self.assertEqual(self.wait(c)[0], 0)
         for _ in range(int(GS.OUTCOME_KEEP_S / 500) + 4):
             self.host.advance(500)  # inside c's lease and b's TTL
-            self.assertEqual(self.j("renew", "--holder", "c")[0], 0)
+            self.assertEqual(self.j("renew", "--holder", "c")[0], 10)  # b, at the head, waits on c (protocol.md § Yield)
             self.assertEqual(self.wait(b)[0], 3)
         self.assertEqual(self.outcome(a), "ok")
         self.release("--holder", "c")
