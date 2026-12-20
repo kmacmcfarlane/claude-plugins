@@ -763,14 +763,13 @@ and through the same atomic write as every other `set`.
   or `--clear`, which clear other fields but never the description; a line
   starting `## `, even inside a fence, which would start a section; a ```
   or ~~~ fence the text opens and does not close, which could pair with a
-  fence below and hide a heading; a line opening `decision N:` (a new
-  decision is `wi raise`) or an unfenced column-0 `answer N:` line (an
-  answer is `wi note --raw`); a line `lint` would flag as a secret.
+  fence below and hide a heading; a decision-record line (§ Decision line
+  kinds; a decision is `wi raise`, its record lines `wi note --raw`); a
+  line `lint` would flag as a secret.
 - **Refused, exit 3, nothing written: an old description** holding a `## `
   line inside a fence (it may be an unclosed fence pairing with one in a
   later section and hiding the headings between, which a replacement would
-  drop), or a decision record — an unfenced column-0 `decision N:` or
-  `answer N:` line, or an unfenced indented `card:` line — which the
+  drop), or a decision-record line (§ Decision line kinds), which the
   replacement would drop. Replace that item's description by hand, keeping
   the record.
 - **The summary** (`ls --json`'s `summary`, `show --brief`, `prime`) is the
@@ -1663,6 +1662,13 @@ kind's rules; this table is where a reader finds them all.
   legacy, read by the decisions skill's legacy reference; any other contract with no stamp
   is its version 1. Event lines are never versioned: they grow by optional tokens or ` · `
   fields, and a change that breaks a reader takes a new keyword.
+- **Decision-record lines.** A line of a kind whose `wi parses` cell names a pattern, in
+  a form that pattern reads, is a decision-record line; so is a `decision N:` opening a line
+  after whitespace, a bullet or a date (the stray line `lint` notes), and any column-0
+  `group …:` or `depends N:` line `lint` checks against the group and depends grammar. A
+  line inside a fenced code block, or prose naming a record mid-line, is not one.
+  `wi set <id> desc` refuses one in a new description (exit 1) and in the description it
+  would replace (exit 3) (§ Replacing the description).
 - **Not decision lines.** Item-level log lines a decision may cause (`dispatch:`,
   `agent:`, `result:`) carry no N and are not decision lines.
 - **`card:` in two places.** It is a line kind here, under a headline in an item, and a key

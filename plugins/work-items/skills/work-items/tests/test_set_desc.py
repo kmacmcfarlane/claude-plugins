@@ -4,10 +4,10 @@ the first heading on stays as it was; the front matter is rewritten as every
 `set` writes it (values unchanged, `updated` today: byte for byte here, where
 wi wrote it). Refused with exit 1 and the file unchanged: an empty
 description, `—` or `--clear`, a line starting `## `, a fence the
-description opens and does not close, a decision record line, a secret.
-Refused with exit 3: an old description holding a fenced `## ` line or a
-decision record. The write goes through `save_item` (atomic_write) under
-the store's Lock, and `ls --json`'s summary is the new first paragraph.
+description opens and does not close, a decision-record line of any kind
+(RECORDS below, a sample per kind), a secret. Refused with exit 3: an old
+description holding a fenced `## ` line or a decision-record line. The
+write goes through `save_item` (atomic_write) under the store's Lock, and `ls --json`'s summary is the new first paragraph.
 
 Each check here was proved against a mutant of wi.py (the mutant named in
 the test's docstring makes it fail). Temporary stores only.
@@ -20,6 +20,7 @@ import contextlib
 import fcntl
 import io
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -36,6 +37,30 @@ FRONT = (f"---\nid: {IID}\ntitle: Thing\ntype: task\nstatus: todo\n"
 # hand-edited spacing and unheaded trailing text: a re-render would change it
 REST = ("## Handoff\n- doing: —\n- next: x\n- blocked: —\n- learned: —\n"
         "\n\n\n## Notes\n- 2026-08-01 first\n   trailing  \n\nloose text\n")
+
+# Sample lines for each decision-record kind (format.md § Decision line
+# kinds, its Decision-record lines bullet): {kind label in wi's message: [(sample, the reader pattern it is
+# a record for)]}. Each sample carries the marker zzqq, or (the group
+# member) a group id starting g-2026, which no refusal may quote.
+MARK = "zzqq"
+RECORDS = {
+    "decision": [("decision 99: zzqq?", "DECISION_RE"),
+                 ("  decision 99: zzqq?", "_STRAY_DECISION_RE"),
+                 ("- decision 99: zzqq?", "_STRAY_DECISION_RE"),
+                 ("- 2026-08-01 decision 99: zzqq?", "_STRAY_DECISION_RE")],
+    "answer": [("answer 99: zzqq", "ANSWER_RE")],
+    "raised": [("  raised: 2026-08-01T00:00:00Z zzqq", "RAISED_RE")],
+    "card": [("  card: zzqq", "_CARD_OPEN_RE"),
+             ("  card: cards/x-1111/7/2026-08-01T00-00-00Z.card1.json rev "
+              "2026-08-01T00:00:00Z · decision-card/5", "CARD_RE")],
+    "shown": [("shown 99: 2026-08-01T00:00Z zzqq", "SHOWN_RE")],
+    "seen": [("seen 99: 2026-08-01T00:00Z zzqq", "SEEN_RE")],
+    "group or depends": [
+        ("group g-2026-abc: zzqq", "GROUP_ENTITY_RE"),
+        ("group 99: g-2026-abc", "GROUP_MEMBER_RE"),
+        ("depends 99: none — zzqq", "DEPENDS_RE"),
+        ("group 99: zzqq not an id", "LINK_CANDIDATE_RE")],
+}
 
 
 def run_in(args, root, stdin):
@@ -223,39 +248,6 @@ class TestRefusals(SetDescCase):
         r = run(["set", IID, "desc", "--", "--clear"], self.root)
         self.assert_unchanged(path, before, r)
 
-    def test_decision_line_refused_unquoted(self):
-        """A line opening `decision N:` (column 0, indented or fenced) is
-        refused and its text never quoted. Mutant: the decision check
-        removed."""
-        path = self.raw("\nOld.\n\n" + REST)
-        before = path.read_bytes()
-        for text in ("decision 99: zzqq?", "ok\n  decision 99: zzqq?",
-                     "```\ndecision 99: zzqq?\n```"):
-            with self.subTest(text=text):
-                r = run(["set", IID, "desc", text], self.root)
-                self.assert_unchanged(path, before, r)
-                self.assertIn("opens `decision N:`", r.stderr)
-                self.assertNotIn("zzqq", r.stderr)
-        # prose naming a decision mid-line is description
-        self.wi_ok(["set", IID, "desc", "See decision 5: settled."])
-
-    def test_answer_line_refused_unquoted(self):
-        """An unfenced column-0 `answer N:` line is refused, unquoted; fenced
-        or mid-line it is text. Mutant: the answer check removed."""
-        path = self.raw("\nOld.\n\n" + REST)
-        before = path.read_bytes()
-        r = run(["set", IID, "desc", "ok\nanswer 99: zzqq"], self.root)
-        self.assert_unchanged(path, before, r)
-        self.assertIn("opens `answer N:`", r.stderr)
-        self.assertNotIn("zzqq", r.stderr)
-        self.wi_ok(["set", IID, "desc", "```\nanswer 9: x\n```"])
-
-    def test_answer_check_honours_fences(self):
-        """Mutant: the answer check ignores fences."""
-        path = self.raw("\nOld.\n\n" + REST)
-        self.wi_ok(["set", IID, "desc", "Ex:\n```\nanswer 9: x\n```"])
-        self.assertIn(b"```\nanswer 9: x\n```", path.read_bytes())
-
     def test_secret_refused_unquoted(self):
         """A line lint would flag as a secret: exit 1, the value never on
         stderr. Mutant: the secret scan removed."""
@@ -269,30 +261,102 @@ class TestRefusals(SetDescCase):
                 self.assertIn("desc line", r.stderr)
                 self.assertNotIn(fake.split("=", 1)[1], r.stderr)
 
-    def test_old_description_holding_a_decision_record_refused(self):
-        """An unfenced column-0 `decision N:` or `answer N:` line, or an
-        unfenced indented `card:` line, in the old description: exit 3,
-        file unchanged, a hand edit named. Mutants: each of the three
-        matches dropped from set_desc's record guard."""
-        for name, old in (("decision", "decision 7: which?\n"),
-                          ("answer", "answer 7: this one\n"),
-                          ("card", "  card: cards/x/7/a.json\n")):
-            with self.subTest(name=name):
-                path = self.raw("\nOld.\n" + old + "\n" + REST)
-                before = path.read_bytes()
-                r = run(["set", IID, "desc", "New."], self.root)
-                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
-                self.assertIn("decision record", r.stderr)
-                self.assertIn("replace the description by hand", r.stderr)
-                self.assertEqual(path.read_bytes(), before)
+    def test_record_samples_are_what_the_readers_read(self):
+        """Each sample matches the reader pattern it stands for, so a
+        refusal below is of a real record line."""
+        for kind, samples in RECORDS.items():
+            for line, name in samples:
+                with self.subTest(line=line):
+                    self.assertTrue(getattr(wi, name).match(line), name)
 
-    def test_old_description_fenced_record_is_text(self):
-        """A record line inside a closed fence is description text and is
-        replaced. Mutant: the record guard ignores fences."""
-        path = self.raw("\nOld.\n```\ndecision 7: x\nanswer 7: y\n"
-                        "  card: z\n```\n\n" + REST)
+    def test_every_parsed_kind_in_format_md_has_a_sample(self):
+        """Every pattern the format reference's Decision line kinds table
+        says wi parses has a sample here, so a kind added to the table
+        without a check fails. Mutant: the SEEN_RE sample removed."""
+        text = (Path(wi.__file__).resolve().parent.parent / "references"
+                / "format.md").read_text(encoding="utf-8")
+        table = text[text.index("## Decision line kinds"):]
+        table = table[:table.index("\n- **")]
+        named = set()
+        for row in table.splitlines():
+            cells = row.split(" | ")
+            if row.startswith("| ") and len(cells) > 4:
+                named.update(re.findall(r"`([A-Z_]+_RE)`", cells[4]))
+        self.assertGreaterEqual(len(named), 9, named)
+        sampled = {name for samples in RECORDS.values() for _, name in samples}
+        self.assertEqual(named - sampled, set())
+
+    def test_each_record_kind_refused_in_new_text_unquoted(self):
+        """Every kind, inline and by stdin: exit 1, the file unchanged, the
+        kind named and the text never quoted. Mutants: each kind dropped
+        from _record_line_kinds; record_lines not called in _desc_arg."""
+        path = self.raw("\nOld.\n\n" + REST)
+        before = path.read_bytes()
+        for kind, samples in RECORDS.items():
+            for line, _ in samples:
+                with self.subTest(line=line):
+                    r = run(["set", IID, "desc", "ok\n" + line], self.root)
+                    self.assert_unchanged(path, before, r)
+                    self.assertIn(f"desc line 2 is a decision-record line "
+                                  f"({kind})", r.stderr)
+                    self.assertNotIn(MARK, r.stderr)
+                    self.assertNotIn("g-2026", r.stderr)
+                    self.assertNotIn(line.strip(), r.stderr)
+                    # after a first line, so the strip keeps any indent
+                    r = run_in(["set", IID, "desc", "-"], self.root,
+                               "ok\n" + line + "\n")
+                    self.assert_unchanged(path, before, r)
+
+    def test_each_record_kind_fenced_in_new_text_is_description(self):
+        """Inside a closed fence a record line is text, as every reader
+        reads it. Mutant: record_lines ignores the fenced set."""
+        path = self.raw("\nOld.\n\n" + REST)
+        for kind, samples in RECORDS.items():
+            for line, _ in samples:
+                with self.subTest(line=line):
+                    self.wi_ok(["set", IID, "desc", f"Ex:\n```\n{line}\n```"])
+                    self.assertIn(f"```\n{line}\n```\n\n## Handoff".encode(),
+                                  path.read_bytes())
+
+    def test_prose_naming_a_record_is_description(self):
+        self.raw("\nOld.\n\n" + REST)
+        self.wi_ok(["set", IID, "desc", "See decision 5: settled; the "
+                    "answer 5: line is in Notes."])
+
+    def test_each_record_kind_in_old_description_refused(self):
+        """Every kind in the old description: exit 3, the file unchanged,
+        a hand edit named. Mutants: each kind dropped from
+        _record_line_kinds; the record guard removed from set_desc."""
+        for kind, samples in RECORDS.items():
+            for line, _ in samples:
+                with self.subTest(line=line):
+                    path = self.raw("\nOld.\n" + line + "\n\n" + REST)
+                    before = path.read_bytes()
+                    r = run(["set", IID, "desc", "New."], self.root)
+                    self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                    self.assertIn(f"decision-record line ({kind}, line 3",
+                                  r.stderr)
+                    self.assertIn("replace the description by hand", r.stderr)
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_each_record_kind_fenced_in_old_description_is_replaced(self):
+        """A record line inside a closed fence in the old description is
+        text and is replaced. Mutant: set_desc's guard ignores fences."""
+        for kind, samples in RECORDS.items():
+            for line, _ in samples:
+                with self.subTest(line=line):
+                    path = self.raw(f"\nOld.\n```\n{line}\n```\n\n" + REST)
+                    self.wi_ok(["set", IID, "desc", "New."])
+                    self.assertNotIn(line.encode(), path.read_bytes())
+
+    def test_record_after_the_first_heading_is_kept(self):
+        """Records in Notes are not the description: the replace goes
+        ahead and keeps them. Mutant: the guard reads the whole body."""
+        path = self.raw("\nOld.\n\n" + REST + "decision 7: which?\n"
+                        "answer 7: this\n")
         self.wi_ok(["set", IID, "desc", "New."])
-        self.assertNotIn(b"decision 7", path.read_bytes())
+        self.assertTrue(path.read_bytes().endswith(
+            b"decision 7: which?\nanswer 7: this\n"))
 
     def test_old_description_with_a_fenced_hash_line_refused(self):
         """An unclosed fence in the old description that pairs with one in a

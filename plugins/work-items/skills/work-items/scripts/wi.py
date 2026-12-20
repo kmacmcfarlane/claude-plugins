@@ -1067,8 +1067,7 @@ class Item:
           and hiding the headings between (_fence_hides_section's case);
           replacing the description would then drop those sections, and the
           two cannot be told apart;
-        - an unfenced column-0 `decision N:` or `answer N:` line, or an
-          unfenced indented `card:` line: a decision record the replacement
+        - a decision-record line (record_lines): a record the replacement
           would drop.
         Both are left to a hand edit."""
         lines = _raw_lines(self.body)
@@ -1083,16 +1082,13 @@ class Item:
         fenced = set()
         for i, j in _fence_spans(lines):
             fenced.update(range(i, j + 1))
-        for i, line in enumerate(lines[:first]):
-            text = _content(line)
-            if i not in fenced and (DECISION_RE.match(text)
-                                    or ANSWER_RE.match(text)
-                                    or _CARD_OPEN_RE.match(text)):
+        for i, kind in record_lines([_content(ln) for ln in lines], fenced):
+            if i < first:
                 raise WiError(3, f"{self.path or self.id}: the description "
-                                 f"holds a decision record (line {i + 1} of "
-                                 "the body), which replacing it would drop; "
-                                 "replace the description by hand, keeping "
-                                 "the record")
+                                 f"holds a decision-record line ({kind}, "
+                                 f"line {i + 1} of the body), which "
+                                 "replacing it would drop; replace the "
+                                 "description by hand, keeping the record")
         eol = self.eol
         head = eol + desc.replace("\n", eol) + eol
         if first < len(lines):
@@ -5221,6 +5217,36 @@ def cmd_repair_escapes(args):
     return 0
 
 
+def _record_line_kinds():
+    """(kind, pattern) for every line kind wi's readers take as part of a
+    decision record (format.md § Decision line kinds): needs-input and
+    estate read the headline, answer, raised, shown and seen lines; lint
+    also reads the card, group and depends lines and the stray decision
+    lines it notes. LINK_CANDIDATE_RE is lint's net for group and depends
+    lines, so it covers GROUP_ENTITY_RE, GROUP_MEMBER_RE and DEPENDS_RE;
+    _STRAY_DECISION_RE covers DECISION_RE and _note_decision_refusal's
+    rule. A function, so it reads the patterns defined further down."""
+    return (("decision", _STRAY_DECISION_RE), ("answer", ANSWER_RE),
+            ("raised", RAISED_RE), ("card", _CARD_OPEN_RE),
+            ("shown", SHOWN_RE), ("seen", SEEN_RE),
+            ("group or depends", LINK_CANDIDATE_RE))
+
+
+def record_lines(lines, fenced):
+    """[(index, kind)] of each line, outside the `fenced` indices, that is
+    a decision-record line. `lines` hold no line endings."""
+    kinds = _record_line_kinds()
+    out = []
+    for i, line in enumerate(lines):
+        if i in fenced:
+            continue
+        for kind, rx in kinds:
+            if rx.match(line):
+                out.append((i, kind))
+                break
+    return out
+
+
 def _desc_arg(value, iid="<id>"):
     """The text for `wi set <id> desc`: `-` reads stdin. Line endings become
     `\n` and the text is stripped, as `add --desc` strips it. Refused (exit
@@ -5228,10 +5254,9 @@ def _desc_arg(value, iid="<id>"):
     text, and `—` or `--clear`, which clear other fields but never the
     description; a line starting `## ` (it would start a section); a ``` or
     ~~~ fence left open (it could pair with a fence below and hide a
-    heading); a line opening `decision N:` (_note_decision_refusal's rule,
-    fenced or not) or an unfenced column-0 `answer N:` line, which readers
-    would count as a decision record (only `wi raise` and `wi note` write
-    those); a line lint would flag as a secret."""
+    heading); a decision-record line (record_lines), which wi's readers
+    would count (only `wi raise` and `wi note` write those); a line lint
+    would flag as a secret."""
     text = sys.stdin.read() if value == "-" else value
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text:
@@ -5250,17 +5275,12 @@ def _desc_arg(value, iid="<id>"):
         if n not in fenced and _fence_open(line):
             raise WiError(1, f"desc line {n + 1} opens a fence that the "
                              "description does not close; nothing written")
-    for n, line in enumerate(lines):
-        if _note_decision_refusal(line, False, iid):
-            raise WiError(1, f"desc line {n + 1} opens `decision N:`, which "
-                             "is a decision record, not description; a new "
-                             f"decision is raised with `wi raise {iid} -- "
-                             "'<question>'`; nothing written")
-        if n not in fenced and ANSWER_RE.match(line):
-            raise WiError(1, f"desc line {n + 1} opens `answer N:`, which "
-                             "is a decision record, not description; an "
-                             f"answer goes in Notes with `wi note {iid} "
-                             "--raw -- 'answer N: …'`; nothing written")
+    for n, kind in record_lines(lines, fenced):
+        raise WiError(1, f"desc line {n + 1} is a decision-record line "
+                         f"({kind}), which wi's readers would count; a "
+                         f"decision is raised with `wi raise {iid} -- "
+                         "'<question>'` and its record lines written with "
+                         f"`wi note {iid} --raw`; nothing written")
     for n, why in secret_findings(text):
         raise WiError(1, f"desc line {n}: {why}; nothing written")
     return text
