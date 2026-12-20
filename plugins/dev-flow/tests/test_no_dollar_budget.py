@@ -10,15 +10,19 @@ subscription is weighed in time and weekly quota. This test holds the text to th
   exactly once in its file. It is cut out (its newlines kept, so line numbers hold) before
   the scan. Any other hit fails, reported as (file, pattern id, line).
 - The cap is pinned from the fourth counted review on, in bindings.md, SKILL.md and
-  decide-alone.md; bindings.md's finish round past the fourth review carries its
-  `decided:` line, and the reverted "ordinary round" sentence stays out.
+  decide-alone.md; bindings.md's finish round past the fourth review carries the
+  `decided:` line under a caller and its `dispatch:` signal standalone, its must-fix
+  trend counts each review once, resume.md honours an older spend waiver only while CAP
+  is `UNDER`, and the reverted "ordinary round" and unscoped finish-round sentences stay
+  out.
 - bindings.md has § Never in a brief and § The round tally; the three briefs and SKILL.md's
   Red flags point at § Never in a brief; record-lines.md carries the `must-fix:` shape and
   the continue-the-plan-phase rule.
 
 Every check is proved by a mutant, applied to an in-memory copy of the text: a literal
 splice per pattern (each asserting its own id on its own file), P4-P7 wrapped across a
-line break, the old "ordinary round" sentence restored, ` $7` spliced into each
+line break, the old "ordinary round" and unscoped finish-round sentences restored, the
+waiver's `UNDER` scope removed, ` $7` spliced into each
 file, an ALLOW substring duplicated, a file emptied, and each pinned or structural part
 deleted.
 
@@ -67,11 +71,11 @@ ALLOW = [
              "the next `target:` line; an older record also wrote a `budget:` line beside "
              "each `target:`\nline, which no fact reads."),
     (RESUME, "`budget:`, `cost:`"),
-    (RESUME, "an older record's `decided:` line of class `spend` (authority `answer 176`)"),
+    (RESUME, "an older record's\n`decided:` line of class `spend` (authority `answer 176`)"),
     (RECORD, "- Older records carry `budget:` and `cost:` lines (a phase's dollar budget and "
              "spend\n  checks, retired by answer 416). They are riders read by nothing in "
-             "the cycle, except\n  `bindings.md` § Decisions' two legacy clauses; "
-             "usage-report reads them on older records."),
+             "the cycle, except\n  `bindings.md` § Decisions' two legacy clauses and § The "
+             "round tally; usage-report reads\n  them on older records."),
     (BINDINGS, "(an older record's `budget:` line whose source names an answer counts the "
                "same)"),
     (BINDINGS, "(and an older phase's `cost:` must-fix count)"),
@@ -84,11 +88,24 @@ PINNED = [
     (SKILL, "**The cap.** Rounds 1-3 open unasked; from the fourth counted review on, the "
             "cap holds."),
     (DECIDE_ALONE, "the cap, reached from the fourth counted review on"),
-    (BINDINGS, "A finish round the guard lets open carries the `decided:` line above."),
+    (BINDINGS, "Under a caller, a finish round the guard lets open carries the `decided:` "
+               "line above; standalone, its `dispatch:` signal."),
+    # the trend counts each review once, an older phase's two lines for one review included
+    (BINDINGS, "one entry per review `<n>`, the `must-fix:` line preferred where both name a "
+               "review, so a resumed older phase is never counted twice"),
+    # an older spend waiver is honoured only under the cap
+    (RESUME, "or, while CAP is `UNDER`, an older record's"),
+    (RESUME, "At `AT_CAP` an older waiver is not honoured: apply SKILL.md § Step 4.3, a "
+             "finish round under its guard or a raise."),
 ]
 # The loosening answer 416 reverted: no round but the finish round opens unasked past the
 # fourth review, so none is "an ordinary round" there.
-FORBIDDEN = [(BINDINGS, "lets open is an ordinary round")]
+FORBIDDEN = [
+    (BINDINGS, "lets open is an ordinary round"),
+    # unscoped: a standalone run writes no `decided:` line
+    (BINDINGS, "A finish round the guard lets open carries the `decided:` line above."),
+]
+UNSCOPED = "A finish round the guard lets open carries the `decided:` line above."
 OLD_ORDINARY = ("A round past the fourth review that the guard lets open is an ordinary "
                 "round: no `decided:` line.")
 
@@ -120,6 +137,9 @@ WRAPPED = [
     (BINDINGS, "- **the convergence\n  stop**: from the fourth counted review on", "P6"),
     (CYCLE_BINDINGS, "(authority `answer\n176`)", "P7"),
 ]
+
+
+PINNED_FINISH = PINNED[3][1]
 
 
 def load():
@@ -242,12 +262,27 @@ class TestMutants(unittest.TestCase):
         self.assertIn((AGENT_BRIEF, "P4", want), scan(texts))
 
     def test_ordinary_round_restored(self):
-        new = "A finish round the guard lets open carries the `decided:` line above."
+        new = PINNED_FINISH
         texts = drop(self.texts, BINDINGS, new)
         texts[BINDINGS] += "\n" + OLD_ORDINARY + "\n"
         problems = pin_problems(texts)
         self.assertTrue(any("reverted text back" in x for x in problems), problems)
         self.assertTrue(any("pinned sentence missing" in x for x in problems), problems)
+
+    def test_unscoped_finish_round_restored(self):
+        texts = drop(self.texts, BINDINGS, PINNED_FINISH)
+        texts[BINDINGS] += "\n" + UNSCOPED + "\n"
+        problems = pin_problems(texts)
+        self.assertTrue(any("reverted text back" in x for x in problems), problems)
+        self.assertTrue(any("pinned sentence missing" in x for x in problems), problems)
+
+    def test_waiver_honoured_at_cap(self):
+        # the pre-fix Group D text: the waiver taken whatever CAP reads
+        texts = drop(self.texts, RESUME, "or, while CAP is `UNDER`,")
+        texts = drop(texts, RESUME, PINNED[-1][1])
+        problems = pin_problems(texts)
+        self.assertEqual(len([x for x in problems if "pinned sentence missing" in x]), 2,
+                         problems)
 
     def test_every_pattern_has_a_literal_mutant(self):
         self.assertEqual({m[3] for m in MUTANTS}, set(PATTERNS))

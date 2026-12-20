@@ -237,9 +237,11 @@ act as its option says.
 does not read, because its action opens no round. S7 meets the foundation reopen's GATE
 first (Group C). Before S9 or S11 acts on a `CURRENT`
 verdict: a decided-alone record of the cap (librarian-mode: a `decided:` line of class
-`cap`), an older record's `decided:` line of class `spend` (authority `answer 176`), or a
-`findings: carried` block recorded after the last verdict means Step 4.3 already ran: take
-its action — for the older waiver, the round it opened — and write nothing new.
+`cap`), a `findings: carried` block, or, while CAP is `UNDER`, an older record's
+`decided:` line of class `spend` (authority `answer 176`), recorded after the last verdict
+means Step 4.3 already ran: take its action — for the older waiver, the round it opened —
+and write nothing new. At `AT_CAP` an older waiver is not honoured: apply SKILL.md
+§ Step 4.3, a finish round under its guard or a raise.
 
 | verdict | FRESH | CAP | State | The single next action |
 |---|---|---|---|---|

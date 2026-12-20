@@ -149,7 +149,8 @@ not recorded:
   `<m>` is an integer or `?`.
 - Older records carry `budget:` and `cost:` lines (a phase's dollar budget and spend
   checks, retired by answer 416). They are riders read by nothing in the cycle, except
-  `bindings.md` § Decisions' two legacy clauses; usage-report reads them on older records.
+  `bindings.md` § Decisions' two legacy clauses and § The round tally; usage-report reads
+  them on older records.
 - `decided:` — the shape in the `librarian-mode` skill's `references/decide-alone.md`
   § The record; the writer is the caller. A standalone run writes none.
 - `target: <mode> <ref> <workspace>` — SKILL.md § Step 0.3, **every mode**, written before

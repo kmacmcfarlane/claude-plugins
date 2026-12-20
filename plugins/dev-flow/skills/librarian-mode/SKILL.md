@@ -181,7 +181,7 @@ would ask the operator. Its Step 6 is the Report below. Your bindings, each in f
   unless the item names another.
 - **Routing**: dev-cycle's Step 2 as written, helpers and read-only questions included.
 - **Model floor**: an operator `model:` or `effort: xhigh` pin, never overridden downward.
-- **Hold**: an active hold caps tier and concurrency, and stops unasked rounds past the
+- **Hold**: an active hold caps tier and concurrency, and stops the finish round past the
   fourth review.
 - **Record sink**: the item body, appended with Bash; a `dispatch:` line before every
   Agent call.

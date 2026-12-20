@@ -348,8 +348,8 @@ decided-alone record for a cap: a finish round is recorded by its `dispatch:` si
 shows on `verified:`, and a stop and carry, where one is taken, by its `findings:
 carried` block. Resume needs neither signal: an interrupted finish round re-enters at its
 dispatch or return (`resume.md` Groups B, C), and a `decided:` line or a `findings:
-carried` block after the last verdict means Step 4.3 ran. A finish round the guard lets
-open carries the `decided:` line above.
+carried` block after the last verdict means Step 4.3 ran. Under a caller, a finish round
+the guard lets open carries the `decided:` line above; standalone, its `dispatch:` signal.
 
 **An ask for another round** — a cap that is raised (above), a round the guard stops, or
 any ask to open one more round — carries its justification, with the skill or without it,
@@ -361,12 +361,13 @@ reserve, and whether it is below), taken fresh with the quota sense `--read-only
 `librarian-mode` skill's `references/budget.md` § Running it); the time a round takes here
 (the gap between this phase's last two `must-fix:` lines, or else the run's own rounds);
 the must-fix trend (`4 → 2 → 2`), from this phase's `must-fix:` lines
-(and an older phase's `cost:` must-fix count); and one more answer from the user if the
-round does not clear. With no reading, say so. The `decision:` line carries the
-justification after its question, so it can still be put verbatim — except under a caller
-that stores a card (librarian-mode), where the card's own lines carry them and the headline
-keeps the question alone. With the skill loaded, its floor for a round ask governs how this
-is written.
+(and an older phase's `cost:` must-fix count), one entry per review `<n>`, the `must-fix:`
+line preferred where both name a review, so a resumed older phase is never counted twice;
+and one more answer from the user if the round does not clear. With no reading, say so.
+The `decision:` line carries the justification after its question, so it can still be put
+verbatim — except under a caller that stores a card (librarian-mode), where the card's own
+lines carry them and the headline keeps the question alone. With the skill loaded, its
+floor for a round ask governs how this is written.
 
 **A foundation reopen.** A build under a foundation (its item's parent is the item a
 series' Foundation block names in its `Item:` field, the field's first word — that series
