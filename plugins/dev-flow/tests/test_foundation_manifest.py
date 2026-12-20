@@ -116,7 +116,7 @@ PRESENT = [
      "each row is one item, filed exactly as written", None),
     ("artifacts: nothing filed outside it", ARTS, "features",
      "no item is filed outside it", None),
-    ("artifacts: Action add", ARTS, "features", "**Action** is `add`.", None),
+    ("artifacts: Action add", ARTS, "features", "**Action** is `add`", None),
     ("artifacts: Title limit", ARTS, "features", "**Title** is the item's title, 1–120 "
      "characters", ("1–120", "1–200")),
     ("artifacts: Name limit", ARTS, "features", "**Name** its short display name, at most "
@@ -268,14 +268,15 @@ PRESENT = [
      "never filed again", None),
     ("later reopen: reshape pending at the close, filed or not", STATE, "later",
      "At the reopen's close (R4), whether or not R3 filed a row, the Report names every "
-     "revised row `revised, reshape pending`", (", whether or not R3 filed a row", "")),
+     "revised row R3 did not reshape `revised, reshape pending`", (", whether or not R3 filed a row", "")),
     ("later reopen: removed rows, drop pending", STATE, "later",
      "every row of the table before the reopen whose item is open and that the approved "
      "table no longer holds `removed, drop pending (item <id>)`, never dropped unasked",
      (", never dropped unasked", "")),
     ("R4: names revised and removed rows first", STATE, "reopens",
      "| R4 | otherwise | close: with a store and an impact list naming G3, the Report first "
-     "names each revised row `revised, reshape pending` and each removed row `removed, drop "
+     "names each revised row R3 did not reshape `revised, reshape pending` and each removed "
+     "row `removed, drop "
      "pending (item <id>)`", None),
     ("store-less: the approved table's new rows", STATE, "reopens",
      "Store-less, R3 never matches: the Report lists the approved table's new rows to file, "
@@ -479,8 +480,8 @@ class TestMutants(unittest.TestCase):
 
     def test_pointer_differs(self):
         for f, old, new in (
-            (STATE, "<Acceptance, with its ids>. " + POINTER,
-             "<Acceptance, with its ids>. test plan: <series path> F<n>"),
+            (STATE, "--json <<'DESC'\n<Acceptance, with its ids>. " + POINTER,
+             "--json <<'DESC'\n<Acceptance, with its ids>. test plan: <series path> F<n>"),
             (ARTS, "then `" + POINTER + "`", "then `test plan: F<n>`"),
         ):
             with self.subTest(f):

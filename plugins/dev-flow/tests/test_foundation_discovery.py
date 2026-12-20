@@ -462,7 +462,7 @@ def review_brief_problems(s):
 
 # ---- the section-anchor check ----------------------------------------------------------
 
-ANCHOR = re.compile(r"(the research plugin's `research` skill's |the `([\w-]+)` skill's )?"
+ANCHOR = re.compile(r"(the [\w-]+ plugin's `[\w-]+` skill's |the `([\w-]+)` skill's )?"
                     r"`references/([\w.-]+\.md)` § ")
 
 

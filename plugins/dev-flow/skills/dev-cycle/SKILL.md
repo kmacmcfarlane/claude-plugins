@@ -278,12 +278,15 @@ the plan agent revises, by a new serial.
      raises one decision, recorded as a `decision:` under the `target: plan <U>:frame
      <series path>` pair, so a resume reads S1 and GATEs it: the size; the spike list and
      any waiver; the prior-art spike's research intensity; where the docs live (first run
-     only); the pre-filed candidates to ask about. On its answer, in order: file the phase
-     items (or adopt them, row 0's adopt path), park the provisional features, set U's
+     only); the pre-filed candidates to ask about, and the ones it parks unasked, for
+     correction. On its answer, in order: file the phase items (or adopt them, row 0's
+     adopt path), park the provisional features (the `foundation` skill's
+     `references/state.md` § Provisional features), set U's
      deps (`$WI set U deps <its deps>,<plan item>`), and last write U's line, `$WI note U
      -- "foundation <slug>: <umbrella | lite>"`. A run that dies before the last write
      meets row 0 again: the Frame finds its answer already recorded, re-runs the filing
-     (idempotent by foundation line) and writes the line, never asking again.
+     (idempotent by foundation line) and writes the line, never asking again; the parking
+     re-runs with the filing, idempotent by its key.
   4. **The cap, per pair.** A foundation record holds no `budget:` line and runs no spend
      check (answer 416). Each step's `target:` line opens its pair, and every count reads
      the current pair: ROUNDS, FRESH, RETRIES, VARIANT, the round tally's `must-fix:` lines

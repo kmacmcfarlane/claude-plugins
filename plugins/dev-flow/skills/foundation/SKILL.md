@@ -98,6 +98,10 @@ requirement change as a plan fix.
    spike, a question whose answer could change whether or what to build. Each spike's
    research intensity is proposed with it. A lite run offers discovery, and runs it only on
    a yes.
+9. **Pre-filed features.** With a store, find the open items filed before the run that fall
+   in the project's scope; park the ones the rules allow unasked, ask about the rest in the
+   Frame question, and park each yes as provisional, to be reconciled at gate G3
+   (`references/state.md` § Provisional features).
 
 With a store, a full run files its phase items at the Frame's answer
 (`references/state.md` § The work item, The phase items), as the `dev-cycle` skill's
@@ -162,7 +166,9 @@ end, when `00_initial.md` is written once and the one gate runs. Each step's Wri
 sentence below is a full run's.
 
 Open by reading the discovery serial and the G0 answer: build, extend or adopt enters
-phase 1 as a constraint `C<n>` with source `gate G0`. Draft the phase-1 artifacts: intent,
+phase 1 as a constraint `C<n>` with source `gate G0`. Read each provisional feature as a
+source: operator words in it are quoted with the source `item <id>`
+(`references/state.md` § Provisional features). Draft the phase-1 artifacts: intent,
 goals and non-goals, requirements, quality scenarios, constraints, glossary, scope and
 context, held. Then question rounds: at most five questions a round, ranked by impact ×
 uncertainty, each triaged first and each with a hold option, asked per the
@@ -216,8 +222,9 @@ and ADRs (`references/state.md` § Landing).
 ## Step 4 — Phased plan
 
 Features with acceptance traced to ids, a test plan and deps, a walking skeleton first. A roadmap when there is more than one horizon; the factored-out
-table. Write the plan serial (`NN_plan.md`) with an **Implementation Approach** holding the
-Features table, so `implement` and `dev-cycle` accept the series; its filing columns make
+table; the Provisional reconciliation table, one outcome per provisional feature (reshape,
+replace or drop). Write the plan serial (`NN_plan.md`) with an **Implementation
+Approach** holding the Features table, so `implement` and `dev-cycle` accept the series; its filing columns make
 it the item set gate G3 reviews and the filing files (`references/artifacts.md`
 § Templates, The filing columns). Regenerate the index, then
 **gate G3**.
@@ -227,8 +234,9 @@ it the item set gate G3 reviews and the filing files (`references/artifacts.md`
 After the operator approves gate G3, record its `G3 passed` line in the Foundation block;
 a lite run then lands its docs (`references/state.md` § Landing); then, with a store, file
 exactly the approved table's rows (`references/state.md` § The work item, The approved
-table), groom the ones a hold blocks, file the factored-out aspects still unfiled, run the
-filing check, and close the foundation item, exactly as `references/state.md` § The work
+table), each `reshape <id>` row changing its item in place and each replaced or dropped
+provisional feature closed, groom the ones a hold blocks, file the factored-out aspects
+still unfiled, run the filing check, and close the foundation item, exactly as `references/state.md` § The work
 item says. Without a store, or with `no wi found`, the
 Report lists the features to file.
 
@@ -244,6 +252,7 @@ Report lists the features to file.
 **Items:** <U> (umbrella) · <each phase item, its kind and status> | none (no store)
 **Landed:** <each Landed line: charter, architecture, docs or reopen <what>, with its merge sha; or deferred or carried> | none yet
 **Filed:** <F1 … Fn as items | listed for filing>
+**Provisional:** <n reshaped, n replaced, n dropped, each `reshape needs a hand edit (item <id>)` | left parked (adopted) | none>
 **Pending:** <each `revised, reshape pending` and `removed, drop pending (item <id>)` row a reopen left, store-less `removed, drop pending` | none>
 
 Next:
@@ -306,8 +315,9 @@ says, with these changes:
   cites the operator's recorded answer for their intensity, and a Probe-ahead spike is an
   Open Question, never a filed item.
 - The run's record is the umbrella's, U's item body: the orchestrator files and closes the
-  phase items, raises each gate decision on its phase item, and writes the phase items' ids
-  into the brief; fill each phase row's Item cell from it, and carry the block's
+  phase items, parks the provisional features, raises each gate decision on its phase item,
+  and writes the phase items' and the provisional features' ids into the brief; fill each
+  phase row's Item cell and the block's Provisional list from it, and carry the block's
   `Driver:` field.
 - From the second phase on, the brief carries the previous gate's verdict, its `CLEAR`
   round, and whether it was approved (with the answer and its decision ref) or reported;
