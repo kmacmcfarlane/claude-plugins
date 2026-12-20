@@ -60,6 +60,7 @@ subprocess with a 10 s timeout), then runs one **locked section**:
 2. open `lock` and take `flock(LOCK_EX)`, bounded at 10 s (exit 8 past it);
 3. load the state, sweep, apply the command, run the grant pass, write the state by temp
    file and rename;
+   a command that refuses still writes what its sweep did (only when the sweep changed something), never its own partial changes;
 4. close the lock, then restore the signal mask: a signal that arrived inside is delivered
    now.
 

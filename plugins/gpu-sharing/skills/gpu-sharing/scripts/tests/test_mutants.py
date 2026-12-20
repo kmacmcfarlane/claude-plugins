@@ -77,6 +77,11 @@ mutant("refusal saves the body's changes", E + "Refused.test_refusal_saves_no_pa
        PY, ("save_state(d, json.loads(swept))", "save_state(d, st)"))
 mutant("no-op refusal rewrites the state", E + "Refused.test_no_op_refusal_writes_nothing", PY,
        ("if swept != loaded:", "if True:"))
+mutant("failed swept save replaces the refusal",
+       E + "Refused.test_failed_swept_save_keeps_the_refusal", PY,
+       ("                with contextlib.suppress(Fail):\n"
+        "                    save_state(d, json.loads(swept))\n",
+        "                save_state(d, json.loads(swept))\n"))
 mutant("sweep's reclaim not marked freed", E + "Refused.test_refusal_saves_the_sweep", PY,
        ("        ctx.mark_freed()\n        swept = ", "        swept = "))
 # --- leases, clocks, sweep

@@ -301,6 +301,27 @@ class Refused(Case):
         self.assertEqual(self.gs("release", "--id", "g-unknown")[0], 5)
         self.assertEqual((os.stat(path).st_ino, path.read_bytes()), before)
 
+    def test_failed_swept_save_keeps_the_refusal(self):
+        """A full disk while saving the swept state: the refusal still goes out as itself,
+        the old state stands and no temp file is left behind."""
+        hid = self.stale_a()
+        path = Path(self.dir, "state.json")
+        before = path.read_bytes()
+        real = gs.serialize
+
+        def boom(st):
+            raise OSError("disk full, injected")
+        gs.serialize = boom
+        try:
+            code, out, err = self.gs("release", "--id", hid)
+        finally:
+            gs.serialize = real
+        self.assertEqual(code, 5)
+        self.assertIn(f"no hold {hid}: it expired, was reclaimed, released or cancelled", err)
+        self.assertNotIn("could not be written", out + err)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertNotIn(gs.TMP, os.listdir(self.dir))
+
 
 class Timeouts(Case):
     def test_wait_timeout_exits_3_naming_holder(self):
