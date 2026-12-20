@@ -598,3 +598,6 @@ alternative not taken, in case practice argues for it.
   never stored (on the page, from the layer's cards, never in `cards.json`), the *Other
   decisions* layer included; the map button keeps its count, in brackets after the numbers.
   Not taken: oldest-first groups (b); strict number order (c).
+- **Cost in time and quota** — 2026-12-20 (answer 416, through 3afc): agent work on a
+  subscription is costed in time and quota; Cost keeps real money (a bill, a purchase, a
+  paid service).

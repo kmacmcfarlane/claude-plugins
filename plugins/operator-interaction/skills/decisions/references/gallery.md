@@ -213,49 +213,47 @@ undone at any time, so it is echoed and acted on — no confirmation round.*
 
 ## 5. An ask for another round (a template)
 
-*Situation: the retry-policy change has spent its budget — the dollar amount set for its
-build when the build began, inside which review rounds run without asking — and the last
-review left one medium finding open. Reaching the budget is the cap the operator set — a
-caller may let it pass while quota is plentiful, and here it is not — so the next round is
-asked for. The budget cap is a template: its options are fixed — (a) raise the budget, its
-new total filled in each time — so they ride by reference once the operator has seen it.
-Its justification never does, because what is left, what has been spent and what a round
-costs change every time. The first time in a session, a card:*
+*Situation: the retry-policy change has had four counted reviews, and the last one left one
+medium finding open that is not an exact fix. From the fourth counted review on, the cap
+holds, so the next round is asked for. The review cap is a template: its options are fixed —
+(a) one more round, (b) ship as is, (c) park it — so they ride by reference once the operator
+has seen it. Its justification never does, because what is open, what a round takes and how
+the findings have run change every time. The first time in a session, a card:*
 
-**48 — Raise the retry-policy change's budget for another round?** · *template: budget cap*
-- whether the retry-policy change gets more budget for another review round
+**48 — Give the retry-policy change one more review round?** · *template: review cap*
+- whether the retry-policy change gets one more review round before it lands
 - one finding open: after a restart, an always-failing job retries forever
 
-**Context:** the retry-policy change sets how often a failed job is tried again; its budget is the spend its build may use before rounds stop and come back to you. You left it when you asked for the change · you decide whether it gets more.
-**What:** the change has spent $21 of its $20 budget over four reviews; the last review left one finding open, so it cannot land as it is.
+**Context:** the retry-policy change sets how often a failed job is tried again; after its fourth counted review its rounds stop and come back to you. You left it when you asked for the change · you decide whether it gets another round.
+**What:** the change has had four reviews; the last left one finding open with no exact fix, so it cannot land as it is.
 ▸ Assumptions — basis: **strong** · 1 assumption with its tripwire
-**Impact:** later: the change stays unmerged · reach: every job the scheduler retries · cost: (a) up to $9 more, about two rounds
-- **(a) Raise to $30, about two rounds here**
-  *→ the counter is saved with the job, so a failing job stops after five tries even across a restart · cost: about $4 a round, up to $9 more*
+**Impact:** later: the change stays unmerged · reach: every job the scheduler retries · cost: (a) about 20 minutes, and one more answer if it does not clear
+- **(a) One more round**
+  *→ the counter is saved with the job, so a failing job stops after five tries even across a restart · cost: about 20 minutes, and one more answer if it does not clear*
   *pros: the restart bug is fixed before the change ships*
-  *cons: up to $9 more, and the change lands a round later*
+  *cons: about 20 minutes more, and the change lands a round later*
 - (b) Ship as is
   *→ it lands now; after a restart the counter starts from zero, so a job that fails on every run is retried forever · reach: every job that fails on every run*
-  *pros: it lands now, with no more spend*
+  *pros: it lands now, with no more rounds*
   *cons: a job that fails on every run is retried forever after a restart*
 - (c) Park it
   *→ the retry policy stays as it is until someone takes the change up*
-  *pros: no spend and no risk now*
+  *pros: no more rounds and no risk now*
   *cons: the retry policy keeps its flaws until someone takes it up*
 - (z) Decide later — *it waits, unmerged; nothing lands*
 
 **If left:** *one medium finding: after a restart the retry counter starts again from zero, so a job that fails on every run is retried forever instead of stopping after five tries. The review names the cause but not the fix: the count has to be saved with the job.*
-**A round costs:** *spent $21 of $20, about 4% of a week's quota; the weekly quota is 62% used, not below the reserve. The next round costs about $4 and 20 minutes; open findings ran 5 → 2 → 1 over the last three reviews. One more answer from you if that round does not clear it.*
+**A round costs:** *about 20 minutes a round here; the weekly quota is 62% used, not below the reserve; open findings ran 5 → 2 → 1 over the last three reviews. One more answer from you if that round does not clear it.*
 ▸ Background — why now: the change is blocked until you answer.
 
 *Later in the session the operator is warm and has seen the template, so a new ask on it,
 low-stakes on a strong basis, may stay a line — the options by reference, the justification
 still on it:*
 
-- **49 Raise the search-index change's budget for another round?** — rec **(a) raise to $16, about two rounds** → *a deleted page leaves search results at once, if the fix clears* · *later: the change stays unmerged* · *template: budget cap* · basis **strong** · *if left: a deleted page stays in search results until the nightly rebuild · a round: spent $12 of $12, ~$2, ~10 min and ~0.5% of a week's quota a round, weekly 58% used, open findings 3 → 1, one more answer from you* · *10 min old* · **(a) raise the budget** · (b) ship as is · (c) park it · (z) decide later — *it waits, unmerged*
+- **49 Give the search-index change one more review round?** — rec **(a) one more round** → *a deleted page leaves search results at once, if the fix clears* · *later: the change stays unmerged* · *template: review cap* · basis **strong** · *if left: a deleted page stays in search results until the nightly rebuild · a round: about 10 minutes, weekly quota 58% used, open findings 3 → 1, one more answer from you* · *10 min old* · **(a) one more round** · (b) ship as is · (c) park it · (z) decide later — *it waits, unmerged*
 
-*Not this: "Raise the budget? — rec (a) raise it" with nothing about what is left, what has
-been spent or what the round costs. The operator cannot weigh an impact they are not shown.*
+*Not this: "Another round? — rec (a) one more round" with nothing about what is open, what a
+round takes or how the findings have run. The operator cannot weigh an impact they are not shown.*
 
 ---
 

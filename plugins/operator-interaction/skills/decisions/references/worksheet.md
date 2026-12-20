@@ -174,7 +174,7 @@ shows them are in `references/rendering.md` § Impact.
 | Wait | group D: what waiting costs, what it blocks, what happens at a deadline; every effect on the process (a held review comment, a round, a blocked session) goes here and nowhere else | you; a collector for other sessions |
 | Reach | group B's blast radius, named in the system: users, consumers, deploys, which repos, the public | you, from what the change touches |
 | Undo | group B's reversibility, only where an option is one-way or costly: *⚠ undo: (a) none — why*, *⚠ undo: (b) a hotfix release, after the outage*; left off when every option is reversible at little cost | you — say how you know |
-| Cost | build time, money, quota, per option; the operator's time where the option asks them to act; their attention only on a round ask | you; the caller's budget, when it keeps one |
+| Cost | build time, quota, real money (a bill, a purchase, a paid service), per option; the operator's time where the option asks them to act; their attention only on a round ask | you; the caller's quota reading, when it has one |
 
 **Whose system.** In a product repo the system is its code, its users, its deploys and the
 consumers downstream. Where the change is to agent behaviour, as in a kit of skills, sessions
