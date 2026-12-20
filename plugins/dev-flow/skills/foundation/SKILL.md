@@ -118,10 +118,14 @@ runs (`references/prompt-list.md` § Prior-art round). Findings are evidence, ne
 artifact of their own. End with a build, extend or adopt recommendation and its reason,
 naming the candidate for extend or adopt.
 
-Write `00_initial.md` (the frame and the discovery, or the operator's recorded waiver;
-`references/state.md` § The series) and regenerate `INDEX.md` with its Foundation block.
-With it, standalone with a store, write the foundation line: `$WI note <id> -- "foundation
-<slug>: <umbrella | lite>"` (`references/state.md` § The work item).
+**In a full run**, write `00_initial.md` (the frame and the discovery, or the operator's
+recorded waiver; `references/state.md` § The series) and regenerate `INDEX.md` with its
+Foundation block. With it, standalone with a store, write the foundation line:
+`$WI note <id> -- "foundation <slug>: <umbrella | lite>"` (`references/state.md` § The
+work item). **A discovery run after the first serial** (an older series that took the offer, or
+a retrofit whose gap decision asked for it) never writes a second `00_initial.md`: it
+writes `NN_discovery.md` at the next free number, and the phase table's Serial cell names
+it (`references/state.md` § Older series).
 
 **In a full run with discovery not waived**, then **gate G0** (§ The gates), which is
 always the operator's. Its answer is recorded on the `G0 passed` line: build, extend
@@ -133,7 +137,9 @@ requirements follows with no gate G0.
 
 **In a lite run**, discovery, when the Frame took it, runs inside the `all` phase: its
 results go in `00_initial.md` with the rest, G0's lines join the one gate's checklist at
-gate G3, and its answer is the suffix on the `G3 passed` line.
+gate G3, and its answer is the suffix on the `G3 passed` line. A lite run writes
+`00_initial.md`, its Foundation block and the foundation line once, at the end of the `all`
+phase, with or without discovery.
 
 ## Step 2 — Requirements
 
@@ -171,8 +177,8 @@ default) for a fact a requirement rests on, landing in `<series>/research/`;
 in the session, § Composition, Without research, applies.
 
 Write the charter serial at the next free number (`NN_charter.md`, the charter draft;
-`references/state.md` § The series), regenerate `INDEX.md` with its Foundation block, then
-**gate G1** (§ The gates).
+lite: `00_initial.md`; `references/state.md` § The series), regenerate `INDEX.md` with its
+Foundation block, then **gate G1** (§ The gates).
 
 ## Step 3 — Architecture
 
@@ -263,8 +269,9 @@ Run as the `investigate` skill's `references/run-modes.md` § Running under an o
 says, with these changes:
 
 - Write only the phase's serial and the regenerated `INDEX.md`, with its Foundation block,
-  at the Series home, and at discovery the spike reports under `<series>/research/`. Run the exit checklist; dispatch no reviewer (the orchestrator's
-  plan review is the gate's review).
+  at the Series home, and at discovery the spike reports under `<series>/research/`. Run
+  the exit checklist; dispatch no reviewer (the orchestrator's plan review is the gate's
+  review).
 - Ask nothing. Each question you would ask is an Open Question marked blocking or not;
   the prompt list still runs, its unanswered prompts held.
 - Discovery's spikes run as § Step 1 says under an orchestrator: quick unless the brief

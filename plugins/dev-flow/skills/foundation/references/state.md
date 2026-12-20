@@ -25,6 +25,7 @@ block). Read it before writing anything. The series lives at
 | Serial | Phase | Written at |
 |---|---|---|
 | `00_initial.md` | frame and discovery (the spikes' results, or the operator's recorded waiver) | phase 0 (lite: the frame, discovery when it ran, and all three phases) |
+| `NN_discovery.md` | discovery run after the first serial (an older series that took the offer, or a retrofit that asked for it) | phase 0, late; never a second `00_initial.md` |
 | `NN_charter.md` | requirements: the charter draft | phase 1 |
 | `NN_architecture.md` | architecture | phase 2 |
 | `NN_plan.md` | the phased plan, with `Implementation Approach` | phase 3 |
@@ -149,7 +150,8 @@ it to know which gate a `CLEAR` was for.
 
 A resumed standalone run reads its place from the series (the block's Gates passed lines
 and its phase table) and, with a store, the foundation item; `dev-cycle`'s foundation
-bullet does not read this table yet, and resumes by its own record. The rows are read in order and the first match wins:
+bullet does not read this table yet, and resumes by its own record. The rows are read in
+order and the first match wins:
 
 | # | Found | Place |
 |---|---|---|
@@ -269,7 +271,9 @@ next phase boundary, never mid-phase. It never re-runs a passed gate.
   `skipped (run began before discovery)` (§ Finding the place, row 7). One with no
   `G1 passed` line is offered discovery in its next gate decision, default skip: a no
   writes the `discovery` row as `skipped (run began before discovery)`; a yes runs the
-  discovery phase, and the gate it was offered at re-runs on the delta after gate G0. One
+  discovery phase, writing `NN_discovery.md` at the next free number (never a second
+  `00_initial.md`, which already holds the frame and the requirements), its Serial cell
+  naming it, and the gate it was offered at re-runs on the delta after gate G0. One
   past G1 writes the row `skipped (run began before discovery)` at its next regeneration,
   with no offer. Its requirements serial stays `00_initial.md`; the table's Serial cell
   says so.

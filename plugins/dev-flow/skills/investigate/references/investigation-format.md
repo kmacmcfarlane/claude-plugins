@@ -253,7 +253,8 @@ names and one index block; it amends nothing.
 - **Serial names.** `00_initial.md` is the first pass as always: the frame and the
   discovery (in a lite run, all phases). Then `NN_charter.md` (the requirements, as the
   charter draft), `NN_architecture.md`, `NN_plan.md`, `NN_reopen-<what>.md` for a reopen,
-  and `NN_retrofit.md` for a retrofit, each at the next free serial. A gate's fix round is
+  `NN_retrofit.md` for a retrofit, and `NN_discovery.md` for a discovery run after the first
+  serial (never a second `00_initial.md`), each at the next free serial. A gate's fix round is
   an ordinary next serial with its `Supersedes` block.
 - **The Foundation block.** `INDEX.md` carries a `## Foundation` section after the TOC: the
   size, the mode and the item; a phase table (discovery first, then requirements,

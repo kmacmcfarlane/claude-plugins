@@ -137,7 +137,7 @@ def skill_problems(s):
         out.append("the foundation line written in the Frame, before 00_initial.md")
     if "written down with the first serial, `00_initial.md`, never before it" not in frame:
         out.append("the Frame does not say its answers wait for 00_initial.md")
-    m = re.search(r"Write `00_initial\.md`.*?regenerate `INDEX\.md`.*?With it, standalone "
+    m = re.search(r"[Ww]rite `00_initial\.md`.*?regenerate `INDEX\.md`.*?With it, standalone "
                   r"with a store, write the foundation line: `\$WI note <id> -- \"foundation",
                   disc, re.S)
     if not m:
@@ -148,6 +148,16 @@ def skill_problems(s):
                    "`all` phase", "G0's lines join the one gate's checklist at gate G3"):
         if phrase not in disc:
             out.append(f"Step 1 without the scope: {phrase[:40]}")
+    for phrase in ("**A discovery run after the first serial**",
+                   "never writes a second `00_initial.md`: it writes `NN_discovery.md` at the "
+                   "next free number, and the phase table's Serial cell names it",
+                   "**In a full run**, write `00_initial.md`",
+                   "A lite run writes `00_initial.md`, its Foundation block and the foundation "
+                   "line once, at the end of the `all` phase, with or without discovery"):
+        if phrase not in disc:
+            out.append(f"Step 1 without: {phrase[:40]}")
+    if "(`NN_charter.md`, the charter draft; lite: `00_initial.md`;" not in req:
+        out.append("Step 2's charter sentence without the lite exception")
     orch = flat(section(s, "Running under an orchestrator"))
     if "and at discovery the spike reports under `<series>/research/`" not in orch:
         out.append("the orchestrated write list without the spike reports")
@@ -183,7 +193,11 @@ def skill_problems(s):
 # ---- gates.md --------------------------------------------------------------------------
 
 G0_LINES = [
-    "Every spike the Frame named has a result, or the operator's recorded waiver.",
+    "Every spike the Frame named has a result, or the operator's recorded waiver, or for a "
+    "spike only building can answer the line below.",
+    "A spike only building can answer has, in place of a result, its filed Probe-ahead item "
+    "(standalone) or the Open Question naming it (under an orchestrator), recorded as a hold "
+    "at gate G0",
     "The prior-art spike names where it searched, and each candidate's fit against the "
     "stated wants, its licence and its maintenance, with sources.",
     "Every finding is sourced: a research report, or marked `unverified (research not "
@@ -224,6 +238,8 @@ G0_EXAMPLE = re.compile(r"^- G0 passed \d{4}-\d\d-\d\d \([^)]+\) — "
                         r"(build|extend \S.*|adopt \S.*)$", re.M)
 ROW = re.compile(r"^\| (\d+) \| (.*?) \| (.*?) \|$")
 F1_ROWS = [0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 14, 15, 16]
+# Each row's keys: every one but the last is held to the Found cell; the last is the start
+# of the Place cell, so a row whose place changes fails even when its found text names it.
 ROW_KEYS = {
     0: ("the Frame not done",
         "with a store, the foundation item carries no `foundation <slug>:` line",
@@ -235,7 +251,7 @@ ROW_KEYS = {
     3: ("lite, no `G3 passed` line", "the `all` phase"),
     5: ("lite, `G3 passed`", "the filing"),
     6: ("lite, the foundation item done", "finished"),
-    7: ("full, an older series", "`skipped (run began before discovery)`"),
+    7: ("full, an older series", "read discovery as `skipped (run began before discovery)`"),
     8: ("full, no `G0 passed` line, discovery not skipped", "discovery"),
     9: ("full, no `G1 passed` line", "requirements"),
     11: ("full, no `G2 passed` line", "architecture"),
@@ -268,11 +284,16 @@ def place_problems(s):
     missing = [n for n in F1_ROWS if n not in nums]
     if missing:
         out.append(f"rows missing: {missing}")
-    by = {n: f"{found} | {place}" for n, found, place in rows}
+    by = {n: (found, place) for n, found, place in rows}
     for n, keys in ROW_KEYS.items():
-        for k in keys:
-            if n in by and k not in by[n]:
-                out.append(f"row {n} without: {k}")
+        if n not in by:
+            continue
+        found_cell, place_cell = by[n]
+        for k in keys[:-1]:
+            if k not in found_cell:
+                out.append(f"row {n}'s Found without: {k}")
+        if not place_cell.startswith(keys[-1]):
+            out.append(f"row {n}'s Place is not: {keys[-1]}")
     found = [r[1] for r in rows]
     lite = [i for i, f in enumerate(found) if f.startswith("lite")]
     full = [i for i, f in enumerate(found) if f.startswith("full")]
@@ -299,6 +320,9 @@ def state_problems(s):
         out.append("the series table's 00_initial.md row does not name discovery")
     if not re.search(r"^\| `NN_charter\.md` \| requirements", series, re.M):
         out.append("no NN_charter.md row")
+    if not re.search(r"^\| `NN_discovery\.md` \| discovery run after the first serial .*"
+                     r"never a second `00_initial\.md` \|$", series, re.M):
+        out.append("no NN_discovery.md row")
     m = re.search(r"^## The Foundation block\n(.*?)^## Finding the place", s, re.M | re.S)
     block = m.group(1) if m else ""  # its fenced example holds a `## Foundation` line
     first = re.search(r"^\| (\w+) \| \d\d_\w+\.md \|", block, re.M)
@@ -311,6 +335,9 @@ def state_problems(s):
     if "`skipped (<why>)`" not in flat(block):
         out.append("the Gate cell without skipped")
     older = flat(section(s, "Older series"))
+    if "a yes runs the discovery phase, writing `NN_discovery.md` at the next free number " \
+            "(never a second `00_initial.md`" not in older:
+        out.append("§ Older series: a late discovery without NN_discovery.md")
     if "in its next gate decision, default skip" not in older:
         out.append("§ Older series without the default skip")
     if "`skipped (run began before discovery)`" not in older:
@@ -344,6 +371,8 @@ def format_problems(s):
         out.append("§ Foundation series does not name NN_charter.md")
     if "the frame and the discovery" not in body:
         out.append("§ Foundation series: 00_initial.md without discovery")
+    if "`NN_discovery.md` for a discovery run after the first serial" not in body:
+        out.append("§ Foundation series without NN_discovery.md")
     return out
 
 
@@ -365,7 +394,10 @@ def prompts_problems(s):
 
 
 def retrofit_problems(s):
-    return [] if "`skipped (retrofit)`" in s else ["retrofit without discovery skipped"]
+    out = [] if "`skipped (retrofit)`" in s else ["retrofit without discovery skipped"]
+    if "then discovery writes `NN_discovery.md` at the next free number" not in flat(s):
+        out.append("retrofit's discovery without NN_discovery.md")
+    return out
 
 
 RESUME = DC / "references" / "resume.md"
@@ -536,6 +568,16 @@ class TestFoundationSkill(unittest.TestCase):
                                   "Then"),
             "no waived arm": mutate(s, "**With discovery waived**", "Otherwise"),
             "no lite line": mutate(s, "**In a lite run**, discovery,", "Discovery,"),
+            "late discovery writes 00_initial": mutate(
+                s, "it writes `NN_discovery.md` at the next free number, and the phase table's "
+                   "Serial cell names it", "it writes `00_initial.md`"),
+            "the 00_initial paragraph unscoped": mutate(
+                s, "**In a full run**, write `00_initial.md`", "Write `00_initial.md`"),
+            "no lite write-once": mutate(
+                s, "A lite run writes `00_initial.md`, its Foundation block and the foundation "
+                   "line once, at the end of the `all` phase, with or without discovery.", ""),
+            "no lite charter exception": mutate(
+                s, "the charter draft; lite: `00_initial.md`;", "the charter draft;"),
             "no spike reports": mutate(
                 s, ", and at discovery the spike reports under `<series>/research/`", ""),
             "probe filed": mutate(s, "a Probe-ahead spike is an Open Question, never a filed item",
@@ -591,6 +633,10 @@ class TestState(unittest.TestCase):
                 "(<repo>#<N> | in session)`"),
             "the example's suffix dropped": mutate(
                 s, "(claude-plugins#194) — build", "(claude-plugins#194)"),
+            "no NN_discovery row": mutate(s, "| `NN_discovery.md` |", "| `NN_x.md` |"),
+            "older series writes 00_initial": mutate(
+                s, "writing `NN_discovery.md` at the next free number",
+                "writing `00_initial.md`"),
             "no default skip": mutate(s, "in its next gate decision, default skip",
                                       "in its next gate decision"),
             "no adopt close": mutate(s, "`$WI done <id> --drop", "`$WI handoff <id>"),
@@ -622,6 +668,11 @@ class TestState(unittest.TestCase):
             "row 3's content in row 8's place": mutate(
                 s, "| 3 | lite, no `G3 passed` line |", "| 3 | full, no `G0 passed` line |"),
             "a row dropped": mutate(s, line_of(s, "| 11 |"), ""),
+            "row 0's place changed to discovery": mutate(
+                s, "Frame answer | the Frame |", "Frame answer | discovery |"),
+            "row 8's place changed to requirements": mutate(
+                s, "discovery not skipped | discovery |",
+                "discovery not skipped | requirements |"),
         }.items():
             with self.subTest(name):
                 self.assertNotEqual(place_problems(m), [])
@@ -632,13 +683,16 @@ class TestOtherFiles(unittest.TestCase):
         (MOVES, moves_problems, [(MOVES_SENTENCE.split(", so")[0], "The G0 answer is evidence")]),
         (FORMAT, format_problems, [("Then `NN_charter.md` (the requirements, as the charter "
                                     "draft), ", "Then "),
-                                   ("the frame and the discovery", "the frame and the requirements")]),
+                                   ("the frame and the discovery", "the frame and the requirements"),
+                                   ("`NN_discovery.md` for a discovery run", "`NN_x.md` for a run")]),
         (ARTIFACTS, artifacts_problems, [("unless the operator waived it | 0 |",
                                           "unless the operator waived it | 1 |"),
                                          ("Phase 0, in the first serial", "Phase 0, elsewhere"),
                                          ("Phase 1, in the charter serial", "Phase 1, in the first serial")]),
         (PROMPTS, prompts_problems, [("## Prior-art round", "## Prior art")]),
-        (RETROFIT, retrofit_problems, [("`skipped (retrofit)`", "`retrofit`")]),
+        (RETROFIT, retrofit_problems, [("`skipped (retrofit)`", "`retrofit`"),
+                                       ("then discovery writes `NN_discovery.md`",
+                                        "then discovery writes `00_initial.md`")]),
         (DC_SKILL, dc_skill_problems, [
             ("**At a `CLEAR` on gate G0, G1 or G2**", "**At a `CLEAR` on gate G1 or G2**"),
             ("Foundation plan variant: discovery, then requirements",

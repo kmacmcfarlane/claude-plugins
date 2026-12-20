@@ -12,7 +12,11 @@ draft, or recorded as a hold the checklist allows, before the review.
 
 **Gate G0 — discovery**
 
-- Every spike the Frame named has a result, or the operator's recorded waiver.
+- Every spike the Frame named has a result, or the operator's recorded waiver, or for a
+  spike only building can answer the line below.
+- A spike only building can answer has, in place of a result, its filed Probe-ahead item
+  (standalone) or the Open Question naming it (under an orchestrator), recorded as a hold
+  at gate G0: a Held row naming what needs its answer.
 - The prior-art spike names where it searched, and each candidate's fit against the stated
   wants, its licence and its maintenance, with sources.
 - Every finding is sourced: a research report, or marked `unverified (research not run)`
