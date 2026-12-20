@@ -291,16 +291,17 @@ after-`CLEAR` tail has run. With an item, the tail has run when `$WI show <id>` 
 item `done` (the tail's `$WI done <id> --note <series path>`) or its handoff naming the
 series (the tail's `$WI handoff`, blocking questions open); store-less, the tail closes
 nothing, so its GATE below is all of it. Then, in order: GATE, the plan's blocking open
-questions — `PENDING`, or `NONE` with one open (never raised), → § The GATE, and nothing
-is written; `ANSWERED`, or none open → Step 0.3 writes this run's `target: full <ref>
-<workspace>` line, and Step 0.4 reduces again: the fresh pair reads `RIDERS`, S1, and the run goes on as S1
-does. This is the one write a reduction is followed by before its state's action, and the
-plan pair it writes after is finished — its `CLEAR` current, its tail run — so nothing of
-the plan run reads as interrupted. An item whose tail has not run is the plan run
-interrupted: S7 takes the tail up as `plan` says, then Step 6, and the next invocation
-starts the build. An explicit `plan` on a cleared plan (a re-plan) never takes it: its
-path is `plan`, the pair is kept (`record-lines.md`, `target:`), and S7 reads as `plan`
-says.
+questions — `PENDING`, or `NONE` with one open (never raised) → § The GATE, and no
+`target:` line is written; `ANSWERED`, or none open → Step 0.3 writes this run's `target:
+full <ref> <workspace>` line, and Step 0.4 reduces again: the fresh pair reads `RIDERS`,
+S1, and the run goes on as S1 does. This is the one write a reduction is followed by
+before its state's action, and the plan pair it writes after is finished — its `CLEAR`
+current, its tail run — so nothing of the plan run reads as interrupted. An item whose
+tail has not run is the plan run interrupted: S7 takes the tail up as `plan` says, then
+Step 6, and the next invocation starts the build. An explicit `plan` on a cleared plan (a
+re-plan) never takes it: its path is `plan`, the pair is kept (`record-lines.md`,
+`target:`), and S7 reads as `plan` says. A foundation record never takes it: Step 0.3
+writes nothing there (SKILL.md § Step 1, the foundation bullet, rule 1).
 
 **The dispatch permission in `review` mode.** There, S9's question is the dispatch
 permission (SKILL.md § Usage), and so is the question of S11's current `SHOW_STOPPER` row

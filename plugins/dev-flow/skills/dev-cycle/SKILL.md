@@ -155,10 +155,9 @@ only on a `CLEAR` recorded against the current HEAD sha.
    plan pair, once Step 0.4 has read S7 (`references/resume.md` § The state table, A build
    on a planned item). The mode is one bare word for the path this run takes: `review`
    for `review <branch>`; otherwise `plan` when the run takes Step 1's plan-agent bullet;
-   otherwise `full`. The ref is the target
-   as given; the workspace is **absolute** — the path `references/bindings.md` § Review
-   target resolved (`review`), `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series
-   path (`plan`). Every later
+   otherwise `full`. The ref is the target as given; the workspace is **absolute** — the
+   path `references/bindings.md` § Review target resolved (`review`),
+   `"$MAIN"/.claude/worktrees/<name>` (`full`), or the series path (`plan`). Every later
    step reads it from this line, never rebuilding it (`references/record-lines.md`).
    When the target resolves to a foundation record (rule 1), Step 0.3 writes no `target:`
    line: the foundation loop writes each step's `target:` line, and that pair is the run's
