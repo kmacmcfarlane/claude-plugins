@@ -120,7 +120,12 @@ skill when the session lists it, else as a plain lettered list in prose:
 - (b) approve with holds — name the held rows; the gate passes when nothing it approves
   depends on one (the reviewer checked this);
 - (c) revise — the operator's words go into a new serial and the gate re-runs on it;
-- (d) reopen an earlier phase — a move (`references/moves.md`);
+- (d) reopen an earlier phase — a move (`references/moves.md`), **offered at gates G2 and
+  G3 only**: at G0 there is no earlier phase, and at G1 the only earlier one, discovery,
+  is evidence with no move tier, so a change to the G0 answer there is (c) revise. A
+  reopen re-runs only the earlier gates it touches: the gate it was answered at stays
+  this run's, and its impact list never names that gate or any later one. At G2 a change
+  that touches only architecture is (c) revise, never a reopen;
 - (z) decide later — the run stops at this gate; with a store, the question is a
   `decision N:` line on the gate's phase item (lite: the foundation item), so `wi
   needs-input` lists it there (`references/state.md` § The work item).

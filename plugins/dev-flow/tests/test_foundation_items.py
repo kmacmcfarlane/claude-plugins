@@ -217,8 +217,8 @@ PRESENT = [
      "In a reopen's record every step claims, raises on and closes the reopen item, never "
      "the original phase item", None),
     # rule 6, gate decisions on phase items
-    ("raise on the phase item", DC, "bullet", "Otherwise `$WI raise <phase item>`.",
-     ("Otherwise `$WI raise <phase item>`.", "Otherwise `$WI raise U`.")),
+    ("raise on the phase item", DC, "bullet", "Otherwise `$WI raise <phase item>`",
+     ("Otherwise `$WI raise <phase item>`", "Otherwise `$WI raise U`")),
     ("no re-raise", DC, "bullet", "one found is reused, and only the rider is written",
      None),
     ("the gate: rider", DC, "bullet", "`gate: G<n> decision N on <phase item>`", None),
@@ -412,7 +412,11 @@ PRESENT += [
      "with a store, an item tagged `foundation-phase` whose foundation line is `reopen "
      "<what>`, not done", None),
     ("row 1: store-less arm", STATE, "row1",
-     "store-less, an `NN_reopen-<what>.md` serial with no `reopen <what> closed` line",
+     "store-less, the reopen's record `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md` "
+     "existing", ("the reopen's record `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md` "
+                  "existing, or", "")),
+    ("row 1: store-less, no closed line", STATE, "row1",
+     "with no `reopen <what> closed` line in the series",
      ("with no `reopen <what> closed` line", "with no `reopen <what> landed` line")),
     ("row 1: the reopen's own record", STATE, "row1",
      "that re-run, in the reopen's own record (§ Reopens)", None),
@@ -430,7 +434,7 @@ PRESENT += [
      "architecture), or a later gate its impact list names", None),
     ("R1: writes the reopen serial", STATE, "reopens",
      "with no `NN_reopen-<what>.md` yet, its first dispatch writes it, with the operator's "
-     "reopen words (the `answer N:` on the item U's `gate:` rider names)", None),
+     "reopen words (the `answer N:` on the item U's `gate:` rider names;", None),
     ("R1: never names U's gate", STATE, "reopens",
      "which never names the gate U holds open", None),
     ("R1: the after line", STATE, "reopens",
@@ -439,7 +443,7 @@ PRESENT += [
      "| R3 | its impact list names G3, and the revised features are not all filed", None),
     ("R4: closed line then done", STATE, "reopens",
      "| R4 | otherwise | close: a `reopen <what> closed <YYYY-MM-DD>` line under Gates "
-     "passed, then `$WI done <R>`", None),
+     "passed, then, with a store, `$WI done <R>`", None),
     ("R4: hands U back", STATE, "reopens",
      "`$WI handoff <U> --next \"<the step it held>: back from reopen <what>\"`; the reopen's "
      "record ends there", None),
@@ -450,7 +454,7 @@ PRESENT += [
      "or while a reopen of the series is open, its record, "
      "`<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`", None),
     ("(d) files and claims the reopen", DC, "bullet",
-     "A reopen answer (d) files the reopen and claims it", None),
+     "files the reopen and claims it", None),
     ("(d) makes the phase item wait", DC, "bullet",
      "makes the phase item depend on it, and the loop meets row 1", None),
     ("loop reads § Reopens in a reopen", DC, "bullet",
@@ -488,6 +492,47 @@ PRESENT += [
      "With a store, a full run files its phase items at the Frame's answer", None),
     ("standalone files at the Frame's answer (state)", STATE, "work_item",
      "filed at the Frame's answer, standalone too", None),
+]
+
+# Fix round 2 (review 2): a reopen re-runs only gates before the one U holds open, (d) is
+# offered at G2 and G3 only (M1); a store-less reopen is open from its record (M2); a (d)
+# answer is filed once (L3); the rider goes on the run's own record (L4).
+PRESENT += [
+    ("(d) only at G2 and G3 (gates)", GATES, "sec3",
+     "**offered at gates G2 and G3 only**",
+     ("**offered at gates G2 and G3 only**", "**offered at every gate**")),
+    ("(d) at G1 is a revise", GATES, "sec3",
+     "a change to the G0 answer there is (c) revise", None),
+    ("(d) never names the held gate or later (gates)", GATES, "sec3",
+     "its impact list never names that gate or any later one", (" or any later one", "")),
+    ("G2 architecture-only is a revise", GATES, "sec3",
+     "At G2 a change that touches only architecture is (c) revise, never a reopen", None),
+    ("moves: no later gate", MOVES, None, "or any later gate: those stay U's", None),
+    ("R1: only gates before U's", STATE, "reopens",
+     "and only gates before the one U holds open", None),
+    ("R1: never names a later gate", STATE, "reopens",
+     "which never names the gate U holds open or any later gate", (" or any later gate", "")),
+    ("R1: store-less words", STATE, "reopens",
+     "store-less, the `answer:` line in U's scratchpad record", None),
+    ("reopens: opened at the (d) answer", STATE, "reopens",
+     "opened (its first pair written) at the (d) answer", None),
+    ("Step 0.2: store-less reopen open", DC, "step0",
+     "open while that record exists and the series holds no `reopen <what> closed` line",
+     None),
+    ("(d) only at G2 and G3 (dev-cycle)", DC, "bullet",
+     "A reopen answer (d), offered at gates G2 and G3 only", None),
+    ("(d) at G2 on architecture is a revise", DC, "bullet",
+     "at G2 a change to architecture alone is (c) revise", None),
+    ("(d) filed once", DC, "bullet",
+     "A (d) answer whose reopen item already exists (open or done; store-less, its record "
+     "or its closed line) is not filed again.", None),
+    ("(d) re-runs only earlier gates", DC, "bullet",
+     "The reopen re-runs only gates before the one it was answered at, which stays U's",
+     None),
+    ("after-carry (d) at G2 and G3", DC, "bullet",
+     "(d) reopen an earlier phase, at G2 and G3 only", None),
+    ("rider on the run's record", DC, "bullet",
+     "the run's record (a reopen's: R's) gets the rider", None),
 ]
 
 # (key, file, scope, phrase that must stay out, the mutant that restores it)

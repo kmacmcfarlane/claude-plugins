@@ -129,8 +129,10 @@ only on a `CLEAR` recorded against the current HEAD sha.
    --tag foundation-phase --ref <series path> --json`. A series slug whose `INDEX.md`
    carries a `## Foundation` block runs that series' record: U, its block's `Item:`
    (store-less, `<scratchpad>/dev-cycle/<slug>/record.md`, or while a reopen of the series
-   is open, its record, `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`). No conversion and no add
-   writes a `foundation <slug>:` line: U's line is the Frame's last write (rule 3).
+   is open, its record, `<scratchpad>/dev-cycle/<slug>-reopen-<what>/record.md`: open while
+   that record exists and the series holds no `reopen <what> closed` line). No conversion
+   and no add writes a `foundation <slug>:` line: U's line is the Frame's last write
+   (rule 3).
 
 3. **Resolve the ten bindings** from the caller, or standalone by
    `references/bindings.md`, the Record sink first: before anything below writes a line
@@ -290,8 +292,9 @@ the plan agent revises, by a new serial.
      only its R4 closes it.
   6. **Gate decisions on phase items.** Before raising a gate decision, read the phase item
      for an unanswered decision of that gate (its headline names `gate G<n>`): one found is
-     reused, and only the rider is written. Otherwise `$WI raise <phase item>`. Either way
-     U's record gets the rider `gate: G<n> decision N on <phase item>`
+     reused, and only the rider is written. Otherwise `$WI raise <phase item>` (in a
+     reopen's record, R). Either way the run's record (a reopen's: R's) gets the rider
+     `gate: G<n> decision N on <phase item>`
      (`references/record-lines.md`), read by `references/resume.md` § The reduction, fact
      7's gate-scoped arm; U never carries a copy, so `wi needs-input` lists it once. Holds
      are raised on U. Store-less there are no phase items and no `gate:` riders: every
@@ -305,10 +308,14 @@ the plan agent revises, by a new serial.
   always), record its answer; on an approval write the gate's line, close its phase item
   (rule 5), run `$WI handoff U` naming the series and the next phase, and go on with the
   loop — the next phase of the same run, not Step 6. An answer to revise, or a reopen's
-  return, opens a fresh pair (rule 2) and the gate re-runs. A reopen answer (d) files the
-  reopen and claims it (the `foundation` skill's `references/state.md` § The work item, A
-  reopen; store-less, it opens the reopen's record), makes the phase item depend on it, and
-  the loop meets row 1; the reopen's record then runs by that file's § Reopens, rows R1, R3
+  return, opens a fresh pair (rule 2) and the gate re-runs. A reopen answer (d), offered at
+  gates G2 and G3 only (the `foundation` skill's `references/gates.md` § 3; at G2 a change
+  to architecture alone is (c) revise), files the reopen and claims it (that skill's
+  `references/state.md` § The work item, A reopen; store-less, it opens the reopen's
+  record), makes the phase item depend on it, and the loop meets row 1. A (d) answer whose
+  reopen item already exists (open or done; store-less, its record or its closed line) is
+  not filed again. The reopen re-runs only gates before the one it was answered at, which
+  stays U's; the reopen's record then runs by that file's § Reopens, rows R1, R3
   and R4, and its R4 hands U back. An adopt answer at gate G0 ends
   the run as the `foundation` skill's `references/state.md` § The work item, After an
   adopt, says, then Step 6. After a carry the gate decision is always raised, a `reported`
@@ -318,7 +325,7 @@ the plan agent revises, by a new serial.
   cap ends in, step 2: every build dispatched from that series copies them), and the next
   phase's brief carries the `findings: carried` block (`references/agent-brief.md`
   § Foundation plan variant); (b) approve with holds; (c) revise (a fresh
-  pair, rule 2); (d) reopen an earlier phase; (z) decide later. A gate passed this way
+  pair, rule 2); (d) reopen an earlier phase, at G2 and G3 only; (z) decide later. A gate passed this way
   gets a `G<n> passed <date> (<repo>#<N>)` line, never `reported`. **At gate G3**, at a
   `CLEAR` or after a carry, the plan decision always goes to the operator, carrying a
   short architecture summary when gate G2 was reported rather than approved; after they

@@ -54,7 +54,8 @@ change to the terms, and its reopen serial revises both.
    every feature and contract that cites it. That list is the impact list.
 3. **File the reopen** with a store, as its own item claimed at once by its filer
    (`references/state.md` § The work item, A reopen): it runs in its own record, and its
-   impact list never names a gate U still holds open, which stays U's.
+   impact list never names a gate U still holds open, or any later gate: those stay U's,
+   re-run by U's own run when the reopen closes (`references/gates.md` § 3, (d)).
 4. **Write the reopen serial** at the next free number: `NN_reopen-<what>.md`, its
    `Supersedes` block naming each changed artifact by serial, section and id, then the
    change, then the impact list. Revise the touched artifacts in the same serial, or in the
