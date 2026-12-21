@@ -256,8 +256,9 @@ mutant("verification reads the local /proc", SE + "Verify.test_step_uses_injecte
         "alive = start_ticks(pid) == rec_start  # check: verify-injected"))
 mutant("the queue uncapped", SE + "Caps.test_ticket_cap_refused_7", PY,
        ('if len(st["tickets"]) >= TICKETS_MAX:  # check: ticket-cap', "if False:  # check: ticket-cap"))
+# 08ad D12: the cap is the head's reason (holds-cap-why), not a separate stop in the walk
 mutant("holds uncapped", SE + "Caps.test_hold_cap_stops_grants", PY,
-       ('if len(st["holds"]) >= HOLDS_MAX: break  # check: hold-cap', "if False: break  # check: hold-cap"))
+       ("if len(holds) >= HOLDS_MAX:  # check: holds-cap-why", "if False:  # check: holds-cap-why"))
 mutant("controls kept in printed strings", SE + "Clean.test_status_strips_controls", PY,
        ('s = "".join(ch for ch in str(s) if ch.isprintable())', "s = str(s)"))
 mutant("new ids 8 hex", SE + "Ids.test_new_ids_are_16_hex", PY,
@@ -549,8 +550,8 @@ MS = "test_measure."
 IN = "test_inspect."
 mutant("clean ignores the idle test",
        MS + "Clean.test_clean_waits_while_a_released_holds_memory_settles", PY,
-       ('            if not idle:\n                return f"clean: waits',
-        '            if False:\n                return f"clean: waits'))
+       ('            if not idle:\n                return "clean", f"clean: waits',  # 08ad D12: a kind
+        '            if False:\n                return "clean", f"clean: waits'))
 mutant("clean on its own idle test", MS + "Clean.test_clean_granted_on_a_card_inspect_calls_idle",
        PY, ("            idle, why = idle_card(reading, cfg)",
             '            idle, why = reading["used"] <= cfg["idle_floor_mib"], "strict"'))
@@ -931,6 +932,84 @@ mutant("an exec-only program refused",
 mutant("a run log that is not a file written", R + "RunLog.test_fifo_with_a_reader_at_the_log_path",
        PY, ('        if not stat.S_ISREG(os.fstat(fd).st_mode):\n            raise OSError(f"run log',
             '        if False:\n            raise OSError(f"run log'))
+# --- backfill at the head's priority (08ad D12)
+BF = "test_backfill."
+mutant("the backfill scan passes a lower priority", BF + "Grant.test_lower_priority_never_backfills",
+       PY, ('if not backfill_tier_ok(c, head, st["holds"]): break  # check: backfill-scan',
+            "pass  # check: backfill-scan"))
+mutant("backfill admits a lower priority", BF + "Grant.test_lower_priority_never_backfills", PY,
+       ('return c["priority"] == head["priority"]  # check: backfill-tier',
+        'return c["priority"] <= head["priority"]  # check: backfill-tier'))
+mutant("a measured-only head has an ETA", BF + "Eta.test_measured_only_head_has_no_eta", PY,
+       ('if kind == "measured": return None  # check: eta-measured',
+        "if False: return None  # check: eta-measured"))
+R1 = ('ok_time = c.get("preemptible") or (eta is not None and now["bt"] + c["est_min"] * 60 '
+      '<= eta)  # check: backfill-rule1')
+mutant("backfill ignores rule 1", BF + "Grant.test_too_long_not_preemptible_waits", PY,
+       (R1, "ok_time = True  # check: backfill-rule1"))
+mutant("a preemptible ticket needs an ETA", BF + "Grant.test_preemptible_backfills_without_eta",
+       PY, (R1, 'ok_time = eta is not None and now["bt"] + c["est_min"] * 60 <= eta  '
+                '# check: backfill-rule1'))
+mutant("backfill never stops", BF + "Stop.test_no_backfill_after_stop_min", PY,
+       ('if cfg["backfill_stop_min"] == 0 or now["bt"] - head["head_since_bt"] >= '
+        'cfg["backfill_stop_min"] * 60: return ev  # check: backfill-rule2',
+        "if False: return ev  # check: backfill-rule2"))
+mutant("the head's clock restarts", BF + "Stop.test_head_since_kept_when_bumped", PY,
+       ('head.setdefault("head_since_bt", now["bt"])  # check: head-since',
+        'head["head_since_bt"] = now["bt"]  # check: head-since'))
+mutant("the ETA is the latest sufficient end", BF + "Eta.test_eta_is_earliest_sufficient_end", PY,
+       ('rest.sort(key=lambda x: ends[x["id"]])  # check: eta-order',  # 08ad D12 fix 2: eta_end
+        'rest.sort(key=lambda x: ends[x["id"]], reverse=True)  # check: eta-order'))
+mutant("a clean head backfilled past", BF + "Head.test_clean_head_no_backfill", PY,
+       ('if kind not in BACKFILL_KINDS or head.get("clean"): return ev  # check: backfill-kinds',
+        "if kind not in BACKFILL_KINDS: return ev  # check: backfill-kinds"))
+BY = ('if h.get("backfill_for") == head["id"] and h.get("preemptible") and '
+      'fits_without(st, reading, cfg, head, backfilled):  # check: backfill-yield')
+mutant("a backfilled hold never asked with 11",
+       BF + "Yield.test_backfilled_preemptible_gets_11_from_equal_head", PY,
+       (BY, "if False:  # check: backfill-yield"))
+mutant("a fresh backfill asked with 11 while blockers remain",
+       BF + "Yield.test_fresh_backfill_not_asked_while_blockers_remain", PY,
+       (BY, 'if h.get("backfill_for") == head["id"] and h.get("preemptible"):  '
+            '# check: backfill-yield'))
+mutant("an overrun raised at every write", BF + "Overrun.test_overran_flagged_once", PY,
+       ('if not h.get("overran_notified"):  # check: backfill-overran-once',
+        "if True:  # check: backfill-overran-once"))
+mutant("no backfill", BF + "Grant.test_small_same_priority_ending_before_eta_granted", PY,
+       ("ev += backfill(st, head, kind, use, U, passed, reading, cfg, now)  # check: backfill-call",
+        "pass  # check: backfill-call"))
+# --- D12 fix round 1
+mutant("an exclusive head's backfill asked while others hold",
+       BF + "Yield.test_exclusive_head_backfill_not_asked_while_others_hold", PY,
+       ('if h.get("backfill_for") == head["id"] and head["mode"] == "exclusive" and '
+        'len(backfilled) < len(st["holds"]): return 0  # check: backfill-yield-exclusive',
+        "if False: return 0  # check: backfill-yield-exclusive"))
+mutant("the ETA keeps the live U", BF + "Eta.test_eta_counts_unaccounted_memory_leaving_blind", PY,
+       ("u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif",
+        "u = memory_view(reading, holds, cfg)[0]  # check: eta-whatif"))  # the live U
+mutant("the ETA keeps the live U, sighted",
+       BF + "Eta.test_eta_counts_unaccounted_memory_leaving_sighted", PY,
+       ("u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif",
+        "u = memory_view(reading, holds, cfg)[0]  # check: eta-whatif"))  # the live U
+mutant("a gated exclusive head waits as exclusive",
+       BF + "Head.test_gated_exclusive_head_reason_is_the_gate", PY,
+       ("if gate_count(holds, t):  # check: exclusive-gate", "if False:  # check: exclusive-gate"))
+# --- D12 fix round 2
+EY = ('if h.get("preemptible") and h.get("backfill_for") == head["id"]: return now["bt"]  '
+      '# check: eta-yields')
+mutant("a preemptible backfill counted to its end, exclusive head",
+       BF + "Eta.test_preemptible_backfill_counts_as_leaving_now_exclusive", PY,
+       (EY, 'if False: return now["bt"]  # check: eta-yields'))
+mutant("a preemptible backfill counted to its end, shared head",
+       BF + "Eta.test_preemptible_backfill_counts_as_leaving_now_shared", PY,
+       (EY, 'if False: return now["bt"]  # check: eta-yields'))
+# D4's low 12: the hold cap named as the head's reason
+mutant("the hold cap unnamed", BF + "HoldsCap.test_cap_reason_for_a_head_that_fits_asks_no_one",
+       PY, ('return "holds-cap", (f"the hold cap is reached ({HOLDS_MAX} holds): nothing more is "',
+            'return "holds-cap", (f"no reason given: nothing more is "'))
+mutant("backfill sentence cut", T + "Rules.test_backfill_stated", MD,
+       ("A small job of the waiting head's priority may run ahead of it (backfill) when the head "
+        "waits\n", ""))
 # --- fix round 2 (b89c)
 mutant("a link another user owns trusted", IN + "Inspect.test_link_owned_by_another_user_refused",
        PY, ("        if uid not in (os.getuid(), 0):\n            return (f\"the symlink",

@@ -494,7 +494,9 @@ class Order(Case):
     def test_exclusive_blocks_later_shared(self):
         self.req("a", "shared", 1000)
         self.assertEqual(self.req("b", "exclusive", 1000)[0], 3)
-        self.assertEqual(self.req("c", "shared", 1000)[0], 3)
+        # 08ad D12: c's 60 min end after b's expected start (a's 30 min end), so it is not
+        # backfilled past b
+        self.assertEqual(self.req("c", "shared", 1000, 60)[0], 3)
         self.j("release", "--holder", "a")
         self.assertEqual(set(self.holds()), {"b"})
         self.assertIn("c", self.tickets())
@@ -509,7 +511,8 @@ class Order(Case):
     def test_no_passing(self):
         self.req("a", "shared", 18000)
         self.assertEqual(self.req("b", "shared", 6000)[0], 3)
-        self.assertEqual(self.req("c", "shared", 1000)[0], 3)
+        # 08ad D12: c's 60 min end after b's expected start (a's 30 min end): no backfill
+        self.assertEqual(self.req("c", "shared", 1000, 60)[0], 3)
 
 
 class FitsBeside(Case):

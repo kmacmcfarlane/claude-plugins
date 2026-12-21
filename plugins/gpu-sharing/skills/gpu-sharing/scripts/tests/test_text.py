@@ -266,6 +266,29 @@ class Rules(unittest.TestCase):
         self.assertIn("and M higher-priority holds running", skill)
         self.assertIn("and M higher-priority holds running", proto)
 
+    def test_backfill_stated(self):
+        """One backfill rule (08ad D12), worded the same in SKILL.md and protocol.md: only at
+        the head's priority, past a head waiting for memory; D1's strict-priority sentence
+        kept, its "nothing passes the head" clause reworded, and the default listed."""
+        skill = re.sub(r"\s+", " ", text(SKILL_MD))
+        proto = re.sub(r"\s+", " ", text(SKILL / "references" / "protocol.md"))
+        self.assertIn("A small job of the waiting head's priority may run ahead of it "
+                      "(backfill) when the head waits for memory, the job fits now, and it is "
+                      "`--preemptible` or its `--est-min` ends before the head is expected to "
+                      "start; never once the head has waited `backfill_stop_min` (default 30)",
+                      skill)
+        self.assertIn("nothing of lower priority passes the head, and a ticket of its "
+                      "priority passes it only by backfill (§ Backfill), so nothing starves "
+                      "within a priority beyond backfill's limit", proto)
+        self.assertIn("## Backfill", proto)
+        self.assertIn("A later ticket of the head's priority may be granted past the head, "
+                      "when the head waits **for memory**", proto)
+        self.assertIn("| `backfill_stop_min` | 30 |", proto)
+        for t in (skill, proto):
+            self.assertNotIn("nothing passes the head, so", t)
+        self.assertIn("A lower-priority ticket never runs while a higher-priority one waits, "
+                      "even when it would fit", proto)
+
     def test_charge_stated(self):
         """One accounting rule: a hold counts at max(budget, measured use), in SKILL.md and
         protocol.md, with the narrowed soundness assumption and no trace of the old one."""

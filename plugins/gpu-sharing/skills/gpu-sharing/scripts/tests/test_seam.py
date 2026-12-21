@@ -113,8 +113,8 @@ class Seam(SeamCase):
         far = self.host.bt + 3600
         for fn, args in (
                 (gs.request_body, self.args("request", "--holder", "c", "--purpose", "test",
-                                            "--mode", "shared", "--vram", 0, "--est-min", 1,
-                                            "--entry-id", ID_C)),
+                                            "--mode", "shared", "--vram", 0, "--est-min", 60,
+                                            "--entry-id", ID_C)),  # 60: not backfilled (08ad D12)
                 (gs.renew_body, self.args("renew", "--holder", "a")),
                 (gs.extend_body, self.args("extend", "--holder", "a", "--est-min", 5)),
                 (gs.attach_body, attach),
