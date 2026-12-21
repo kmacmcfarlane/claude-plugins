@@ -37,7 +37,9 @@ reads to the bounds; a failure part-way exits non-zero and may leave a truncated
 resolved absolute path; it never creates them, so two sessions cannot end up on two locks.
 An `init` that fails part-way removes what it made, so it can be run again. A state file that
 cannot be parsed, or whose fields do not have their types, is refused (exit 8) with the
-first bad entry named, and left untouched. A
+first bad entry named, and left untouched. A state holding more than 256 tickets or 256
+holds is refused the same way, and a `request`, `acquire` or `run` that would queue a 257th
+ticket exits 7 (`the queue is full`), the state unchanged. A
 state dir on a network mount (`nfs*`, `cifs`, `smb*`, `fuse.sshfs`) is refused: flock and
 the boot-time clock are per host. A container on the GPU host may bind-mount the dir (same
 kernel, same lock, same clock), with the limits in § Readings.
@@ -47,7 +49,11 @@ priority, `est_min`, lease, TTL and `max_wait`, with the time it was requested a
 polled. A granted ticket becomes a **hold** with the same id, adding when it was granted,
 when it was last renewed, whether its waiter has claimed it, the PIDs attached to it, a
 `stale` flag and `u_at_grant` (the unaccounted memory at grant, when that reading was
-sighted). Holder, purpose and job strings are capped at 120 characters and stripped of
+sighted). Every new entry's id is `g-` and 16 hex digits (an id of 8 names an entry an older
+script made, still accepted wherever an id is named); a request whose `--entry-id` names a
+live entry of the same holder returns that entry, another holder's exits 7, and an id that
+has already ended exits 5, while `release` or `cancel` of an ended id exits 0 with its
+outcome. Holder, purpose and job strings are capped at 120 characters and stripped of
 control characters, since they are printed to agents. The PIDs attached to a hold are
 described in § Processes.
 
@@ -94,6 +100,10 @@ opened close-on-exec. `kill` signals and waits with no lock at all.
 reports what the next sweep would do, without doing it. `inspect` is read-only the same way and takes no
 lock at all (§ Inspect).
 
+`status --id <id>` shows a live entry, else its outcome and why it ended, else `absent` (exit
+5), with `id_match` (the file is the one this script last wrote) and `foreign_bt`, so a
+client that lost an answer can tell whether its request was ever filed.
+
 ## Sweep: reclaim needs proof
 
 Run at the start of every locked section:
@@ -133,7 +143,7 @@ the first ticket that cannot be granted: nothing passes the head, so nothing sta
 a priority. Across priorities, a wait is the operator's design, not a bound. A lower-priority
 ticket never runs while a higher-priority one waits, even when it would fit, and nothing ages
 it upward: nothing but its own waiter (its `--timeout`, `--max-wait` or TTL) or a release
-ends its wait.
+ends its wait. While 256 holds exist the grant pass grants nothing, and tickets keep waiting.
 
 **The priority gate.** A job never starts beside a running job of higher priority; a
 higher-priority job may start beside lower-priority ones when memory fits. A ticket is not
@@ -215,7 +225,7 @@ refused command's swept state included:
 | `ok` | `run`'s command exited 0, or `release --outcome ok` |
 | `failed` | `run`'s command exited non-zero or by a signal, or `release --outcome failed` |
 | `released` | a plain `release` of a hold |
-| `cancelled` | a ticket cancelled (`release --ticket`, a timed-out `acquire`, a signal), past its TTL or `--max-wait`, over the cap, not idle, or ended by a failed dependency; a hold a signalled wait released unused |
+| `cancelled` | a ticket cancelled (`release --ticket`, a timed-out `acquire`, a signal), past its TTL or `--max-wait`, over the cap, not idle, or ended by a failed dependency; a hold a signalled wait released unused, or one `cancel` released |
 | `reclaimed` | any sweep drop of a hold, and every entry at a boot change |
 | `broken` | a `break` |
 
@@ -528,7 +538,9 @@ config breaking this is refused).
 Attach the job's own long-lived process, never a shell or launcher that exits before the
 job does: the hold lives only as long as one of its PIDs. A PID is refused when it is not
 running, when it is the host's PID 1, when it is already
-attached to another hold, or when the hold would carry more than 64.
+attached to another hold, when its real uid (`/proc/<pid>/status`, `Uid:`) is not the
+caller's effective uid (`belongs to another account`, root included), or when the hold would
+carry more than 64.
 
 **Alive, dead or unknown.** A record made in the checker's own namespace is alive when
 `/proc/<pid>` exists, has the recorded start time, and still runs: a zombie is dead only when

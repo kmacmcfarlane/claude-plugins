@@ -177,8 +177,8 @@ than half its ticket's TTL less the time two readings and a lock wait can take, 
 
 `--after ID` (on `request`, `acquire` or `run`) files a ticket that is placed only once entry
 ID has ended, however it ended; `--after-ok ID` only once it has ended `ok`. Each takes one or
-more ids, at most 16 in all: the ids `request`, `acquire` and `run` print (`g-` and 8 or 16 hex
-digits), of a live ticket or hold or of an entry that ended recently, never a holder or job
+more ids, at most 16 in all: the ids `request`, `acquire` and `run` print (`g-` and 16 hex
+digits; 8 is still accepted, for an entry an older script made), of a live ticket or hold or of an entry that ended recently, never a holder or job
 name (another form exits 2, an unknown id 7). Until its dependencies are met a ticket holds
 no place in the queue: it blocks nobody and is passed over by every grant. Its TTL and
 `--max-wait` still run, so keep polling it.
@@ -186,7 +186,7 @@ no place in the queue: it blocks nobody and is passed over by every grant. Its T
 Every end records an outcome: `ok` (`run`'s command exited 0, or `release --outcome ok`),
 `failed` (`run`'s command exited non-zero or by a signal, or `release --outcome failed`),
 `released` (a plain `release`), `cancelled` (a ticket cancelled, expired, past its
-`--max-wait` or ended, or a hold a signalled wait released unused), `reclaimed` (the sweep
+`--max-wait` or ended, or a hold a signalled wait or `cancel` released unused), `reclaimed` (the sweep
 dropped it) or `broken`. An `--after-ok` dependency that ends any way but `ok` ends the
 ticket: its wait exits 13 with `dependency <id> ended <end>`, and a ticket filed `--after-ok`
 that ticket ends the same way. An id that has left no outcome (an older script ended it, or
