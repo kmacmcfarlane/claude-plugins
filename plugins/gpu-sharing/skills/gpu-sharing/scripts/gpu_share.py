@@ -738,6 +738,12 @@ def load_state(d, seen=None):
     for k in ("holds", "tickets"):
         st.setdefault(k, [])
     st.setdefault("seq", 0)
+    for k, cap in (("tickets", TICKETS_MAX), ("holds", HOLDS_MAX)):
+        # well-formed but over this script's caps: only an older script could have written it
+        if isinstance(st[k], list) and len(st[k]) > cap:  # check: cap-message
+            raise Fail(8, f"the state file {path} holds {len(st[k])} {k}, over this script's "
+                          f"cap of {cap} (an older script wrote it): cancel or release entries "
+                          "with that older script, or remove them by hand; left untouched")
     bad = shape_problem(st)
     if bad:
         raise Fail(8, f"the state file {path} is malformed at {bad}; left untouched: fix "
@@ -1202,6 +1208,9 @@ def pid_record(pid, role=None, log=None):
         uid = real_uid(pid)
     except Unreadable:
         uid = None
+    if uid is None:  # check: uid-unknown
+        raise Fail(7, f"PID {pid}: cannot read its owner (no readable Uid: line in "
+                      f"/proc/{pid}/status): nothing attached")
     # a process is attached only by its own account: a hold never vouches for another's
     if uid != os.geteuid():  # check: target-uid
         raise Fail(7, f"PID {pid} belongs to another account: nothing attached")
@@ -3363,7 +3372,7 @@ def signal_checked(rec, pid, sig, wait_s):
 
 RUN_REQUIRED = ("holder", "purpose", "mode", "vram", "est_min", "timeout")
 RUN_ACQUIRE = RUN_REQUIRED + ("job", "lease", "max_wait", "ttl", "poll", "after", "after_ok",
-                              "cost_note")
+                              "cost_note", "entry_id")  # check: run-id-entry-id
 
 
 def cmd_run(d, cfg, args):

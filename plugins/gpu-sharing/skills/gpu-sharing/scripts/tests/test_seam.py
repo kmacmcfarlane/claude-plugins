@@ -229,6 +229,13 @@ class Ids(SeamCase):
         code, data = self.j("release", "--id", "g-0123456789abcdef")
         self.assertEqual(code, 5, data)
 
+    def test_run_id_refuses_entry_id_2(self):
+        self.assertEqual(self.req("a", "shared", 1000, 30, "--entry-id", ID_A)[0], 0)
+        code, out, err = self.gs("run", "--id", ID_A, "--entry-id", ID_B, "--", "true")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("no request options with it", err)
+        self.assertEqual(self.holds()["a"]["pids"], [])
+
     def test_new_ids_are_16_hex(self):
         code, data = self.req("a", "shared")
         self.assertEqual(code, 0)
@@ -334,6 +341,19 @@ class Uid(SeamCase):
         self.assertEqual(self.holds()["a"]["pids"], [])
         self.assertEqual(self.j("attach", "--holder", "a", "--pid", 701)[0], 0)
 
+    def test_unknown_owner_refused_as_such(self):
+        """No Uid: line (or an unreadable status): refused, saying the owner is unknown."""
+        self.host.add_proc(1, 0, 1)
+        self.host.add_proc(700, 1, 77)
+        status = Path(self.host.proc, "700", "status")
+        status.write_text("".join(ln for ln in status.read_text().splitlines(True)
+                                  if not ln.startswith("Uid:")))
+        self.assertEqual(self.req("a", "shared")[0], 0)
+        code, data = self.j("attach", "--holder", "a", "--pid", 700)
+        self.assertEqual(code, 7, data)
+        self.assertIn("PID 700: cannot read its owner", data["error"])
+        self.assertEqual(self.holds()["a"]["pids"], [])
+
 
 class Caps(SeamCase):
     def fill(self, kind, n, template):
@@ -374,7 +394,12 @@ class Caps(SeamCase):
         self.assertEqual(self.req("a", "shared", 0)[0], 0)
         h = self.holds()["a"]
         self.fill("holds", gs.HOLDS_MAX, h)
-        self.assertEqual(self.gs("status")[0], 8)
+        code, data = self.j("status")
+        self.assertEqual(code, 8, data)
+        self.assertIn(f"holds {gs.HOLDS_MAX + 1} holds, over this script's cap of "
+                      f"{gs.HOLDS_MAX} (an older script wrote it): cancel or release entries "
+                      "with that older script, or remove them by hand", data["error"])
+        self.assertNotIn("malformed", data["error"])
 
 
 class Clean(SeamCase):

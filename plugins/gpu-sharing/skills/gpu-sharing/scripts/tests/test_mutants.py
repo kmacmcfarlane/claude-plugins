@@ -263,6 +263,14 @@ mutant("controls kept in printed strings", SE + "Clean.test_status_strips_contro
 mutant("new ids 8 hex", SE + "Ids.test_new_ids_are_16_hex", PY,
        ('"id": args.entry_id or ("g-" + secrets.token_hex(8)),  # check: long-ids',
         '"id": args.entry_id or new_id("g-"),  # check: long-ids'))
+# --- D4 fix round 1
+mutant("run --id takes --entry-id", SE + "Ids.test_run_id_refuses_entry_id_2", PY,
+       ('"cost_note", "entry_id")  # check: run-id-entry-id', '"cost_note")  # check: run-id-entry-id'))
+mutant("an unknown owner told it is another account's", SE + "Uid.test_unknown_owner_refused_as_such",
+       PY, ("if uid is None:  # check: uid-unknown", "if False:  # check: uid-unknown"))
+mutant("a state over a cap called malformed", SE + "Caps.test_state_above_a_cap_refused_8", PY,
+       ("if isinstance(st[k], list) and len(st[k]) > cap:  # check: cap-message",
+        "if False:  # check: cap-message"))
 mutant("no reserve", E + "FitsBeside.test_fits_beside", PY,
        ('return reading["total"] - cfg["reserve_mib"]', 'return reading["total"]'))
 mutant("vram above the cap queued", E + "FitsBeside.test_vram_above_cap_refused", PY,
