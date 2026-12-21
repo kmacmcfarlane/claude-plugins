@@ -78,7 +78,9 @@ echo done > "$GPU_SHARING_OUT/result.txt"
         self.until(lambda: "remote" not in self.holds(), within=20,
                    what="the hold released when the job ended")
         p = self.bash(stream() + status.replace("HOLD", hid) + "\n")
-        self.assertEqual(p.returncode, 5, p.stdout + p.stderr)  # gone: released
+        # gone, its outcome kept (08ad D4: status --id reports an ended entry's outcome)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(f"{hid} ended ok", p.stdout)
         p = self.bash(stream() + fetch + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         with tarfile.open(self.tmp / "local" / "t1.tar") as tar:

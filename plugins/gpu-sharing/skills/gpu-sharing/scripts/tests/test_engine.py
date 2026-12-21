@@ -271,11 +271,15 @@ class Refused(Case):
         cfg = gs.load_config(d)[0]
         return gs.transact(d, cfg, gs.take_reading(cfg), body)
 
+    # an id never filed is refused (5); the reclaimed hold's own id now answers 0 with its
+    # outcome (08ad D4: a release of an ended id), so it no longer makes a refusal
+    UNKNOWN = "g-0123456789abcdef"
+
     def test_refusal_saves_the_sweep(self):
-        hid = self.stale_a()
-        code, data = self.j("release", "--id", hid)
+        self.stale_a()
+        code, data = self.j("release", "--id", self.UNKNOWN)
         self.assertEqual(code, 5)
-        self.assertIn(f"no hold {hid}", data["error"])
+        self.assertIn(f"no hold {self.UNKNOWN}", data["error"])
         self.assertEqual(self.holds(), {})
         self.assertIn("freed_bt", self.state())
 
@@ -304,7 +308,8 @@ class Refused(Case):
     def test_failed_swept_save_keeps_the_refusal(self):
         """A full disk while saving the swept state: the refusal still goes out as itself,
         the old state stands and no temp file is left behind."""
-        hid = self.stale_a()
+        self.stale_a()
+        hid = self.UNKNOWN
         path = Path(self.dir, "state.json")
         before = path.read_bytes()
         real = gs.serialize

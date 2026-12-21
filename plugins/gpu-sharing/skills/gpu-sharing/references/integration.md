@@ -86,12 +86,12 @@ ExecStopPost=-<host copy path> release --holder unit:%n --verify-timeout 30
   ```
 
   The holder name goes in as the shell's `$1`, never inside its code. systemd fills in `%n`
-  when it loads the unit (https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html
-  § Specifiers), and only after that does it unquote the line and apply its C-style escapes
-  (https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html § Quoting). A
-  unit name may contain `\` (an escaped instance name), so inside the quoted body a `\x27`
-  would become a quote that changes the shell code. As its own word, `unit:%n` is unescaped
-  the same way as in the `acquire` and `attach` lines, so all three name the same holder.
+  and applies its quoting and C-style escapes
+  (https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html § Specifiers,
+  https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html § Quoting); a
+  unit name may contain `\` (an escaped instance name), so a name expanded inside the quoted
+  body could change the shell code, and as its own word `unit:%n` is read the same way as in
+  the `acquire` and `attach` lines.
 
 ### A unit that is one run of a series
 

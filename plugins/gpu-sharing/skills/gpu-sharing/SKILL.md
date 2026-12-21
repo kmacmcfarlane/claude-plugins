@@ -66,7 +66,8 @@ reading (its wait exits 5), so it never holds the queue.
 | `wait --ticket T --timeout S [--poll S] [--ttl S]` | polls until the ticket is granted (exit 0), the timeout passes (exit 3, ticket kept) or `--max-wait` does (exit 4, ticket cancelled); asking again about a hold already granted to T exits 0 |
 | `acquire <request options> --timeout S [--poll S] [--keep-ticket]` | `request` then `wait`; at the timeout it cancels its ticket unless `--keep-ticket` |
 | `renew --id H \| --holder S` | the lease heartbeat; exit 12 when the hold is gone; exit 10 or 11 (the lease renewed) when the ticket at the head of the queue asks you to yield (§ Yielding at a break); it also claims a hold granted to you that no wait has claimed yet |
-| `release --id H \| --ticket T \| --holder S [--outcome ok\|failed] [--verify-timeout S]` | ends the hold, or cancels the ticket; `--outcome` records how the hold's work ended, for tickets filed `--after-ok` it (default `released`); `--holder` with no entry exits 0; after ending a hold it watches the hold's memory leave the card (default 60 s) and exits 6 when it does not: report only, the release stands |
+| `release --id H \| --ticket T \| --holder S [--outcome ok\|failed] [--verify-timeout S]` | ends the hold, or cancels the ticket; `--outcome` records how the hold's work ended, for tickets filed `--after-ok` it (default `released`); `--holder` with no entry exits 0, and so does an id that has already ended; after ending a hold it watches the hold's memory leave the card (default 60 s) and exits 6 when it does not: report only, the release stands |
+| `cancel ID [--unreported]` | cancels your ticket, or releases a hold whose grant was never reported to you (one no wait has claimed; a claimed one only with `--unreported`); a hold you were told of exits 7 (`release` it); an id that has already ended exits 0 |
 | `attach --id H \| --holder S --pid P…` | records each PID on your hold (start time, a digest of its command line, its namespaces); a hold with a live PID never expires by lease |
 | `detach --id H \| --holder S --pid P…` | removes those PIDs and renews the lease; `--holder` with no hold exits 0 |
 | `extend --id H \| --holder S --est-min M` | moves your expected end to M minutes from now |
@@ -77,7 +78,7 @@ reading (its wait exits 5), so it never holds the queue.
 | `fetch --tag T [--max-mib N]` | writes `out/T/` to stdout as a tar whose top entry is `T/`: folders and regular files only, at most 10000 entries, 32 deep and `--max-mib` (default 1024, at most 16384), refused whole when larger; no lock |
 | `break --id H \| --holder S --operator-approved --reason R` | drops a hold no sweep can (a stale one); refused while any recorded PID is alive or not provably dead |
 | `kill --id H \| --holder S --pid P --operator-approved [--signal TERM\|KILL] [--wait S]` | signals one recorded PID after checking its start time, command-line digest and PID namespace, through a pidfd; waits up to `--wait` and says `gone` or `STILL RUNNING`; never escalates |
-| `status [--id H]` | the reading, holds (each PID alive, dead or unknown, a run's log and EXIT line, and `counts N MiB` when measured above its budget), queue, overtime, the holds asked to yield and a head no yield can serve (§ Yielding at a break), and what the next command would reclaim, read-only |
+| `status [--id ID]` | the reading, holds (each PID alive, dead or unknown, a run's log and EXIT line, and `counts N MiB` when measured above its budget), queue, overtime, the holds asked to yield and a head no yield can serve (§ Yielding at a break), and what the next command would reclaim, read-only; `--id` shows one entry while it lives, then how it ended (its outcome, and why when it ended under its waiter), or `absent` (exit 5) |
 | `inspect [--no-probe]` | what is loaded on the card, which hold each app belongs to, the holds and the queue, the host's probes, and a verdict (`idle`, `idle-resident`, `busy` or `unknown`) with its evidence; read-only, takes no lock, runs before `init`, always exits 0 |
 | `config show` | the values in force and their source |
 
@@ -119,7 +120,11 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/gpu-sharing/scripts/gpu_share.py" status
 
 `--holder` is the identity that waits and holds: one entry each (a holder may also file one
 ticket after its own holds, § Dependencies). Two jobs that wait
-independently use two names. `--vram` is the job's budget: what it may use at its peak, an
+independently use two names. Each entry gets an id, `g-` and 16 hex digits; an id of 8 hex
+digits names an entry an older script made, and is still accepted wherever an id is named.
+At most 256 tickets wait at once: a request past that exits 7 (`the queue is full`): wait
+and try again. At most 256 holds run at once; past that nothing more is granted until one
+ends. `--vram` is the job's budget: what it may use at its peak, an
 LLM server's whole reservation included. A hold counts at the larger of its budget and the
 memory its processes are seen using; lower your budget with `shrink` when you know you need
 less. `--est-min` is shown to the queue as your expected end; it is information for others,
@@ -172,8 +177,8 @@ than half its ticket's TTL less the time two readings and a lock wait can take, 
 
 `--after ID` (on `request`, `acquire` or `run`) files a ticket that is placed only once entry
 ID has ended, however it ended; `--after-ok ID` only once it has ended `ok`. Each takes one or
-more ids, at most 16 in all: the ids `request`, `acquire` and `run` print (`g-` and 8 or 16 hex
-digits), of a live ticket or hold or of an entry that ended recently, never a holder or job
+more ids, at most 16 in all: the ids `request`, `acquire` and `run` print (`g-` and 16 hex
+digits; 8 is still accepted, for an entry an older script made), of a live ticket or hold or of an entry that ended recently, never a holder or job
 name (another form exits 2, an unknown id 7). Until its dependencies are met a ticket holds
 no place in the queue: it blocks nobody and is passed over by every grant. Its TTL and
 `--max-wait` still run, so keep polling it.
@@ -181,7 +186,7 @@ no place in the queue: it blocks nobody and is passed over by every grant. Its T
 Every end records an outcome: `ok` (`run`'s command exited 0, or `release --outcome ok`),
 `failed` (`run`'s command exited non-zero or by a signal, or `release --outcome failed`),
 `released` (a plain `release`), `cancelled` (a ticket cancelled, expired, past its
-`--max-wait` or ended, or a hold a signalled wait released unused), `reclaimed` (the sweep
+`--max-wait` or ended, or a hold a signalled wait or `cancel` released unused), `reclaimed` (the sweep
 dropped it) or `broken`. An `--after-ok` dependency that ends any way but `ok` ends the
 ticket: its wait exits 13 with `dependency <id> ended <end>`, and a ticket filed `--after-ok`
 that ticket ends the same way. An id that has left no outcome (an older script ended it, or
@@ -285,7 +290,9 @@ works, unless the host config turns measurement off, and then every grant says `
 
 ## Processes, overtime and recovery
 
-PIDs are attached as the caller sees them. Run `attach` on the GPU host; a caller inside a
+PIDs are attached as the caller sees them, and only your own account's: a PID whose real
+uid is not yours is refused (exit 7, `belongs to another account`). Run `attach` on the GPU
+host; a caller inside a
 container there records its own view (the PID's `NSpid` list and namespaces), which a check
 from the host's own PID namespace resolves to the host's PID. A hold is reclaimed on proof
 of death only: every recorded PID gone, reused by another process (its start time differs)
@@ -308,8 +315,7 @@ own stop path, and `kill` or `break` only on the operator's word, passing
   accounts for, clean slots, release verification, `inspect` and its verdicts, the
   soundness of each mode, clocks and defaults.
 - `references/recovery.md`: overtime, stale and unknown holds, preemption ignored, what to
-  put to the operator,
-  and the order of recovery.
+  put to the operator, and the order of recovery.
 - `references/integration.md`: how a host's own tools plug in: the wrapper, service units
   (one job per unit; one run of a series), a runner across a series and its yield at a
   break, an unattended watcher, a server launcher, the one-lock rule, what chat handover
