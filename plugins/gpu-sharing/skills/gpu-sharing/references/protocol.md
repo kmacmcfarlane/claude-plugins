@@ -230,7 +230,11 @@ at the first of a lower priority; a ticket of the head's priority is granted whe
   the head's expected start: the earliest end (grant plus `--est-min`) of the holds, taken in
   order of end, whose leaving would let the head fit the accounting, every other hold at its
   charge and the memory no hold accounts for as it would be with those holds gone (§ Yield's
-  `U_whatif`); for an exclusive head, the last hold's end. When the hold whose end that is
+  `U_whatif`); for an exclusive head, the last hold's end. A preemptible hold backfilled
+  ahead of this same head counts as leaving now, not at its end: it is asked to yield (11)
+  once the head would fit, and its own end would make the start late and let a long job
+  that really delays the head pass (a departure from counting backfilled holds like any
+  hold, decided for 08ad D12). When the hold whose end that is
   has already passed its end, that start is now or earlier, so only a preemptible ticket
   qualifies; so too when the head could not
   fit even with every hold gone, fails only the measured guard (its start waits on memory no
@@ -333,8 +337,9 @@ decides only who is asked to yield; every grant uses the live U.
 
 **The codes** a hold in B gets from `renew`, the lease renewed either way:
 
-- **0** when the hold runs at a higher priority than the head: a lower-priority ticket never
-  asks a higher-priority hold to yield;
+- **0** when the hold runs at a higher priority than the head (a lower-priority ticket never
+  asks a higher-priority hold to yield), or when it was backfilled ahead of an exclusive head
+  while a hold it was not backfilled past still runs (its leaving would not start the head);
 - **11** when the head carries `--preempt`, its priority is strictly higher than the hold's,
   and the hold is `--preemptible`; or when the hold was backfilled ahead of this head
   (§ Backfill), is `--preemptible`, and the head would fit with the holds backfilled ahead of

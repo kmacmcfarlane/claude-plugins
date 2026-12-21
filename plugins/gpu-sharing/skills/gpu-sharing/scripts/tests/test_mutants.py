@@ -958,8 +958,8 @@ mutant("the head's clock restarts", BF + "Stop.test_head_since_kept_when_bumped"
        ('head.setdefault("head_since_bt", now["bt"])  # check: head-since',
         'head["head_since_bt"] = now["bt"]  # check: head-since'))
 mutant("the ETA is the latest sufficient end", BF + "Eta.test_eta_is_earliest_sufficient_end", PY,
-       ("rest.sort(key=hold_end)  # check: eta-order",
-        "rest.sort(key=hold_end, reverse=True)  # check: eta-order"))
+       ('rest.sort(key=lambda x: ends[x["id"]])  # check: eta-order',  # 08ad D12 fix 2: eta_end
+        'rest.sort(key=lambda x: ends[x["id"]], reverse=True)  # check: eta-order'))
 mutant("a clean head backfilled past", BF + "Head.test_clean_head_no_backfill", PY,
        ('if kind not in BACKFILL_KINDS or head.get("clean"): return ev  # check: backfill-kinds',
         "if kind not in BACKFILL_KINDS: return ev  # check: backfill-kinds"))
@@ -986,14 +986,23 @@ mutant("an exclusive head's backfill asked while others hold",
         "if False: return 0  # check: backfill-yield-exclusive"))
 mutant("the ETA keeps the live U", BF + "Eta.test_eta_counts_unaccounted_memory_leaving_blind", PY,
        ("u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif",
-        "u = U  # check: eta-whatif"))
+        "u = memory_view(reading, holds, cfg)[0]  # check: eta-whatif"))  # the live U
 mutant("the ETA keeps the live U, sighted",
        BF + "Eta.test_eta_counts_unaccounted_memory_leaving_sighted", PY,
        ("u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif",
-        "u = U  # check: eta-whatif"))
+        "u = memory_view(reading, holds, cfg)[0]  # check: eta-whatif"))  # the live U
 mutant("a gated exclusive head waits as exclusive",
        BF + "Head.test_gated_exclusive_head_reason_is_the_gate", PY,
        ("if gate_count(holds, t):  # check: exclusive-gate", "if False:  # check: exclusive-gate"))
+# --- D12 fix round 2
+EY = ('if h.get("preemptible") and h.get("backfill_for") == head["id"]: return now["bt"]  '
+      '# check: eta-yields')
+mutant("a preemptible backfill counted to its end, exclusive head",
+       BF + "Eta.test_preemptible_backfill_counts_as_leaving_now_exclusive", PY,
+       (EY, 'if False: return now["bt"]  # check: eta-yields'))
+mutant("a preemptible backfill counted to its end, shared head",
+       BF + "Eta.test_preemptible_backfill_counts_as_leaving_now_shared", PY,
+       (EY, 'if False: return now["bt"]  # check: eta-yields'))
 # D4's low 12: the hold cap named as the head's reason
 mutant("the hold cap unnamed", BF + "HoldsCap.test_cap_reason_for_a_head_that_fits_asks_no_one",
        PY, ('return "holds-cap", (f"the hold cap is reached ({HOLDS_MAX} holds): nothing more is "',

@@ -159,6 +159,38 @@ class Eta(Setup):
         self.assertEqual(self.req("e", "shared", 1000, 1, "--preemptible", *LONG)[0], 0)
         self.assertIn("d", self.tickets())
 
+    def test_preemptible_backfill_counts_as_leaving_now_exclusive(self):
+        """a (20 min) holds; exclusive x waits; preemptible d (600 min) is backfilled. d
+        counts as leaving now, so x is expected at a's end, and e (500 min, not
+        preemptible) is not backfilled. When a leaves, d is asked (11), and once it yields x
+        starts."""
+        self.assertEqual(self.req("a", "shared", 1000, 20, *LONG)[0], 0)
+        self.assertEqual(self.req("x", "exclusive", 1000, 30, *LONG)[0], 3)
+        self.assertEqual(self.req("d", "shared", 1000, 600, "--preemptible", *LONG)[0], 0)
+        self.assertEqual(self.req("e", "shared", 1000, 500, *LONG)[0], 3)
+        self.assertIn("e", self.tickets())
+        self.host.advance(21 * 60)
+        self.assertEqual(self.j("release", "--holder", "a", "--verify-timeout", 0)[0], 0)
+        self.assertEqual(self.renew("d"), 11)
+        self.assertEqual(self.j("release", "--holder", "d", "--verify-timeout", 0)[0], 0)
+        self.assertIn("x", self.holds())  # granted at d's release
+
+    def test_preemptible_backfill_counts_as_leaving_now_shared(self):
+        """a (4000, 20 min) holds; b (20000) waits for a; preemptible d (4000, 600 min) is
+        backfilled, so b now needs a and d gone. d counts as leaving now, so b is expected
+        at a's end, and e (5000, 500 min) is not backfilled. When a leaves, d is asked (11),
+        and once it yields b starts."""
+        self.assertEqual(self.req("a", "shared", 4000, 20, *LONG)[0], 0)
+        self.assertEqual(self.req("b", "shared", 20000, 30, *LONG)[0], 3)
+        self.assertEqual(self.req("d", "shared", 4000, 600, "--preemptible", *LONG)[0], 0)
+        self.assertEqual(self.req("e", "shared", 5000, 500, *LONG)[0], 3)
+        self.assertIn("e", self.tickets())
+        self.host.advance(21 * 60)
+        self.assertEqual(self.j("release", "--holder", "a", "--verify-timeout", 0)[0], 0)
+        self.assertEqual(self.renew("d"), 11)
+        self.assertEqual(self.j("release", "--holder", "d", "--verify-timeout", 0)[0], 0)
+        self.assertIn("b", self.holds())  # granted at d's release
+
     def unaccounted_case(self, sighted):
         """a (4000, ends at 10 min) and b (4000, ends at 60 min) hold, their 8000 unaccounted
         (blind, or sighted with their jobs not attached). H (12000) fits once a leaves, since

@@ -1743,25 +1743,35 @@ def hold_end(h):
     return h["granted_bt"] + h["est_min"] * 60
 
 
-def head_eta(st, head, kind, use, U, reading, cfg):
-    """When the head is expected to start, from the holds' own estimates; None when no
-    estimate can say (the head fails only the measured guard, it could not fit even with
-    every hold gone, or a stored estimate is bad). Exclusive: the last hold's end. Shared:
-    the end of the first hold, in order of end, whose leaving (with those before it) lets
-    the head fit the accounting, every other hold at its charge and the unaccounted memory
-    at u_whatif_of (U is unused: the what-if replaces it)."""
+def eta_end(h, head, now):
+    """When hold h is expected to leave, for the head's expected start: its end, except a
+    preemptible hold backfilled ahead of this same head, which is asked to yield (11) once
+    the head would fit, so it counts as leaving now (its own end would make the start late
+    and let a long job that really delays the head pass by rule 1)."""
+    if h.get("preemptible") and h.get("backfill_for") == head["id"]: return now["bt"]  # check: eta-yields
+    return hold_end(h)
+
+
+def head_eta(st, head, kind, use, reading, cfg, now):
+    """When the head is expected to start, from the holds' own estimates (eta_end); None
+    when no estimate can say (the head fails only the measured guard, it could not fit even
+    with every hold gone, or a stored estimate is bad). Exclusive: the last hold's leaving.
+    Shared: the leaving of the first hold, in that order, whose leaving (with those before
+    it) lets the head fit the accounting, every other hold at its charge and the
+    unaccounted memory at u_whatif_of."""
     if kind == "measured": return None  # check: eta-measured
     holds = st["holds"]
     try:
-        ends = [hold_end(h) for h in holds]
+        ends = {h["id"]: eta_end(h, head, now) for h in holds}
     except (TypeError, ValueError, OverflowError):
         return None
-    if not holds or not all(isinstance(e, (int, float)) and math.isfinite(e) for e in ends):
+    if not holds or not all(isinstance(e, (int, float)) and math.isfinite(e)
+                            for e in ends.values()):
         return None
     if head["mode"] == "exclusive":
-        return max(ends)
+        return max(ends.values())
     rest = list(holds)
-    rest.sort(key=hold_end)  # check: eta-order
+    rest.sort(key=lambda x: ends[x["id"]])  # check: eta-order
     cap, sighted, removed = cap_of(reading, cfg), reading["sighted"], []
     while rest:
         h = rest.pop(0)
@@ -1770,7 +1780,7 @@ def head_eta(st, head, kind, use, U, reading, cfg):
         # sit inside U: blind, or its processes not attached), as fits_without counts it
         u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif
         if sum(charge(x, use, sighted) for x in rest) + u + head["vram_mib"] <= cap:
-            return hold_end(h)
+            return ends[h["id"]]
     return None
 
 
@@ -1784,7 +1794,7 @@ def backfill(st, head, kind, use, U, passed, reading, cfg, now):
     ev = []
     if kind not in BACKFILL_KINDS or head.get("clean"): return ev  # check: backfill-kinds
     if cfg["backfill_stop_min"] == 0 or now["bt"] - head["head_since_bt"] >= cfg["backfill_stop_min"] * 60: return ev  # check: backfill-rule2
-    eta = head_eta(st, head, kind, use, U, reading, cfg)
+    eta = head_eta(st, head, kind, use, reading, cfg, now)
     order = queue_order(st["tickets"])
     for c in order[order.index(head) + 1:]:
         if not backfill_tier_ok(c, head, st["holds"]): break  # check: backfill-scan
