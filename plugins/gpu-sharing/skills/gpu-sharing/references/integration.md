@@ -175,8 +175,9 @@ done
 **Yielding at a break.** Between two runs the driver calls `renew`. Exit 10 asks it to yield:
 the ticket at the head of the queue could run if this hold gave way, so the driver releases,
 and its next `acquire` waits its turn behind it. Exit 11 asks the same with more weight: a
-higher-priority ticket filed `--preempt`, and this hold is `--preemptible` (add
-`--preemptible` to the `acquire` line to offer it); the driver yields the same way, and one
+higher-priority ticket filed `--preempt`, or the ticket this hold was backfilled ahead of
+(`protocol.md` § Backfill), and this hold is `--preemptible` (add `--preemptible` to the
+`acquire` line to offer it); the driver yields the same way, and one
 that ran on would be flagged `PREEMPTION IGNORED` in `status` for the operator. A driver
 whose runs must not be split can skip the release on 10; with no ticket waiting, `renew`
 exits 0 and the driver keeps the card (`protocol.md` § Yield). Exit 12 means the hold is
@@ -196,9 +197,9 @@ A watcher that starts GPU jobs by itself (a renderer that picks up queued reques
 sampler run on a schedule) takes a **shared** slot per job, never a standing hold: each job
 runs under `run --mode shared --timeout 0`, which acquires, starts the job only on a grant,
 attaches it, passes TERM, INT and HUP on to it, and releases on any exit. When the slot is
-not granted at once (an exclusive hold, an exclusive request waiting ahead of it, no room
-in the budget) `run` exits 3 or 4 before anything starts, and the watcher sleeps and tries
-later. The watcher itself never calls `release`: a release by name from a second watcher of
+not granted at once (an exclusive hold, an exclusive request waiting ahead of it that the job
+cannot be backfilled past, no room in the budget) `run` exits 3 or 4 before anything
+starts, and the watcher sleeps and tries later. The watcher itself never calls `release`: a release by name from a second watcher of
 the same name would end the first one's live slot. It never acts on a chat message, an ETA
 or a quiet card. Each pass is bounded (`<most passes>`); run it from a timer rather than as
 an endless loop.

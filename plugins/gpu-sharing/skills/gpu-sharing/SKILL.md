@@ -144,7 +144,7 @@ never permission.
 | 8 | state dir missing, unusable or not writable, config refused, or the lock not taken in 10 s | fail closed; the operator |
 | 9 | the state was written by a newer format | update the plugin |
 | 10 | renew: a ticket waits behind you and could run if you yielded | release at your next safe break if your run allows |
-| 11 | renew: a ticket asks you to yield, and you are preemptible (a higher-priority ticket with `--preempt`) | release at your next safe break |
+| 11 | renew: a ticket asks you to yield, and you are preemptible (a higher-priority ticket with `--preempt`, or the ticket you were backfilled ahead of) | release at your next safe break |
 | 12 | renew: your hold is gone | stop starting GPU work under it; it was reclaimed or released |
 | 13 | a dependency ended without success; ticket ended | check the dependency's outcome; file again if wanted |
 
@@ -157,6 +157,13 @@ such ticket, and names the hold that gates it).
 Priority is strict: a lower-priority ticket never runs while a higher-priority one waits,
 even when it would fit. Nothing ages it upward: your `--timeout` (each call) and `--max-wait`
 (overall) bound such a wait.
+
+A small job of the waiting head's priority may run ahead of it (backfill) when the head waits
+for memory, the job fits now, and it is `--preemptible` or its `--est-min` ends before the
+head is expected to start; never once the head has waited `backfill_stop_min` (default 30),
+and never past an exclusive hold or a head held back by a higher-priority hold
+(`references/protocol.md` § Backfill). A backfilled job that runs past its promise is
+flagged in `status` and warned at `renew`; nothing is stopped.
 
 ## Waiting long
 
@@ -178,16 +185,17 @@ than half its ticket's TTL less the time two readings and a lock wait can take, 
 `--after ID` (on `request`, `acquire` or `run`) files a ticket that is placed only once entry
 ID has ended, however it ended; `--after-ok ID` only once it has ended `ok`. Each takes one or
 more ids, at most 16 in all: the ids `request`, `acquire` and `run` print (`g-` and 16 hex
-digits; 8 is still accepted, for an entry an older script made), of a live ticket or hold or of an entry that ended recently, never a holder or job
-name (another form exits 2, an unknown id 7). Until its dependencies are met a ticket holds
+digits; 8 is still accepted, for an entry an older script made), of a live ticket or hold or
+of an entry that ended recently, never a holder or job name (another form exits 2, an
+unknown id 7). Until its dependencies are met a ticket holds
 no place in the queue: it blocks nobody and is passed over by every grant. Its TTL and
 `--max-wait` still run, so keep polling it.
 
 Every end records an outcome: `ok` (`run`'s command exited 0, or `release --outcome ok`),
 `failed` (`run`'s command exited non-zero or by a signal, or `release --outcome failed`),
 `released` (a plain `release`), `cancelled` (a ticket cancelled, expired, past its
-`--max-wait` or ended, or a hold a signalled wait or `cancel` released unused), `reclaimed` (the sweep
-dropped it) or `broken`. An `--after-ok` dependency that ends any way but `ok` ends the
+`--max-wait` or ended, or a hold a signalled wait or `cancel` released unused), `reclaimed`
+(the sweep dropped it) or `broken`. An `--after-ok` dependency that ends any way but `ok` ends the
 ticket: its wait exits 13 with `dependency <id> ended <end>`, and a ticket filed `--after-ok`
 that ticket ends the same way. An id that has left no outcome (an older script ended it, or
 a hand edit removed it) counts as met for `--after` and as failed for `--after-ok`. So a
@@ -212,7 +220,8 @@ of runs, a server between requests) learns there whether to give the card up:
 - **exit 10**: the ticket at the head of the queue is waiting on your hold, and could run
   if you released it;
 - **exit 11**: that ticket filed `--preempt` at a strictly higher priority than yours, and
-  your hold is `--preemptible`.
+  your hold is `--preemptible`; or your preemptible hold was backfilled ahead of that ticket,
+  which could run if you released.
 
 On 10 or 11, release at your next safe break if your run allows; then ask again for your
 next step, and it waits its turn. The lease is renewed either way, and nothing is ever

@@ -327,7 +327,9 @@ class Watcher(HostCase):
         self.assertNotIn("watcher", self.tickets())
 
     def test_backs_off_from_an_exclusive_ticket(self):
-        self.take("small", "shared", 1000)
+        # 08ad D12: small ends in 1 min, before the watcher's 5 min job would, so the job is
+        # not backfilled past the exclusive ticket
+        self.take("small", "shared", 1000, "--est-min", 1)
         p = self.gs("request", "--holder", "llm", "--purpose", "x", "--mode", "exclusive",
                     "--vram", 1000, "--est-min", 10, "--ttl", 1800)
         self.assertEqual(p.returncode, 3, p.stdout + p.stderr)  # queued behind "small"

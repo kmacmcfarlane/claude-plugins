@@ -93,6 +93,8 @@ LONG_ID_RE, SHORT_ID_RE = re.compile(r"g-[0-9a-f]{16}"), re.compile(r"g-[0-9a-f]
 ID_RE = ENTRY_ID_RE  # the only form a dependency takes
 TICKETS_MAX = 256  # tickets in the queue; a request past it is refused (7)
 HOLDS_MAX = 256  # holds at once; no grant is made past it
+# the head's kinds (why_not_kind) that may be backfilled past: it waits for memory
+BACKFILL_KINDS = ("fit", "measured", "exclusive-wait")
 FOREIGN_WARN = ("an older gpu-sharing script has written this state; it will be locked out "
                 "while this ticket waits: update every session and the host copy first")
 NOT_IDLE = ("the card is not idle with no holds: free the resident app (see inspect); a "
@@ -119,7 +121,8 @@ EXIT = {
     10: ("renew: a ticket waits behind you and could run if you yielded",
          "release at your next safe break if your run allows"),
     11: ("renew: a ticket asks you to yield, and you are preemptible (a higher-priority ticket "
-         "with `--preempt`)", "release at your next safe break"),
+         "with `--preempt`, or the ticket you were backfilled ahead of)",
+         "release at your next safe break"),
     12: ("renew: your hold is gone", "stop starting GPU work under it; it was reclaimed or released"),
     13: ("a dependency ended without success; ticket ended",
          "check the dependency's outcome; file again if wanted"),
@@ -142,6 +145,7 @@ DEFAULTS = {
     "max_wait_min": 60,
     "verify_timeout_s": 60,
     "preempt_grace_min": 15,
+    "backfill_stop_min": 30,
     "probes": [],
 }
 
@@ -371,6 +375,7 @@ CONFIG_BOUNDS = {
     "max_wait_min": (1, WEEK_MIN, True),
     "verify_timeout_s": (0, VERIFY_MAX_S, False),
     "preempt_grace_min": (1, DAY_S // 60, True),
+    "backfill_stop_min": (0, DAY_S // 60, True),
 }
 
 
@@ -808,9 +813,12 @@ def shape_problem(st):
             if "clean" in x and not isinstance(x["clean"], bool):
                 return f"{name}[{i}].clean"
             for k, t in (("preempt", bool), ("preemptible", bool), ("cost_note", str),
-                         ("preempt_since_bt", NUM)):
+                         ("preempt_since_bt", NUM), ("head_since_bt", NUM),
+                         ("backfill_for", str), ("overran_notified", bool)):
                 if k in x and not _is(x[k], t):
                     return f"{name}[{i}].{k}"
+            if x.get("backfill_by_bt") is not None and not _is(x["backfill_by_bt"], NUM):
+                return f"{name}[{i}].backfill_by_bt"
             deps = 0
             for k in ("after", "after_ok"):
                 v = x.get(k, [])
@@ -1515,6 +1523,7 @@ def sweep(st, reading, cfg, now, boot):
     st["tickets"] = keep
     ev += end_failed_deps(st, now)
     mark_preempt(st, reading, cfg, now)
+    ev += mark_overran(st, now)
     return ev
 
 
@@ -1617,39 +1626,69 @@ def ended_code(st, tid):
     return e.get("code", 7) if e else 7
 
 
-def why_not(t, holds, U, passed, reading, cfg, use):
-    """Why ticket t cannot be granted now; None when it can. use is hold_use's map for
-    this reading: each hold counts at its charge."""
+def why_not_kind(t, holds, U, passed, reading, cfg, use):
+    """Why ticket t cannot be granted now, as (kind, text); None when it can. use is
+    hold_use's map for this reading: each hold counts at its charge. The kind is one of
+    "reading" (the reading failed), "holds-cap" (HOLDS_MAX holds exist), "exclusive-wait"
+    (an exclusive ticket waiting for the holds to end), "clean" (the card is not idle),
+    "exclusive-hold" (a shared ticket behind an exclusive hold), "gate" (a higher-priority
+    hold runs), "fit" (the accounting) or "measured" (the measured guard alone)."""
     if reading["measured"] and not reading["ok"]:
-        return reading["error"]
+        return "reading", reading["error"]
+    if len(holds) >= HOLDS_MAX:  # check: holds-cap-why
+        return "holds-cap", (f"the hold cap is reached ({HOLDS_MAX} holds): nothing more is "
+                             "granted until one ends")
     if t["mode"] == "exclusive":
         if holds:
-            return "exclusive: waits until no hold is left"
+            if gate_count(holds, t):  # still gated: it waits on the gate first, no backfill
+                return "gate", gate_reason(holds)
+            return "exclusive-wait", "exclusive: waits until no hold is left"
         if t.get("clean"):
             idle, why = idle_card(reading, cfg)
             if not idle:
-                return f"clean: waits until the card is idle ({why})"
+                return "clean", f"clean: waits until the card is idle ({why})"
     elif any(h["mode"] == "exclusive" for h in holds):
-        return "an exclusive hold is in place"
+        return "exclusive-hold", "an exclusive hold is in place"
     if any(h.get("priority", 0) > t["priority"] for h in gating_holds(holds)):  # check: priority-gate
-        return gate_reason(holds)
+        return "gate", gate_reason(holds)
     cap = cap_of(reading, cfg)
     held = sum(charge(h, use, reading["sighted"]) for h in holds)
     if held + U + t["vram_mib"] > cap:
-        return (f"does not fit: holds {held} + unaccounted {U} "
-                f"+ {t['vram_mib']} MiB > {cap} MiB")
+        return "fit", (f"does not fit: holds {held} + unaccounted {U} "
+                       f"+ {t['vram_mib']} MiB > {cap} MiB")
     above = max(0, reading["used"] - cfg["idle_floor_mib"]) if reading["measured"] else 0
     if reading["measured"] and above + passed + t["vram_mib"] > cap:
-        return (f"measured: {above} MiB in use above the idle floor + {t['vram_mib']} MiB "
-                f"> {cap} MiB")
+        return "measured", (f"measured: {above} MiB in use above the idle floor + "
+                            f"{t['vram_mib']} MiB > {cap} MiB")
     return None
+
+
+def why_not(t, holds, U, passed, reading, cfg, use):
+    """why_not_kind's text alone; None when t can be granted now."""
+    why = why_not_kind(t, holds, U, passed, reading, cfg, use)
+    return None if why is None else why[1]
+
+
+def grant_ticket(st, t, reading, U, now):
+    """Turn ticket t into a hold, granted now; the hold."""
+    st["tickets"].remove(t)
+    h = dict(t)
+    for k in ("polled_bt", "max_wait_s", "after", "after_ok", "preempt", "head_since_bt"):
+        h.pop(k, None)
+    h.update(granted_bt=now["bt"], granted_wall=now["wall"], renewed_bt=now["bt"],
+             renewed_wall=now["wall"], claimed=False, pids=[], stale=False,
+             measured=reading["measured"],
+             u_at_grant=U if reading["sighted"] else None)
+    st["holds"].append(h)
+    return h
 
 
 def grant_pass(st, reading, cfg, now):
     """Strict order: walk the queue from its head, stop at the first ticket that cannot run.
     Across priorities that wait is by design, not a bound: a lower-priority ticket never runs
-    while a higher-priority one waits. A ticket whose dependencies are not met is passed
-    over: it holds no place and blocks nobody."""
+    while a higher-priority one waits. A later ticket of the head's priority passes it only
+    by backfill. A ticket whose dependencies are not met is passed over: it holds no place
+    and blocks nobody."""
     ev = []
     if reading["measured"] and not reading["ok"]:
         return ev
@@ -1659,8 +1698,7 @@ def grant_pass(st, reading, cfg, now):
     use = hold_use(reading, st["holds"], cfg)  # once per pass, from this pass's reading
     passed = 0
     for t in queue_order(st["tickets"]):
-        # at HOLDS_MAX nothing more is granted (the holds-cap stop); tickets keep waiting
-        if len(st["holds"]) >= HOLDS_MAX: break  # check: hold-cap
+        # at HOLDS_MAX nothing more is granted: why_not_kind's "holds-cap" stops the walk
         if t["vram_mib"] > cap_of(reading, cfg):
             st["tickets"].remove(t)
             record_outcome(st, t["id"], "cancelled", now)
@@ -1676,19 +1714,110 @@ def grant_pass(st, reading, cfg, now):
             end_ticket(st, t, NOT_IDLE, now)  # it must not hold the head for its max-wait
             ev.append(("dropped", t["id"], t["holder"], "not-idle: " + NOT_IDLE))
             continue
-        if why_not(t, st["holds"], U, passed, reading, cfg, use) is not None:
-            break  # strict head-of-line: nothing passes the head
-        st["tickets"].remove(t)
-        h = dict(t)
-        for k in ("polled_bt", "max_wait_s", "after", "after_ok", "preempt"):
-            h.pop(k, None)
-        h.update(granted_bt=now["bt"], granted_wall=now["wall"], renewed_bt=now["bt"],
-                 renewed_wall=now["wall"], claimed=False, pids=[], stale=False,
-                 measured=reading["measured"],
-                 u_at_grant=U if reading["sighted"] else None)
-        st["holds"].append(h)
+        why = why_not_kind(t, st["holds"], U, passed, reading, cfg, use)
+        if why is not None:
+            head, kind = t, why[0]
+            head.setdefault("head_since_bt", now["bt"])  # check: head-since
+            ev += backfill(st, head, kind, use, U, passed, reading, cfg, now)  # check: backfill-call
+            break  # strict head-of-line: nothing of lower priority passes the head
+        h = grant_ticket(st, t, reading, U, now)
         passed += t["vram_mib"]
         ev.append(("granted", h["id"], h["holder"], h["mode"]))
+    return ev
+
+
+# ---------------------------------------------------------------- backfill
+
+def backfill_tier_ok(c, head, holds):
+    """Whether candidate c is of a priority that may be backfilled past the head: decision
+    429's one flip point. (a), built: the head's own priority, so the scan ends at the first
+    lower-priority ticket. (b) would admit a lower-priority c whose priority equals every
+    running hold's (and would need the strict-priority sentences reworded)."""
+    return c["priority"] == head["priority"]  # check: backfill-tier
+
+
+def hold_end(h):
+    """A hold's expected end on the boot-time clock: its grant plus its estimate (no max
+    with now: a hold past its end has an end in the past)."""
+    return h["granted_bt"] + h["est_min"] * 60
+
+
+def head_eta(st, head, kind, use, U, reading, cfg):
+    """When the head is expected to start, from the holds' own estimates; None when no
+    estimate can say (the head fails only the measured guard, it could not fit even with
+    every hold gone, or a stored estimate is bad). Exclusive: the last hold's end. Shared:
+    the end of the first hold, in order of end, whose leaving (with those before it) lets
+    the head fit the accounting, every other hold at its charge."""
+    if kind == "measured": return None  # check: eta-measured
+    holds = st["holds"]
+    try:
+        ends = [hold_end(h) for h in holds]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not holds or not all(isinstance(e, (int, float)) and math.isfinite(e) for e in ends):
+        return None
+    if head["mode"] == "exclusive":
+        return max(ends)
+    rest = list(holds)
+    rest.sort(key=hold_end)  # check: eta-order
+    cap, sighted = cap_of(reading, cfg), reading["sighted"]
+    while rest:
+        h = rest.pop(0)
+        if sum(charge(x, use, sighted) for x in rest) + U + head["vram_mib"] <= cap:
+            return hold_end(h)
+    return None
+
+
+def backfill(st, head, kind, use, U, passed, reading, cfg, now):
+    """At a head waiting for memory (kind in BACKFILL_KINDS, never a --clean one), grant
+    later tickets of its priority (backfill_tier_ok) that can run now and either are
+    --preemptible or end, by their --est-min, before the head's expected start (head_eta);
+    none once the head has waited backfill_stop_min since it first became the head (0 turns
+    backfill off). Each backfilled hold carries backfill_for (the head's id) and, granted on
+    the time rule, backfill_by_bt (the start it promised not to delay)."""
+    ev = []
+    if kind not in BACKFILL_KINDS or head.get("clean"): return ev  # check: backfill-kinds
+    if cfg["backfill_stop_min"] == 0 or now["bt"] - head["head_since_bt"] >= cfg["backfill_stop_min"] * 60: return ev  # check: backfill-rule2
+    eta = head_eta(st, head, kind, use, U, reading, cfg)
+    order = queue_order(st["tickets"])
+    for c in order[order.index(head) + 1:]:
+        if not backfill_tier_ok(c, head, st["holds"]): break  # check: backfill-scan
+        if not deps_met(st, c) or c.get("clean"):
+            continue
+        if c["holder"] in {h["holder"] for h in st["holds"]}:
+            continue
+        if why_not(c, st["holds"], U, passed, reading, cfg, use) is not None:
+            continue
+        ok_time = c.get("preemptible") or (eta is not None and now["bt"] + c["est_min"] * 60 <= eta)  # check: backfill-rule1
+        if not ok_time:
+            continue
+        h = grant_ticket(st, c, reading, U, now)
+        h["backfill_for"] = head["id"]
+        h["backfill_by_bt"] = None if c.get("preemptible") else eta
+        passed += c["vram_mib"]
+        ev.append(("granted", h["id"], h["holder"], h["mode"]))
+        ev.append(("backfilled", h["id"], h["holder"], f"ahead of {head['id']}"))
+    return ev
+
+
+def backfill_overran(st, h, now):
+    """Whether hold h, backfilled on the time rule, has run past the start it promised and
+    the ticket it was backfilled ahead of still waits."""
+    by = h.get("backfill_by_bt")
+    return (by is not None and now["bt"] > by
+            and any(t["id"] == h.get("backfill_for") for t in st["tickets"]))
+
+
+def mark_overran(st, now):
+    """Kept by every sweep: the backfill-overran event, raised once per hold. Nothing is
+    stopped: the hold's overtime and the operator's break apply as for any hold."""
+    ev = []
+    for h in st["holds"]:
+        if backfill_overran(st, h, now):
+            if not h.get("overran_notified"):  # check: backfill-overran-once
+                h["overran_notified"] = True
+                ev.append(("backfill-overran", h["id"], h["holder"],
+                           f"delays {h['backfill_for']}"))
     return ev
 
 
@@ -1753,18 +1882,24 @@ def blockers(st, reading, cfg):
     return head, (B if B and fits_without(st, reading, cfg, head, B) else [])
 
 
-def yield_code(h, head):
+def yield_code(h, head, st, reading, cfg):
     """renew's code for a hold h in the head's B: 0 when h runs at a higher priority than the
     head (a lower-priority ticket never asks a higher-priority hold to yield); 11 when the
-    head carries --preempt at a strictly higher priority and h is preemptible; else 10."""
+    head carries --preempt at a strictly higher priority and h is preemptible, or when h was
+    backfilled ahead of this head, is preemptible, and the head would fit with the holds
+    backfilled ahead of it gone and every other hold at its charge (so a fresh backfill is
+    not churned while the head still waits on other holds); else 10."""
     if h.get("priority", 0) > head["priority"]: return 0  # check: no-yield-up
+    backfilled = [x for x in st["holds"] if x.get("backfill_for") == head["id"]]
+    if h.get("backfill_for") == head["id"] and h.get("preemptible") and fits_without(st, reading, cfg, head, backfilled):  # check: backfill-yield
+        return 11
     return 11 if (head.get("preempt") and head["priority"] > h.get("priority", 0) and h.get("preemptible")) else 10  # check: preempt-code
 
 
 def asked_to_yield(st, reading, cfg):
     """(head, {hold id: 10 or 11}): the holds in the head's B that get a code."""
     head, B = blockers(st, reading, cfg)
-    codes = {h["id"]: yield_code(h, head) for h in B}
+    codes = {h["id"]: yield_code(h, head, st, reading, cfg) for h in B}
     return head, {k: v for k, v in codes.items() if v}
 
 
@@ -2652,12 +2787,21 @@ def renew_body(ctx, args):
         lines.append(f"warning: hold {hold['id']} is {round(ot[0] / 60)} min past its "
                      f"expected end; the operator may break it from {round(ot[1] / 60)} "
                      "min over: finish, or move the end with `extend`")
+    if backfill_overran(st, hold, now):
+        data["backfill_overran"] = hold["backfill_for"]
+        lines.append(f"warning: backfill overran: your hold was backfilled ahead of ticket "
+                     f"{hold['backfill_for']} to end before it could start, and now delays "
+                     "it: finish, or release at your next safe break")
     # the yield signal (protocol.md § Yield): computed now, from the live queue
     head, codes = asked_to_yield(st, ctx.reading, ctx.cfg)
     code = codes.get(hold["id"], 0)
     if code:
         data.update(head=head["id"], head_holder=head["holder"])
-        if code == 11:
+        if code == 11 and hold.get("backfill_for") == head["id"]:
+            lines.append(f"yield: ticket {head['id']} ({head['holder']}), which your hold "
+                         "was backfilled ahead of, could run if you released, and your hold "
+                         "is preemptible: release at your next safe break")
+        elif code == 11:
             lines.append(f"yield: ticket {head['id']} ({head['holder']}, priority "
                          f"{head['priority']}, --preempt) asks you to yield, and your hold "
                          "is preemptible: release at your next safe break")
@@ -2766,6 +2910,12 @@ def cmd_status(d, cfg, args):
             f.append("preemptible")
         if h.get("cost_note"):
             f.append(f"cost note: {h['cost_note']}")
+        if h.get("backfill_for"):
+            f.append(f"backfilled ahead of {h['backfill_for']}"
+                     + (f" to end by {host_time(now, h['backfill_by_bt'])}"
+                        if _is(h.get("backfill_by_bt"), NUM) else ", preemptible"))
+        if backfill_overran(probe, swept.get(h["id"], h), now):
+            f.append(f"backfill overran: delays {h['backfill_for']}")
         if codes.get(h["id"]):
             f.append(f"asked to yield (renew exits {codes[h['id']]}) for ticket {head['id']}")
         ignored = preempt_ignored(swept.get(h["id"], {}), now, cfg)
@@ -2786,7 +2936,7 @@ def cmd_status(d, cfg, args):
         shown, now, under=under, behind=st, charges=charges, gate=st["holds"], flags=flags,
         notes={head["id"]: [unserved]} if unserved else None)
     for kind, i, holder, why in ev:
-        if kind != "granted":
+        if kind not in ("granted", "backfill-overran"):  # an overrun is the hold's own flag
             lines.append(f"next command would mark {i} ({holder}) {kind}: {why}")
     if reading["measured"] and reading["ok"] and not reading["sighted"]:
         lines.append("note: a blind reading counts loaded holds' memory as unaccounted, so "
@@ -2800,6 +2950,8 @@ def cmd_status(d, cfg, args):
             "yield": codes, "unservable": unserved,
             "preemption_ignored": [h["id"] for h in probe["holds"]
                                    if preempt_ignored(h, now, cfg)],
+            "backfill_overran": {h["id"]: h["backfill_for"] for h in probe["holds"]
+                                 if backfill_overran(probe, h, now)},
             "pending": [{"kind": k, "id": i, "holder": h, "why": w} for k, i, h, w in ev]}
     if args.id:
         info = seen[0]

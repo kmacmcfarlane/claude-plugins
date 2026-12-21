@@ -139,11 +139,15 @@ the wall clock.
 ## The grant pass, strict order
 
 Tickets in order of priority (higher first), then arrival. Walk from the head and stop at
-the first ticket that cannot be granted: nothing passes the head, so nothing starves within
-a priority. Across priorities, a wait is the operator's design, not a bound. A lower-priority
-ticket never runs while a higher-priority one waits, even when it would fit, and nothing ages
-it upward: nothing but its own waiter (its `--timeout`, `--max-wait` or TTL) or a release
-ends its wait. While 256 holds exist the grant pass grants nothing, and tickets keep waiting.
+the first ticket that cannot be granted: nothing of lower priority passes the head, and a
+ticket of its priority passes it only by backfill (§ Backfill), so nothing starves within a
+priority beyond backfill's limit. Across priorities, a wait is the operator's design, not a
+bound. A lower-priority ticket never runs while a higher-priority one waits, even when it
+would fit, and nothing ages it upward: nothing but its own waiter (its `--timeout`,
+`--max-wait` or TTL) or a release ends its wait. While 256 holds exist the grant pass grants
+nothing, and tickets keep waiting; the head's reason says so (`the hold cap is reached (256
+holds): nothing more is granted until one ends`), and who is asked to yield (§ Yield) is
+unchanged by the cap.
 
 **The priority gate.** A job never starts beside a running job of higher priority; a
 higher-priority job may start beside lower-priority ones when memory fits. A ticket is not
@@ -198,15 +202,59 @@ grants nothing; the next poll reads again. So a release never grants on its own 
 reading: the waiters' next polls do.
 
 **Why it cannot deadlock:** because the walk stops at a waiting exclusive ticket, an
-exclusive request blocks every shared request behind it and the shared holders drain; and a
-holder never waits while holding (one entry per holder). So holders wait on nothing,
-tickets wait only on holds and tickets ahead of them, and the wait-for graph has no cycle.
+exclusive request blocks every shared request behind it but a backfill (§ Backfill), and
+the shared holders drain; and a holder never waits while holding (one entry per holder). So
+holders wait on nothing, tickets wait only on holds and tickets ahead of them, and the
+wait-for graph has no cycle.
 The gate keeps it acyclic: a gated ticket waits on a hold, and holders never wait.
+Backfill keeps it acyclic too: a backfilled ticket becomes a hold, which waits on nothing.
 Dependencies keep it acyclic too: a ticket names only entries that existed when it was
 filed, ids are random and never reused, a ticket that waits on its dependencies holds no
 place for anything to wait behind, and a holder's `wait` on a ticket that names its own
 hold is refused while it holds.
 Every wait is bounded by its `--timeout` and `--max-wait`.
+
+## Backfill
+
+A later ticket of the head's priority may be granted past the head, when the head waits
+**for memory**: it does not fit the accounting, fails only the measured guard, or is an
+exclusive ticket waiting for the holds to end. A head blocked by an exclusive hold, by the
+gate, by a failed reading or by the clean-card test, a `--clean` head, and a head at the hold
+cap get no backfill. The scan runs over the tickets after the head in queue order and ends
+at the first of a lower priority; a ticket of the head's priority is granted when all hold:
+
+- its dependencies are met, it is not `--clean`, its holder holds nothing, and it can run
+  now: it shares with no exclusive hold, passes the gate and fits the accounting and the
+  measured guard, beside the holds as they stand after this pass's grants;
+- **rule 1:** it is `--preemptible` (it yields when asked), or its `--est-min` ends before
+  the head's expected start: the earliest end (grant plus `--est-min`) of the holds, taken in
+  order of end, whose leaving would let the head fit the accounting, every other hold at its
+  charge; for an exclusive head, the last hold's end. A hold already past its end makes that
+  start now or earlier, so only a preemptible ticket qualifies; so too when the head could not
+  fit even with every hold gone, fails only the measured guard (its start waits on memory no
+  hold accounts for), or a stored estimate is bad;
+- **rule 2:** the head has waited, since it first became the head (`head_since_bt`, kept
+  while a higher-priority arrival takes the head), less than `backfill_stop_min` (default
+  30; 0 turns backfill off);
+- **rule 3:** a higher-priority arrival is simply a new head: it starts beside the backfilled
+  holds when memory fits and the gate allows, else waits for memory, and with `--preempt`
+  asks a preemptible one to yield (§ Yield);
+- **rule 4:** nothing shares with an exclusive hold.
+
+A grant past the head is a grant like any: its hold also carries `backfill_for` (the head's
+id) and, granted by its estimate, `backfill_by_bt` (the head's expected start). A backfilled
+hold that is preemptible is asked to yield with 11 by the head it passed, once the head would
+fit with the holds backfilled ahead of it gone (§ Yield). One granted by its estimate that
+runs past `backfill_by_bt` while that head still waits is flagged in `status` (`backfill
+overran: delays <head id>`) and warned at `renew`; the event `backfill-overran` is raised
+once (`overran_notified`). Nothing is stopped: its overtime and the operator's `break` apply
+as for any hold. The head's extra wait is bounded by `backfill_stop_min` plus the backfilled
+holds' estimates, and preemptible backfills are asked to yield.
+
+`status` marks each backfilled hold (`backfilled ahead of <head id> to end by HH:MM`, or
+`, preemptible`). An older script ignores `head_since_bt`, `backfill_for`, `backfill_by_bt`
+and `overran_notified`, so they leave the format unchanged (§ Versions): such a script grants
+by the older rules and backfills nothing.
 
 ## Dependencies
 
@@ -283,7 +331,10 @@ decides only who is asked to yield; every grant uses the live U.
 - **0** when the hold runs at a higher priority than the head: a lower-priority ticket never
   asks a higher-priority hold to yield;
 - **11** when the head carries `--preempt`, its priority is strictly higher than the hold's,
-  and the hold is `--preemptible`;
+  and the hold is `--preemptible`; or when the hold was backfilled ahead of this head
+  (§ Backfill), is `--preemptible`, and the head would fit with the holds backfilled ahead of
+  it gone and every other hold at its charge (so a fresh backfill is not asked while the head
+  still waits on other holds);
 - **10** otherwise: a ticket waits behind you and could run if you yielded.
 
 A hold outside B gets 0, and so does every hold when B does not let the head fit.
@@ -649,6 +700,7 @@ number in its range, or every command refuses the config (exit 8).
 | `device` | 0 | the device index the reading commands query (0 to 1023) |
 | `verify_timeout_s` | 60 | how long `release` watches the memory leave (0 to 3600) |
 | `preempt_grace_min` | 15 | how long a hold asked to yield with 11 runs on before `status` flags it (§ Yield; 1 to 1440) |
+| `backfill_stop_min` | 30 | how long a head may wait, from when it first became the head, before nothing more is backfilled past it (§ Backfill; 0 turns backfill off; 0 to 1440) |
 | `probes` | none | `inspect`'s probes (§ Inspect): at most 16, each timeout above 0 and at most 60 s |
 | `smi_cmd`, `apps_cmd` | `nvidia-smi` memory queries | argv lists; `{device}` is filled in; the first word an absolute path or a bare name found on `PATH`, held to the probes' folder rule (§ Readings) |
 
