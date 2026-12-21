@@ -978,6 +978,22 @@ mutant("an overrun raised at every write", BF + "Overrun.test_overran_flagged_on
 mutant("no backfill", BF + "Grant.test_small_same_priority_ending_before_eta_granted", PY,
        ("ev += backfill(st, head, kind, use, U, passed, reading, cfg, now)  # check: backfill-call",
         "pass  # check: backfill-call"))
+# --- D12 fix round 1
+mutant("an exclusive head's backfill asked while others hold",
+       BF + "Yield.test_exclusive_head_backfill_not_asked_while_others_hold", PY,
+       ('if h.get("backfill_for") == head["id"] and head["mode"] == "exclusive" and '
+        'len(backfilled) < len(st["holds"]): return 0  # check: backfill-yield-exclusive',
+        "if False: return 0  # check: backfill-yield-exclusive"))
+mutant("the ETA keeps the live U", BF + "Eta.test_eta_counts_unaccounted_memory_leaving_blind", PY,
+       ("u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif",
+        "u = U  # check: eta-whatif"))
+mutant("the ETA keeps the live U, sighted",
+       BF + "Eta.test_eta_counts_unaccounted_memory_leaving_sighted", PY,
+       ("u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif",
+        "u = U  # check: eta-whatif"))
+mutant("a gated exclusive head waits as exclusive",
+       BF + "Head.test_gated_exclusive_head_reason_is_the_gate", PY,
+       ("if gate_count(holds, t):  # check: exclusive-gate", "if False:  # check: exclusive-gate"))
 # D4's low 12: the hold cap named as the head's reason
 mutant("the hold cap unnamed", BF + "HoldsCap.test_cap_reason_for_a_head_that_fits_asks_no_one",
        PY, ('return "holds-cap", (f"the hold cap is reached ({HOLDS_MAX} holds): nothing more is "',

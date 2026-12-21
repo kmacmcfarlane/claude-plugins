@@ -199,8 +199,9 @@ runs under `run --mode shared --timeout 0`, which acquires, starts the job only 
 attaches it, passes TERM, INT and HUP on to it, and releases on any exit. When the slot is
 not granted at once (an exclusive hold, an exclusive request waiting ahead of it that the job
 cannot be backfilled past, no room in the budget) `run` exits 3 or 4 before anything
-starts, and the watcher sleeps and tries later. The watcher itself never calls `release`: a release by name from a second watcher of
-the same name would end the first one's live slot. It never acts on a chat message, an ETA
+starts, and the watcher sleeps and tries later. The watcher itself never calls `release`: a
+release by name from a second watcher of the same name would end the first one's live
+slot. It never acts on a chat message, an ETA
 or a quiet card. Each pass is bounded (`<most passes>`); run it from a timer rather than as
 an endless loop.
 

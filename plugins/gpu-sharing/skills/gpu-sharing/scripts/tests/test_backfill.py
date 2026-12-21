@@ -85,6 +85,8 @@ class Grant(Setup):
         d = self.holds()["d"]
         self.assertEqual(d["backfill_for"], self.tickets()["c"]["id"])
         self.assertIsNone(d["backfill_by_bt"])
+        out = self.gs("status")[1]
+        self.assertEqual(out.count("preemptible"), 1, out)  # the flag once, not twice
 
     def test_does_not_fit_not_granted_scan_goes_on(self):
         self.big_hold_and_head()
@@ -157,6 +159,34 @@ class Eta(Setup):
         self.assertEqual(self.req("e", "shared", 1000, 1, "--preemptible", *LONG)[0], 0)
         self.assertIn("d", self.tickets())
 
+    def unaccounted_case(self, sighted):
+        """a (4000, ends at 10 min) and b (4000, ends at 60 min) hold, their 8000 unaccounted
+        (blind, or sighted with their jobs not attached). H (12000) fits once a leaves, since
+        a's memory leaves U with it: its expected start is a's end, so c (2000, 40 min) would
+        delay it and is not backfilled."""
+        h = self.host
+        if sighted:
+            h.add_proc(1, 0, 1)
+            h.add_proc(300, 1, 10)
+            h.add_proc(301, 1, 11)
+            h.apps = []
+        self.assertEqual(self.req("a", "shared", 4000, 10, *LONG)[0], 0)
+        self.assertEqual(self.req("b", "shared", 4000, 60, *LONG)[0], 0)
+        h.used = 8512
+        if sighted:
+            h.apps = [[300, 4000], [301, 4000]]
+        self.assertEqual(self.req("H", "shared", 12000, 30, *LONG)[0], 3)
+        self.assertEqual(self.req("c", "shared", 2000, 40, *LONG)[0], 3)
+        self.assertIn("c", self.tickets())
+        self.assertEqual(self.req("d", "shared", 2000, 5, *LONG)[0], 0)  # ends before a does
+        self.assertEqual(self.holds()["d"]["backfill_by_bt"], self.end_of("a"))
+
+    def test_eta_counts_unaccounted_memory_leaving_blind(self):
+        self.unaccounted_case(sighted=False)
+
+    def test_eta_counts_unaccounted_memory_leaving_sighted(self):
+        self.unaccounted_case(sighted=True)
+
     def test_measured_only_head_has_no_eta(self):
         """a (budget 4000) uses 16000, which the charges miss (hold_use sees nothing): the
         8000 head c passes the accounting and fails only the measured guard, so its start
@@ -186,6 +216,19 @@ class Head(Setup):
         self.assertEqual(self.req("a", "shared", 1000, 30, *LONG)[0], 0)
         self.assertEqual(self.req("x", "exclusive", 1000, 30, "--clean", *LONG)[0], 3)
         self.assertEqual(self.req("d", "shared", 1000, 10, "--preemptible", *LONG)[0], 3)
+
+    def test_gated_exclusive_head_reason_is_the_gate(self):
+        """An exclusive head beside a higher-priority hold waits on the gate (kind "gate"), not
+        for the holds to end, so it is never backfilled past."""
+        self.assertEqual(self.req("p5", "shared", 1000, 30, "--priority", 5, *LONG)[0], 0)
+        code, out, _ = self.gs("request", "--holder", "x", "--purpose", "test", "--mode",
+                               "exclusive", "--vram", 1000, "--est-min", 30, *LONG)
+        self.assertEqual(code, 3)
+        self.assertIn("head of the queue waits: a higher-priority hold is running", out)
+        cfg = gs.load_config(self.dir)[0]
+        st, reading = gs.load_state(self.dir), gs.take_reading(cfg)
+        x = self.tickets()["x"]
+        self.assertEqual(gs.why_not_kind(x, st["holds"], 0, 0, reading, cfg, {})[0], "gate")
 
     def test_exclusive_hold_no_backfill(self):
         self.assertEqual(self.req("a", "exclusive", 1000, 30, *LONG)[0], 0)
@@ -226,6 +269,19 @@ class Yield(Setup):
         self.assertEqual(self.renew("c"), 10)
         self.assertEqual(self.renew("a"), 10)
 
+    def test_exclusive_head_backfill_not_asked_while_others_hold(self):
+        """a (shared, long) holds; the exclusive x waits; preemptible d is backfilled past it.
+        While a holds, d leaving would not start x: d gets 0, a 10. Once a is gone, d gets
+        11."""
+        self.assertEqual(self.req("a", "shared", 1000, 120, *LONG)[0], 0)
+        self.assertEqual(self.req("x", "exclusive", 1000, 30, *LONG)[0], 3)
+        self.assertEqual(self.req("d", "shared", 1000, 600, "--preemptible", *LONG)[0], 0)
+        self.assertEqual(self.holds()["d"]["backfill_for"], self.tickets()["x"]["id"])
+        self.assertEqual(self.renew("d"), 0)
+        self.assertEqual(self.renew("a"), 10)
+        self.assertEqual(self.j("release", "--holder", "a", "--verify-timeout", 0)[0], 0)
+        self.assertEqual(self.renew("d"), 11)
+
     def test_higher_arrival_starts_beside_backfilled_when_fits(self):
         self.big_hold_and_head()
         self.assertEqual(self.req("c", "shared", 1000, 10, *LONG)[0], 0)
@@ -258,6 +314,7 @@ class Overrun(Setup):
         self.assertTrue(self.holds()["c"]["overran_notified"])
         code, out, _ = self.gs("status")
         self.assertIn(f"backfill overran: delays {b}", out)
+        self.assertIn(f"backfilled ahead of {b} to end by ", out)
         self.assertEqual(self.j("status")[1]["backfill_overran"],
                          {self.holds()["c"]["id"]: b})
         code, out, _ = self.gs("renew", "--holder", "c")

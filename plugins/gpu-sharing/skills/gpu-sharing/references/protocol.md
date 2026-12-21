@@ -229,8 +229,10 @@ at the first of a lower priority; a ticket of the head's priority is granted whe
 - **rule 1:** it is `--preemptible` (it yields when asked), or its `--est-min` ends before
   the head's expected start: the earliest end (grant plus `--est-min`) of the holds, taken in
   order of end, whose leaving would let the head fit the accounting, every other hold at its
-  charge; for an exclusive head, the last hold's end. A hold already past its end makes that
-  start now or earlier, so only a preemptible ticket qualifies; so too when the head could not
+  charge and the memory no hold accounts for as it would be with those holds gone (§ Yield's
+  `U_whatif`); for an exclusive head, the last hold's end. When the hold whose end that is
+  has already passed its end, that start is now or earlier, so only a preemptible ticket
+  qualifies; so too when the head could not
   fit even with every hold gone, fails only the measured guard (its start waits on memory no
   hold accounts for), or a stored estimate is bad;
 - **rule 2:** the head has waited, since it first became the head (`head_since_bt`, kept
@@ -244,16 +246,19 @@ at the first of a lower priority; a ticket of the head's priority is granted whe
 A grant past the head is a grant like any: its hold also carries `backfill_for` (the head's
 id) and, granted by its estimate, `backfill_by_bt` (the head's expected start). A backfilled
 hold that is preemptible is asked to yield with 11 by the head it passed, once the head would
-fit with the holds backfilled ahead of it gone (§ Yield). One granted by its estimate that
+fit with the holds backfilled ahead of it gone (§ Yield); a hold backfilled ahead of an
+exclusive head is not asked at all (0) while a hold it was not backfilled past still runs,
+since its leaving would not start the head. One granted by its estimate that
 runs past `backfill_by_bt` while that head still waits is flagged in `status` (`backfill
 overran: delays <head id>`) and warned at `renew`; the event `backfill-overran` is raised
 once (`overran_notified`). Nothing is stopped: its overtime and the operator's `break` apply
 as for any hold. The head's extra wait is bounded by `backfill_stop_min` plus the backfilled
 holds' estimates, and preemptible backfills are asked to yield.
 
-`status` marks each backfilled hold (`backfilled ahead of <head id> to end by HH:MM`, or
-`, preemptible`). An older script ignores `head_since_bt`, `backfill_for`, `backfill_by_bt`
-and `overran_notified`, so they leave the format unchanged (§ Versions): such a script grants
+`status` marks each backfilled hold (`backfilled ahead of <head id>`, with `to end by
+HH:MM` when granted by its estimate; a preemptible one is also marked `preemptible`). An
+older script ignores `head_since_bt`, `backfill_for`, `backfill_by_bt` and
+`overran_notified`, so they leave the format unchanged (§ Versions): such a script grants
 by the older rules and backfills nothing.
 
 ## Dependencies
@@ -334,7 +339,7 @@ decides only who is asked to yield; every grant uses the live U.
   and the hold is `--preemptible`; or when the hold was backfilled ahead of this head
   (§ Backfill), is `--preemptible`, and the head would fit with the holds backfilled ahead of
   it gone and every other hold at its charge (so a fresh backfill is not asked while the head
-  still waits on other holds);
+  still waits on other holds), and, for an exclusive head, no other hold is left;
 - **10** otherwise: a ticket waits behind you and could run if you yielded.
 
 A hold outside B gets 0, and so does every hold when B does not let the head fit.

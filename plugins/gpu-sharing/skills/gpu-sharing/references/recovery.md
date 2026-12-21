@@ -14,6 +14,7 @@ hold are the operator's decision, every time.
 | overtime | past its expected end, below the break threshold (max(10 min, 25 % of the estimate) over) | the holder: finish, or `extend` |
 | overtime, breakable | past the break threshold | the holder first; then the operator |
 | preemption ignored | a preemptible hold asked to yield (renew exit 11) that has run on past `preempt_grace_min` | the holder first; then the operator (§ The order) |
+| backfill overran | a hold backfilled by its estimate has run past the head's expected start while that head still waits (`backfill_stop_min` stops further backfill) | the holder: finish, or release at the next safe break; then the operator (§ The order) |
 | stale | a hold with no PIDs, its lease and grace passed, and memory still in use that no hold accounts for | the holder (`renew` or `release`); then the operator |
 | a PID unknown | a recorded PID that cannot be judged from where the command ran: recorded in another PID namespace and checked from outside the host's, or `/proc` mounted `hidepid` | run `status` on the GPU host itself; then the operator |
 | a PID dead | the next command reclaims the hold once every PID is dead | nobody |

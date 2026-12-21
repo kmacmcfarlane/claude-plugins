@@ -1640,7 +1640,8 @@ def why_not_kind(t, holds, U, passed, reading, cfg, use):
                              "granted until one ends")
     if t["mode"] == "exclusive":
         if holds:
-            if gate_count(holds, t):  # still gated: it waits on the gate first, no backfill
+            # still gated: it waits on the gate first, so no backfill
+            if gate_count(holds, t):  # check: exclusive-gate
                 return "gate", gate_reason(holds)
             return "exclusive-wait", "exclusive: waits until no hold is left"
         if t.get("clean"):
@@ -1747,7 +1748,8 @@ def head_eta(st, head, kind, use, U, reading, cfg):
     estimate can say (the head fails only the measured guard, it could not fit even with
     every hold gone, or a stored estimate is bad). Exclusive: the last hold's end. Shared:
     the end of the first hold, in order of end, whose leaving (with those before it) lets
-    the head fit the accounting, every other hold at its charge."""
+    the head fit the accounting, every other hold at its charge and the unaccounted memory
+    at u_whatif_of (U is unused: the what-if replaces it)."""
     if kind == "measured": return None  # check: eta-measured
     holds = st["holds"]
     try:
@@ -1760,10 +1762,14 @@ def head_eta(st, head, kind, use, U, reading, cfg):
         return max(ends)
     rest = list(holds)
     rest.sort(key=hold_end)  # check: eta-order
-    cap, sighted = cap_of(reading, cfg), reading["sighted"]
+    cap, sighted, removed = cap_of(reading, cfg), reading["sighted"], []
     while rest:
         h = rest.pop(0)
-        if sum(charge(x, use, sighted) for x in rest) + U + head["vram_mib"] <= cap:
+        removed.append(h)
+        # the unaccounted memory as it would be with those holds gone (a hold's memory may
+        # sit inside U: blind, or its processes not attached), as fits_without counts it
+        u = u_whatif_of(reading, holds, cfg, removed)  # check: eta-whatif
+        if sum(charge(x, use, sighted) for x in rest) + u + head["vram_mib"] <= cap:
             return hold_end(h)
     return None
 
@@ -1884,13 +1890,18 @@ def blockers(st, reading, cfg):
 
 def yield_code(h, head, st, reading, cfg):
     """renew's code for a hold h in the head's B: 0 when h runs at a higher priority than the
-    head (a lower-priority ticket never asks a higher-priority hold to yield); 11 when the
+    head (a lower-priority ticket never asks a higher-priority hold to yield), and 0 when h
+    was backfilled ahead of an exclusive head while a hold it was not backfilled past still
+    runs (its leaving would not start the head); 11 when the
     head carries --preempt at a strictly higher priority and h is preemptible, or when h was
     backfilled ahead of this head, is preemptible, and the head would fit with the holds
     backfilled ahead of it gone and every other hold at its charge (so a fresh backfill is
     not churned while the head still waits on other holds); else 10."""
     if h.get("priority", 0) > head["priority"]: return 0  # check: no-yield-up
     backfilled = [x for x in st["holds"] if x.get("backfill_for") == head["id"]]
+    # an exclusive head starts only once every hold is gone: while a hold it was not
+    # backfilled past still runs, a backfilled hold leaving would not start it (churn)
+    if h.get("backfill_for") == head["id"] and head["mode"] == "exclusive" and len(backfilled) < len(st["holds"]): return 0  # check: backfill-yield-exclusive
     if h.get("backfill_for") == head["id"] and h.get("preemptible") and fits_without(st, reading, cfg, head, backfilled):  # check: backfill-yield
         return 11
     return 11 if (head.get("preempt") and head["priority"] > h.get("priority", 0) and h.get("preemptible")) else 10  # check: preempt-code
@@ -2913,7 +2924,7 @@ def cmd_status(d, cfg, args):
         if h.get("backfill_for"):
             f.append(f"backfilled ahead of {h['backfill_for']}"
                      + (f" to end by {host_time(now, h['backfill_by_bt'])}"
-                        if _is(h.get("backfill_by_bt"), NUM) else ", preemptible"))
+                        if _is(h.get("backfill_by_bt"), NUM) else ""))
         if backfill_overran(probe, swept.get(h["id"], h), now):
             f.append(f"backfill overran: delays {h['backfill_for']}")
         if codes.get(h["id"]):
